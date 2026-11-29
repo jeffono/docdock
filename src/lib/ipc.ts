@@ -245,6 +245,7 @@ export type Listing = { notes: Note[]; skipped: string[] };
 export const notesList = () => invoke<Listing>("notes_list");
 /** `version` is opaque: pass it back to `notesSave` as `base`. */
 export type OpenNote = {
+  created: number;
   text: string;
   version: string;
 };

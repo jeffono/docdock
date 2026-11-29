@@ -50,7 +50,7 @@ let {
 
 let core = $state<MarkdownEditor>();
 let raw = untrack(() => note.text);
-let dateSession = new DateSession(raw);
+let dateSession = untrack(() => new DateSession(raw, new Date(note.created)));
 let revision = 0;
 export function snapshot() {
   return revision;
@@ -324,7 +324,7 @@ function replace(next: OpenNote, external = true) {
   core?.reloadText(next.text);
   raw = next.text;
   if (external) {
-    dateSession = new DateSession(raw);
+    dateSession = new DateSession(raw, new Date(next.created));
     typed = false;
   }
 }

@@ -153,3 +153,17 @@ describe("post-it edit state", () => {
     expect(types(effects)).toEqual(["flush", "unmount", "close"]);
   });
 });
+
+for (const event of [
+  { type: "leave", after: "read" },
+  { type: "finish", request: 7 },
+] as const) {
+  it(`ignores a blur flush resolving after ${event.type} starts`, () => {
+    const leaving = step(editing, event).state;
+    const stale = step(leaving, { type: "flushed", result: "saved", leaving: false });
+    expect(stale).toEqual({ state: leaving, effects: [] });
+    const done = step(stale.state, { type: "flushed", result: "saved", leaving: true });
+    expect(done.state.mode).toBe("read");
+    expect(types(done.effects)).toContain("unmount");
+  });
+}

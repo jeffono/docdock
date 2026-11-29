@@ -1,0 +1,132 @@
+{
+  "dates": [
+    {
+      "value": "2026-11-28",
+      "valid": true
+    },
+    {
+      "value": "2026-11-28T18:45:00Z",
+      "valid": true
+    },
+    {
+      "value": "2026-11-28 18:45:00",
+      "valid": true
+    },
+    {
+      "value": "2026-11-28t18:45:00z",
+      "valid": true
+    },
+    {
+      "value": "2026-11-28T18:45+02:00",
+      "valid": true
+    },
+    {
+      "value": "2026-11-28T18:45:00-0300",
+      "valid": true
+    },
+    {
+      "value": "2026-11-28T18:45:00.123Z",
+      "valid": true
+    },
+    {
+      "value": "2026-11-28T18:45:00+02",
+      "valid": false
+    },
+    {
+      "value": "2026-02-30",
+      "valid": false
+    },
+    {
+      "value": "2026-11-28T18:45:00+2:00",
+      "valid": false
+    },
+    {
+      "value": "2026-11-28T18:45:00+020000",
+      "valid": false
+    },
+    {
+      "value": "2026-11-28T18:45:60Z",
+      "valid": false
+    },
+    {
+      "value": "invalid",
+      "valid": false
+    },
+    {
+      "value": "2026-11-28X18:45:00Z",
+      "valid": false
+    },
+    {
+      "value": "2026-11-28T18:45:00,1Z",
+      "valid": false
+    }
+  ],
+  "edits": [
+    {
+      "name": "plain",
+      "input": "body",
+      "expected": "---\ncreated: 2026-11-28T18:45:00Z\nupdated: 2026-11-28T18:45:00Z\n---\nbody",
+      "conflict": false
+    },
+    {
+      "name": "BOM and mixed endings",
+      "input": "\ufeff---\r\ntitle: Keep\n---\rbody",
+      "expected": "\ufeff---\r\ncreated: 2026-11-28T18:45:00Z\r\nupdated: 2026-11-28T18:45:00Z\r\ntitle: Keep\n---\rbody",
+      "conflict": false
+    },
+    {
+      "name": "CR only",
+      "input": "---\rtitle: Keep\r---\rbody",
+      "expected": "---\rcreated: 2026-11-28T18:45:00Z\rupdated: 2026-11-28T18:45:00Z\rtitle: Keep\r---\rbody",
+      "conflict": false
+    },
+    {
+      "name": "opening must be exact",
+      "input": "--- \nbody",
+      "expected": "---\ncreated: 2026-11-28T18:45:00Z\nupdated: 2026-11-28T18:45:00Z\n---\n--- \nbody",
+      "conflict": false
+    },
+    {
+      "name": "closing must be exact",
+      "input": "---\ntitle: Keep\n--- \nbody",
+      "expected": "---\ntitle: Keep\n--- \nbody",
+      "conflict": true
+    },
+    {
+      "name": "invalid created",
+      "input": "---\ncreated: handwritten\n---\nbody",
+      "expected": "---\nupdated: 2026-11-28T18:45:00Z\ncreated: handwritten\n---\nbody",
+      "conflict": false
+    },
+    {
+      "name": "nested updated",
+      "input": "---\nupdated:\n  by: alice\n---\nbody",
+      "expected": "---\ncreated: 2026-11-28T18:45:00Z\nupdated:\n  by: alice\n---\nbody",
+      "conflict": false
+    },
+    {
+      "name": "block modified",
+      "input": "---\nmodified: |\n  text\n---\nbody",
+      "expected": "---\ncreated: 2026-11-28T18:45:00Z\nmodified: |\n  text\n---\nbody",
+      "conflict": false
+    },
+    {
+      "name": "invalid complete",
+      "input": "---\ncreated: invalid\nmodified: invalid\n---\nbody",
+      "expected": "---\ncreated: invalid\nmodified: invalid\n---\nbody",
+      "conflict": true
+    },
+    {
+      "name": "complete",
+      "input": "---\ncreated: 2019-01-01\nlastmod: 2020-01-01\n---",
+      "expected": "---\ncreated: 2019-01-01\nlastmod: 2020-01-01\n---",
+      "conflict": false
+    },
+    {
+      "name": "quoted invalid keys",
+      "input": "---\n\"created\": invalid\nmodified : invalid\n---\nbody",
+      "expected": "---\n\"created\": invalid\nmodified : invalid\n---\nbody",
+      "conflict": true
+    }
+  ]
+}

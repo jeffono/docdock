@@ -63,7 +63,11 @@ fn targets(real: &Path, path: Option<&str>, prefix: Option<&str>) -> Result<Vec<
     }
     if let Some(path) = path {
         checked(path, markdown)?;
-        return Ok(vec![path.to_owned()]);
+        return Ok(if path.eq_ignore_ascii_case(PINNED) {
+            vec![]
+        } else {
+            vec![path.to_owned()]
+        });
     }
     let prefix = prefix.filter(|s| !s.is_empty());
     if let Some(prefix) = prefix {
@@ -78,6 +82,7 @@ fn targets(real: &Path, path: Option<&str>, prefix: Option<&str>) -> Result<Vec<
         .notes
         .into_iter()
         .map(|n| n.path)
+        .filter(|path| !path.eq_ignore_ascii_case(PINNED))
         .filter(|path| {
             prefix
                 .as_ref()
@@ -151,12 +156,52 @@ fn valid(value: &str) -> bool {
     if value.len() == 10 {
         return NaiveDate::parse_from_str(value, "%Y-%m-%d").is_ok();
     }
+    if !matches!(bytes.get(10), Some(b'T' | b't' | b' ')) {
+        return false;
+    }
     let value = value.replace('t', "T").replace('z', "Z");
     let value = if value.as_bytes().get(10) == Some(&b' ') {
         format!("{}T{}", &value[..10], &value[11..])
     } else {
         value
     };
+    // Chrono's %#z also accepts +02; the metadata contract requires HH:MM or HHMM.
+    let time = &value[11..];
+    let (clock, zone) = time
+        .find(['+', '-', 'Z'])
+        .map_or((time, ""), |at| (&time[..at], &time[at..]));
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !zone.is_empty() && zone != "Z" {
+        let offset = &zone[1..];
+        if !(offset.len() == 4 && digits(offset)
+            || offset.len() == 5
+                && offset.as_bytes()[2] == b':'
+                && digits(&offset[..2])
+                && digits(&offset[3..]))
+        {
+            return false;
+        }
+    }
+    let parts: Vec<_> = clock.split(':').collect();
+    if !(2..=3).contains(&parts.len())
+        || parts[..2].iter().any(|s| s.len() != 2 || !digits(s))
+        || parts[0].parse::<u8>().unwrap() >= 24
+        || parts[1].parse::<u8>().unwrap() >= 60
+    {
+        return false;
+    }
+    if let Some(seconds) = parts.get(2) {
+        let (whole, fraction) = seconds
+            .split_once('.')
+            .map_or((*seconds, None), |(a, b)| (a, Some(b)));
+        if whole.len() != 2
+            || !digits(whole)
+            || whole.parse::<u8>().unwrap() >= 60
+            || fraction.is_some_and(|s| !digits(s))
+        {
+            return false;
+        }
+    }
     ["%Y-%m-%dT%H:%M:%S%.f%#z", "%Y-%m-%dT%H:%M%#z"]
         .iter()
         .any(|format| DateTime::parse_from_str(&value, format).is_ok())
@@ -170,36 +215,61 @@ fn edit(text: &str, created: &str, updated: &str) -> Result<Option<String>, ()> 
     let bom = text.starts_with('\u{feff}');
     let offset = if bom { 3 } else { 0 };
     let body = &text[offset..];
-    let crlf = body.matches("\r\n").count();
-    let ending = if crlf > body.bytes().filter(|b| *b == b'\n').count() - crlf {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let lines: Vec<&str> = body.split_inclusive('\n').collect();
-    let front = lines.first().is_some_and(|line| line.trim_end() == "---");
+    let ending = body.find(['\r', '\n']).map_or("\n", |at| {
+        if body[at..].starts_with("\r\n") {
+            "\r\n"
+        } else {
+            &body[at..at + 1]
+        }
+    });
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let bytes = body.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        if matches!(bytes[at], b'\r' | b'\n') {
+            at += if bytes[at] == b'\r' && bytes.get(at + 1) == Some(&b'\n') {
+                2
+            } else {
+                1
+            };
+            lines.push(&body[start..at]);
+            start = at;
+        } else {
+            at += 1;
+        }
+    }
+    lines.push(&body[start..]);
+    fn bare(line: &str) -> &str {
+        line.trim_end_matches(['\r', '\n'])
+    }
+    let front = bare(lines[0]) == "---";
     let close = if front {
         Some(
             (1..lines.len())
-                .find(|i| lines[*i].trim_end() == "---")
+                .find(|i| bare(lines[*i]) == "---")
                 .ok_or(())?,
         )
     } else {
         None
     };
-    let mut found_created = false;
-    let mut found_updated = false;
-    let mut invalid_created = None;
-    let mut invalid_updated = None;
+    let mut created_present = false;
+    let mut modified_present = false;
+    let mut invalid = false;
     if let Some(close) = close {
         for (index, line) in lines.iter().enumerate().take(close).skip(1) {
-            if line.starts_with(char::is_whitespace) {
-                continue;
-            }
-            let Some((key, raw)) = line.trim_end_matches(['\r', '\n']).split_once(':') else {
+            let Some((key, raw)) = bare(line).split_once(':') else {
                 continue;
             };
-            let key = key.trim().trim_matches(['\'', '"']);
+            let key = key.trim_end().trim_matches(['\'', '"']);
+            if !["created", "updated", "modified", "lastmod"].contains(&key) {
+                continue;
+            }
+            if key == "created" {
+                created_present = true;
+            } else {
+                modified_present = true;
+            }
             let raw = raw.trim();
             let value = if raw.starts_with(['\'', '"']) {
                 let quote = raw.chars().next().unwrap();
@@ -207,64 +277,39 @@ fn edit(text: &str, created: &str, updated: &str) -> Result<Option<String>, ()> 
             } else {
                 raw.split(" #").next().unwrap_or("").trim()
             };
-            // A block or nested YAML value cannot safely be replaced by a scalar line edit.
-            if ["created", "updated", "modified", "lastmod"].contains(&key)
-                && !valid(value)
-                && (raw.starts_with(['|', '>', '[', '{'])
-                    || lines.get(index + 1).is_some_and(|next| {
-                        next.starts_with([' ', '\t']) && !next.trim().is_empty()
-                    }))
-            {
-                return Err(());
-            }
-            if key == "created" {
-                found_created |= valid(value);
-                invalid_created.get_or_insert(index);
-            } else if ["updated", "modified", "lastmod"].contains(&key) {
-                found_updated |= valid(value);
-                invalid_updated.get_or_insert(index);
-            }
+            let continuation = lines[index + 1..close]
+                .iter()
+                .map(|line| bare(line))
+                .find(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+                .is_some_and(|line| line.starts_with([' ', '\t']));
+            invalid |= !valid(value) || continuation;
         }
     }
-    if found_created && found_updated {
-        return Ok(None);
+    if created_present && modified_present {
+        return if invalid { Err(()) } else { Ok(None) };
     }
+    let additions = format!(
+        "{}{}",
+        if created_present {
+            String::new()
+        } else {
+            format!("created: {created}{ending}")
+        },
+        if modified_present {
+            String::new()
+        } else {
+            format!("updated: {updated}{ending}")
+        }
+    );
     let mut result = text[..offset].to_owned();
-    if let Some(close) = close {
-        for (index, line) in lines.iter().enumerate() {
-            let replacement = if !found_created && invalid_created == Some(index) {
-                Some(("created", created))
-            } else if !found_updated && invalid_updated == Some(index) {
-                Some((line.split(':').next().unwrap().trim(), updated))
-            } else {
-                None
-            };
-            if index == close {
-                if !found_created && invalid_created.is_none() {
-                    result.push_str(&format!("created: {created}{ending}"));
-                }
-                if !found_updated && invalid_updated.is_none() {
-                    result.push_str(&format!("updated: {updated}{ending}"));
-                }
-            }
-            if let Some((key, value)) = replacement {
-                let eol = if line.ends_with("\r\n") {
-                    "\r\n"
-                } else if line.ends_with('\n') {
-                    "\n"
-                } else {
-                    ""
-                };
-                result.push_str(&format!("{key}: {value}{eol}"));
-            } else {
-                result.push_str(line);
-            }
+    if close.is_some() {
+        result.push_str(lines[0]);
+        result.push_str(&additions);
+        for line in &lines[1..] {
+            result.push_str(line);
         }
     } else {
-        result.push_str(&format!(
-            "---{ending}created: {created}{ending}updated: {updated}{ending}---{ending}"
-        ));
-        result.push_str(body);
+        result.push_str(&format!("---{ending}{additions}---{ending}{body}"));
     }
     Ok(Some(result))
 }
@@ -275,6 +320,42 @@ mod tests {
     use super::*;
 
     const DATE: &str = "2026-11-28T18:45:00Z";
+
+    #[test]
+    fn shared_date_and_edit_contract() {
+        let fixtures: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../src/lib/features/notes/frontmatter-dates.fixtures.json"
+        ))
+        .unwrap();
+        for case in fixtures["dates"].as_array().unwrap() {
+            let value = case["value"].as_str().unwrap();
+            assert_eq!(valid(value), case["valid"].as_bool().unwrap(), "{value}");
+        }
+        for case in fixtures["edits"].as_array().unwrap() {
+            let input = case["input"].as_str().unwrap();
+            let result = edit(input, DATE, DATE);
+            if case["conflict"].as_bool().unwrap() {
+                assert!(result.is_err(), "{}", case["name"]);
+            } else {
+                assert_eq!(
+                    result.unwrap().as_deref().unwrap_or(input),
+                    case["expected"].as_str().unwrap(),
+                    "{}",
+                    case["name"]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pinned_app_file_is_excluded_from_all_scopes() {
+        let temp = Temp::new();
+        fs::write(temp.0.join("_PINNED.md"), "body").unwrap();
+        fs::write(temp.0.join("a.md"), "body").unwrap();
+        let real = temp.0.canonicalize().unwrap();
+        assert_eq!(targets(&real, None, None).unwrap(), ["a.md"]);
+        assert!(targets(&real, Some("_PINNED.md"), None).unwrap().is_empty());
+    }
 
     #[test]
     fn complete_notes_do_not_count_in_the_report() {
@@ -305,34 +386,8 @@ mod tests {
         assert_eq!(
             edit(text, DATE, DATE),
             Ok(Some(format!(
-                "\u{feff}---\r\ntitle: Keep  # comment\ncreated: 2026-11-28\r\nupdated: {DATE}\r\n---\r\nbody\r\n"
+                "\u{feff}---\r\nupdated: {DATE}\r\ntitle: Keep  # comment\ncreated: 2026-11-28\r\n---\r\nbody\r\n"
             )))
-        );
-    }
-
-    #[test]
-    fn invalid_existing_key_is_repaired_without_duplicate() {
-        assert_eq!(
-            edit(
-                "---\ncreated: invalid\nmodified: invalid\n---\n",
-                DATE,
-                DATE
-            ),
-            Ok(Some(format!(
-                "---\ncreated: {DATE}\nmodified: {DATE}\n---\n"
-            )))
-        );
-    }
-
-    #[test]
-    fn complex_date_values_are_refused_without_mangling_yaml() {
-        assert_eq!(
-            edit(
-                "---\ncreated: |\n  handwritten value\n---\nbody",
-                DATE,
-                DATE
-            ),
-            Err(())
         );
     }
 

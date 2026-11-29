@@ -1473,7 +1473,7 @@ async function appendTo(path: string, content: Dropped) {
   if (editingInFloat(path)) throw { code: "dropChanged" };
   const saved = await notesRewrite(path, text, note.version);
   if (saved.status !== "saved") throw { code: "dropChanged" };
-  contents[path] = { text, version: saved.version };
+  contents[path] = { ...note, text, version: saved.version };
 }
 
 /** A drag from another app over the panel: the "New note" card shows while it lasts. */

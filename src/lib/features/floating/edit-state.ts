@@ -37,7 +37,7 @@ export type EditEvent =
   | { type: "blur" }
   | { type: "finish"; request: number }
   /** A flush ended in `result`. */
-  | { type: "flushed"; result: AutosaveState }
+  | { type: "flushed"; result: AutosaveState; leaving?: boolean }
   /** A save, as from the autosave's timer, found the note changed. */
   | { type: "conflict" }
   /** Rust says the note, or its path, may have changed. */
@@ -150,6 +150,7 @@ export function step(state: EditState, event: EditEvent): Step {
       // Nothing to save while reading; anything else could not save now.
       return stay(state, answer(event.request, mode === "read"));
     case "flushed":
+      if (mode === "leaving" && event.leaving === false) return stay(state);
       if (mode === "leaving") {
         if (event.result === "saved") return to("read", left(state));
         return to(

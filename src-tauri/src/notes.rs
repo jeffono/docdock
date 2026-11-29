@@ -545,6 +545,7 @@ pub struct NoteText {
 }
 #[derive(Serialize)]
 pub struct OpenNote {
+    created: u64,
     text: String,
     version: String,
 }
@@ -1072,9 +1073,17 @@ fn version(bytes: &[u8]) -> String {
     hasher.write(bytes);
     format!("{:016x}", hasher.finish())
 }
+fn note_created(path: &Path) -> Result<u64, Error> {
+    let metadata = fs::metadata(path)?;
+    Ok(millis(metadata.created())
+        .or_else(|| millis(metadata.modified()))
+        .unwrap_or(0))
+}
 pub fn open(app: &AppHandle, path: &str) -> Result<OpenNote, Error> {
-    let text = read_resolved_note(&root(app)?.real()?, path)?;
+    let real = root(app)?.real()?;
+    let text = read_resolved_note(&real, path)?;
     Ok(OpenNote {
+        created: note_created(&resolve_below(&real, path, markdown)?)?,
         version: version(text.as_bytes()),
         text,
     })
@@ -2392,6 +2401,7 @@ fn scratchpad_open_at(root: &Path) -> Result<OpenNote, Error> {
     match fs::symlink_metadata(&derived) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(OpenNote {
+                created: 0,
                 text: String::new(),
                 version: String::new(),
             });
@@ -2411,6 +2421,7 @@ fn scratchpad_open_at(root: &Path) -> Result<OpenNote, Error> {
     match fs::symlink_metadata(&candidate) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(OpenNote {
+                created: 0,
                 text: String::new(),
                 version: String::new(),
             });
@@ -2434,6 +2445,7 @@ fn scratchpad_open_at(root: &Path) -> Result<OpenNote, Error> {
     file.read_to_end(&mut bytes)?;
     let text = String::from_utf8(bytes).map_err(|_| Error::NotUtf8)?;
     Ok(OpenNote {
+        created: note_created(&target)?,
         version: version(text.as_bytes()),
         text,
     })
@@ -2606,6 +2618,7 @@ fn floating_note_in(real: &Path, path: &str) -> Result<Option<OpenNote>, Error> 
     }
     let text = read_resolved_note(real, path)?;
     Ok(Some(OpenNote {
+        created: note_created(&resolve_below(real, path, markdown)?)?,
         version: version(text.as_bytes()),
         text,
     }))
