@@ -790,3 +790,7 @@ export const spellingCheck = (words: string[]) => invoke<boolean[]>("spelling_ch
 export const spellingSuggest = (word: string) => invoke<string[]>("spelling_suggest", { word });
 /** Adds the word to the Windows dictionary of the first language. */
 export const spellingAdd = (word: string) => invoke<void>("spelling_add", { word });
+
+export const notesCollapsedGroups = () => invoke<string[]>("notes_collapsed_groups");
+export const notesSetGroupCollapsed = (key: string, collapsed: boolean) =>
+  invoke<string[]>("notes_set_group_collapsed", { key, collapsed });

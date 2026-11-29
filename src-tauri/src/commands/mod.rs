@@ -920,6 +920,18 @@ pub fn notes_relative_dates(app: AppHandle) -> Result<bool, Error> {
 pub fn notes_set_relative_dates(app: AppHandle, enabled: bool) -> Result<(), Error> {
     crate::notes::set_relative_dates(&app, enabled)
 }
+#[tauri::command(async)]
+pub fn notes_collapsed_groups(app: AppHandle) -> Result<std::collections::BTreeSet<String>, Error> {
+    crate::notes::collapsed_groups(&app)
+}
+#[tauri::command(async)]
+pub fn notes_set_group_collapsed(
+    app: AppHandle,
+    key: String,
+    collapsed: bool,
+) -> Result<std::collections::BTreeSet<String>, Error> {
+    crate::notes::set_group_collapsed(&app, key, collapsed)
+}
 #[tauri::command]
 pub fn notes_grouping(app: AppHandle) -> Result<crate::notes::Grouping, Error> {
     crate::notes::grouping(&app)

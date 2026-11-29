@@ -207,6 +207,11 @@ fn rename_paths(root: &Path, old: &Path, new: &Path, changes: &mut Changes) {
         return;
     }
     if new.is_dir() {
+        crate::notes::rename_collapsed_folder(
+            root,
+            &crate::notes::relative(root, old),
+            &crate::notes::relative(root, new),
+        );
         if let Ok(entries) = std::fs::read_dir(new) {
             for entry in entries.flatten() {
                 if entry.file_type().is_ok_and(|kind| !kind.is_symlink()) {

@@ -1685,6 +1685,7 @@ fn delete_folder_in(
                 pinned::unpin(&text, &item.target)
             })
     })?;
+    let _ = update_collapsed_groups(root, |keys| remap_collapsed_folders(keys, relative, None));
     Ok(removal)
 }
 pub fn delete_folder(app: &AppHandle, path: &str) -> Result<Removal, Error> {
@@ -2378,6 +2379,86 @@ fn update_collapsed(root: &Path, change: impl FnOnce(&mut BTreeSet<String>)) -> 
     )?;
     Ok(())
 }
+/// Folder and date collapse keys stay in the vault, never in global preferences (0009).
+const COLLAPSED_GROUPS_FILE: &str = "collapsed-groups.json";
+static COLLAPSED_GROUPS: Mutex<()> = Mutex::new(());
+
+fn read_collapsed_groups(root: &Path) -> Result<BTreeSet<String>, Error> {
+    let (dir, _held) = held_derived_dir(root)?;
+    read_collapsed_groups_in(&dir)
+}
+fn read_collapsed_groups_in(dir: &Path) -> Result<BTreeSet<String>, Error> {
+    match fs::read(dir.join(COLLAPSED_GROUPS_FILE)) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(Error::unexpected),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(error) => Err(error.into()),
+    }
+}
+fn update_collapsed_groups(
+    root: &Path,
+    change: impl FnOnce(&mut BTreeSet<String>),
+) -> Result<BTreeSet<String>, Error> {
+    let _guard = COLLAPSED_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    let (dir, _held) = held_derived_dir(root)?;
+    let mut keys = read_collapsed_groups_in(&dir)?;
+    let before = keys.clone();
+    change(&mut keys);
+    if keys == before {
+        return Ok(keys);
+    }
+    write_atomic(
+        &dir.join(COLLAPSED_GROUPS_FILE),
+        &serde_json::to_vec(&keys).map_err(Error::unexpected)?,
+    )?;
+    Ok(keys)
+}
+pub fn collapsed_groups(app: &AppHandle) -> Result<BTreeSet<String>, Error> {
+    read_collapsed_groups(&root(app)?)
+}
+pub fn set_group_collapsed(
+    app: &AppHandle,
+    key: String,
+    collapsed: bool,
+) -> Result<BTreeSet<String>, Error> {
+    update_collapsed_groups(&root(app)?, |keys| {
+        if collapsed {
+            keys.insert(key);
+        } else {
+            keys.remove(&key);
+        }
+    })
+}
+
+/// Watcher folder renames include empty folders; descendants keep their individual collapse state.
+pub fn rename_collapsed_folder(root: &Path, from: &str, to: &str) {
+    let _ = update_collapsed_groups(root, |keys| remap_collapsed_folders(keys, from, Some(to)));
+}
+fn remap_collapsed_folders(keys: &mut BTreeSet<String>, from: &str, to: Option<&str>) {
+    *keys = keys
+        .iter()
+        .filter_map(|key| {
+            let Some(folder) = key.strip_prefix("folder:") else {
+                return Some(key.clone());
+            };
+            if !inside_folder(folder, from) && !folder.eq_ignore_ascii_case(from) {
+                return Some(key.clone());
+            }
+            to.map(|to| {
+                let suffix = folder
+                    .split('/')
+                    .skip(from.split('/').count())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if suffix.is_empty() {
+                    format!("folder:{to}")
+                } else {
+                    format!("folder:{to}/{suffix}")
+                }
+            })
+        })
+        .collect();
+}
+
 /// In `DERIVED`: the floating scratchpad/draft file inside the notes folder, kept out of the note
 /// listing while sharing vault encryption, atomic saves and conflict checks (`0009`).
 const SCRATCHPAD_FILE: &str = "scratchpad.md";
@@ -4391,6 +4472,48 @@ mod tests {
         );
         assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
     }
+    #[test]
+    fn collapsed_groups_follow_folder_renames_and_deletes_without_touching_dates_or_siblings() {
+        let mut keys = BTreeSet::from([
+            "folder:A".into(),
+            "folder:A/sub".into(),
+            "folder:A-other".into(),
+            "today".into(),
+        ]);
+        remap_collapsed_folders(&mut keys, "a", Some("Renamed"));
+        assert_eq!(
+            keys,
+            BTreeSet::from([
+                "folder:Renamed".into(),
+                "folder:Renamed/sub".into(),
+                "folder:A-other".into(),
+                "today".into()
+            ])
+        );
+        remap_collapsed_folders(&mut keys, "Renamed", None);
+        assert_eq!(
+            keys,
+            BTreeSet::from(["folder:A-other".into(), "today".into()])
+        );
+    }
+
+    #[test]
+    fn collapsed_groups_roundtrip_inside_the_notes_folder_and_refuse_corrupt_state() {
+        let t = Temp::new();
+        update_collapsed_groups(&t.0, |keys| {
+            keys.insert("folder:Private".into());
+        })
+        .unwrap();
+        assert_eq!(
+            read_collapsed_groups(&t.0).unwrap(),
+            BTreeSet::from(["folder:Private".into()])
+        );
+        let file = t.0.join(DERIVED).join(COLLAPSED_GROUPS_FILE);
+        fs::write(&file, "broken").unwrap();
+        assert!(update_collapsed_groups(&t.0, BTreeSet::clear).is_err());
+        assert_eq!(fs::read_to_string(file).unwrap(), "broken");
+    }
+
     #[test]
     fn folder_grouping_wins_and_older_settings_keep_date_grouping() {
         let read = |json: &str| serde_json::from_str::<Settings>(json).unwrap().grouping();
