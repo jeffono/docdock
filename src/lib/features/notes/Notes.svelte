@@ -793,7 +793,8 @@ const announced = $derived.by(() => {
   if (webEntry) return webLabel(webEntry);
   if (active === "create" && model.create !== null) return t("list.create", { text: model.create });
   const groupRow = listRows.find((row) => "group" in row && row.group.key === active);
-  if (groupRow && "group" in groupRow) return groupLabel(groupRow.group);
+  if (groupRow && "group" in groupRow)
+    return `${groupLabel(groupRow.group)}: ${groupRow.collapsed ? t("group.expand", { count: groupRow.hidden ?? 0 }) : t("group.collapse")}`;
   const entry = [...model.pinned, ...model.notes].find((e) => entryKey(e) === active);
   if (!entry) return "";
   return isMissing(entry) ? `${entry.title}, ${t("card.missing")}` : entry.hit.title;
@@ -3570,6 +3571,7 @@ onMount(() => {
   .folder-heading { margin-top: var(--space-3); }
   .breadcrumb-parent { color: var(--color-muted); white-space: pre-wrap; }
   .breadcrumb-leaf { color: var(--color-fg); }
+  .folder-label.selected :is(.breadcrumb-parent, .breadcrumb-leaf) { color: inherit; }
   .hidden-count { margin-left: auto; padding-left: var(--space-2); color: var(--color-muted); }
   .folder-label:not(.collapsed)::before { content: "\25be"; }
   .folder-label.collapsed::before { width: var(--space-3); opacity: 1; }

@@ -43,7 +43,7 @@ const en = {
   "group.folderScope":
     "Group unfiltered Notes by folder, keeping the order within each. Pinned items and search results stay unchanged.",
   "group.collapse": "Collapse group",
-  "group.expand": "Expand group ({count} hidden notes)",
+  "group.expand": "Expand group (hidden: {count})",
   "group.today": "Today",
   "group.yesterday": "Yesterday",
   "group.week": "Previous 7 days",
@@ -579,7 +579,7 @@ const ptBR: Record<MessageKey, string> = {
   "group.folderScope":
     "Agrupar Notas sem filtro por pasta, mantendo a ordem dentro de cada uma. Fixados e resultados da busca não mudam.",
   "group.collapse": "Recolher grupo",
-  "group.expand": "Expandir grupo ({count} notas ocultas)",
+  "group.expand": "Expandir grupo (ocultas: {count})",
   "group.today": "Hoje",
   "group.yesterday": "Ontem",
   "group.week": "7 dias anteriores",

@@ -236,10 +236,14 @@ function groupRows(
 export function collapseRows(source: Row[], collapsed: ReadonlySet<string>, editing = ""): Row[] {
   const result: Row[] = [];
   let dateClosed = false;
-  const closedFolders = [...collapsed]
-    .filter((key) => key.startsWith("folder:"))
-    .map((key) => key.slice(7));
-  const groupedFolders = source.some((row) => "group" in row && "folder" in row.group);
+  // Only folders with a visible header can hide descendants: otherwise nothing could expand them.
+  const folderGroups = source.flatMap((row) =>
+    "group" in row && "folder" in row.group ? [row.group] : [],
+  );
+  const closedFolders = folderGroups
+    .filter((group) => collapsed.has(group.key))
+    .map((group) => group.folder);
+  const groupedFolders = folderGroups.length > 0;
   for (let i = 0; i < source.length; i++) {
     const row = source[i];
     if ("heading" in row) dateClosed = false;

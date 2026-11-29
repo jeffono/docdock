@@ -605,11 +605,20 @@ it("date collapse hides only that date and remains a section jump destination", 
   expect(jumpSection(visible, "c.md", -1)).toBe("today");
   expect(jumpSection(visible, "today", 1)).toBe("c.md");
 });
-it("search rows ignore stored folder collapse and keep an active editor mounted", () => {
+// A stored ancestor without a header (unlisted folder) must not hide notes nobody could expand.
+it("a collapsed folder without a header hides nothing", () => {
+  const model = buildList({ ...base, hits: [hit("a/b/nested.md")] });
+  const visible = rows(model, "", new Map(), ["a/b"], new Set(["folder:a"]));
+  expect(navKeys(model, visible)).toEqual(["folder:a/b", "a/b/nested.md"]);
+});
+it("search rows ignore stored folder collapse", () => {
   const model = buildList({ ...base, hits: [hit("a/note.md")] });
   expect(navKeys(model, rows(model, "", new Map(), undefined, new Set(["folder:a"])))).toEqual([
     "a/note.md",
   ]);
+});
+it("collapsing a folder keeps an active editor mounted", () => {
+  const model = buildList({ ...base, hits: [hit("a/note.md")] });
   expect(
     rows(model, "a/note.md", new Map(), ["a"], new Set(["folder:a"])).some(
       (row) => row.key === "editing",
