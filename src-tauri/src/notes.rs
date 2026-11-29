@@ -1,4 +1,5 @@
 //! Local note storage and validation.
+pub mod backfill;
 use crate::attachments;
 use crate::dock::{Request, Side};
 use crate::error::Error;
@@ -3582,9 +3583,9 @@ pub fn is_configured_folder(app: &AppHandle, path: &Path) -> bool {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
-    struct Temp(PathBuf);
+    pub(super) struct Temp(pub(super) PathBuf);
     impl Temp {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             // The clock alone collides between parallel tests on Windows.
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let p = std::env::temp_dir().join(format!(

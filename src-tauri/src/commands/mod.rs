@@ -286,6 +286,22 @@ pub fn notes_save(
 ) -> Result<crate::notes::Saved, Error> {
     crate::notes::save_note(&app, &path, &content, &base)
 }
+/// Explicit timestamp backfill, off the main thread; dry runs count without writing.
+#[tauri::command(async)]
+pub fn notes_backfill_dates(
+    app: AppHandle,
+    path: Option<String>,
+    prefix: Option<String>,
+    dry_run: Option<bool>,
+) -> Result<crate::notes::backfill::Report, Error> {
+    crate::notes::backfill::run(
+        &app,
+        path.as_deref(),
+        prefix.as_deref(),
+        dry_run.unwrap_or(false),
+    )
+}
+
 /// As `notes_save`, but a note that is gone answers a conflict instead of being recreated.
 #[tauri::command(async)]
 pub fn notes_rewrite(

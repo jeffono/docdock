@@ -566,6 +566,19 @@ impl Registry {
         }
     }
 
+    fn with_unedited<T>(&self, path: &str, write: impl FnOnce() -> T) -> Option<T> {
+        if self.panel_editing.as_deref().is_some_and(|p| same(p, path))
+            || self
+                .live
+                .iter()
+                .any(|live| live.editing && same(&live.path, path))
+        {
+            None
+        } else {
+            Some(write())
+        }
+    }
+
     /// The notes post-its edit, as saved.
     fn editing_paths(&self) -> Vec<String> {
         let mut paths: Vec<_> = self
@@ -1075,6 +1088,11 @@ pub fn paths() -> Vec<String> {
 /// The notes post-its edit, for a panel that loaded after `floating-editing` was last sent.
 pub fn editing_paths() -> Vec<String> {
     registry().editing_paths()
+}
+
+/// Called under `SAVING`; holding the registry through the write prevents a new edit lease.
+pub(crate) fn with_unedited<T>(path: &str, write: impl FnOnce() -> T) -> Option<T> {
+    registry().with_unedited(path, write)
 }
 
 fn unlock(app: &AppHandle) {
@@ -2991,6 +3009,29 @@ mod tests {
             .live
             .iter()
             .any(|live| live.label == label && live.blocked)
+    }
+
+    #[test]
+    fn backfill_skips_the_panels_edit_lease() {
+        let mut registry = post_its(&["Inbox/a.md"]);
+        assert!(registry.panel_edit(Some("inbox/A.md".into())));
+        assert_eq!(
+            registry.with_unedited("Inbox/a.md", || panic!("leased note written")),
+            None::<()>
+        );
+        assert_eq!(registry.with_unedited("other.md", || true), Some(true));
+    }
+
+    #[test]
+    fn backfill_skips_a_post_its_edit_lease() {
+        let mut registry = post_its(&["Inbox/a.md"]);
+        assert!(begins(&mut registry, "float-1"));
+        assert_eq!(
+            registry.with_unedited("inbox/A.md", || panic!("leased note written")),
+            None::<()>
+        );
+        registry.end_edit("float-1").unwrap();
+        assert_eq!(registry.with_unedited("Inbox/a.md", || true), Some(true));
     }
 
     // Catches a post-it editing the note the panel edits, written however the panel spelled it,
