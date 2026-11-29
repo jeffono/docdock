@@ -3814,7 +3814,7 @@ onMount(() => {
     display: flex;
     margin-right: var(--space-1);
     color: var(--color-muted);
-    --size-icon: calc(var(--font-size-sm) * 1.25);
+    --size-icon: var(--font-size-sm);
   }
   .folder-label.selected .folder-icon { color: inherit; }
   .folder-label.collapsed::before { width: var(--space-3); opacity: 1; }
