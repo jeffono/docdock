@@ -25,10 +25,16 @@ fn archive(path: &str) -> bool {
 /// it holds follow; if the pinned items cannot, the answer is `PinnedNotRenamed`: the folder is moved
 /// all the same.
 ///
-/// `undo`: the identity `folder_identity` answered for `from` after the move this takes back. Only that folder
-/// goes, not another that took its path since (`MovedSince`), and missing folders above `to` are
-/// created again inside `root`, as Unarchive does.
-fn move_folder_in(root: &Path, from: &str, to: &str, undo: Option<&str>) -> Result<(), Error> {
+/// The folder is held open from its checks to its rename (`hold_moved`), so the folder checked is the
+/// one moved, and its identity is answered, for the Undo of this move, which passes it as `undo`: only
+/// that folder goes back, never another that took its path since (`MovedSince`), and missing folders
+/// above `to` are created again inside `root`, as Unarchive does.
+fn move_folder_in(
+    root: &Path,
+    from: &str,
+    to: &str,
+    undo: Option<&str>,
+) -> Result<Option<String>, Error> {
     if !shown_folder(from)
         || !shown_folder(to)
         || archive(from)
@@ -40,7 +46,7 @@ fn move_folder_in(root: &Path, from: &str, to: &str, undo: Option<&str>) -> Resu
         return Err(Error::InvalidPath);
     }
     let (source, target) = (checked(from, |_| true)?, checked(to, |_| true)?);
-    {
+    let moved = {
         let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
         // Undo of a deleted note or folder, from the Recycle Bin or the notes folder's own trash,
         // puts it back at its path: one inside the folder, whose place would be gone, or one the
@@ -58,44 +64,40 @@ fn move_folder_in(root: &Path, from: &str, to: &str, undo: Option<&str>) -> Resu
         {
             return Err(Error::RenameConflict);
         }
-        let (source, mut held) = hold_folder(root, source).map_err(|error| {
-            if undo.is_some() && !root.join(source).is_dir() {
-                Error::MovedSince
-            } else {
-                error
-            }
-        })?;
+        // Its parents stay held; the folder itself is held for its move.
+        let (above, _held) =
+            hold_folder(root, source.parent().unwrap_or(Path::new(""))).map_err(|error| {
+                if undo.is_some() && !root.join(source).is_dir() {
+                    Error::MovedSince
+                } else {
+                    error
+                }
+            })?;
+        let source = above.join(source.file_name().ok_or(Error::InvalidPath)?);
+        let folder = hold_moved(&source, true, undo)?;
         // Refuse short-name aliases: pinned items and collapsed keys must name the folder moved.
         let real = source.canonicalize()?;
         if !same_name(&source, &real) {
             return Err(Error::InvalidPath);
         }
-        // Keep its parents held; the folder itself must be free to move.
-        let own = held.pop().ok_or(Error::InvalidPath)?;
-        if let Some(moved) = undo
-            && platform::file_id(&own)? != moved
-        {
-            return Err(Error::MovedSince);
-        }
-        drop(own);
         let parent = target.parent().unwrap_or(Path::new(""));
         if undo.is_some() {
             ensure_folders(&root.canonicalize()?, parent)?;
         }
-        let (folder, _held_target) = hold_folder(root, parent)?;
+        let (into, _held_target) = hold_folder(root, parent)?;
         // As for the source: a short-name alias could name `.docdock`, `_archived`, a folder below
         // the one moved or one a deleted note reserves, past the checks on the name as written.
         // The root itself is held as its canonical form already.
-        if !parent.as_os_str().is_empty() && !same_name(&folder, &folder.canonicalize()?) {
+        if !parent.as_os_str().is_empty() && !same_name(&into, &into.canonicalize()?) {
             return Err(Error::InvalidPath);
         }
-        let target = folder.join(target.file_name().ok_or(Error::InvalidPath)?);
+        let target = into.join(target.file_name().ok_or(Error::InvalidPath)?);
         // Holding the editors' registry through the move: no editor holds a note inside, and none
         // can start one until it ends.
         crate::floating::with_folder_unedited(from, || {
-            // Without replacing, `MoveFileExW` refuses a taken name. Waiting for a file inside to close
+            // Without replacing, the rename refuses a taken name. Waiting for a file inside to close
             // holds the registry for at most `MOVE_PATIENCE`'s sum.
-            move_patiently(&source, &target).map_err(|error| {
+            rename_held(&folder, &source, &target).map_err(|error| {
                 if exists(&target) {
                     Error::RenameConflict
                 } else {
@@ -104,7 +106,11 @@ fn move_folder_in(root: &Path, from: &str, to: &str, undo: Option<&str>) -> Resu
             })
         })
         .ok_or(Error::FolderEditing)??;
-    }
+        if let Some(id) = &folder.id {
+            remember_moved(id);
+        }
+        folder.id
+    };
     // Best effort: a lost collapsed state only shows a card open or a group expanded.
     let _ = update_collapsed(root, |collapsed| {
         *collapsed = collapsed
@@ -127,14 +133,8 @@ fn move_folder_in(root: &Path, from: &str, to: &str, undo: Option<&str>) -> Resu
         Error::PinnedNotRenamed {
             path: to.to_owned(),
         }
-    })
-}
-/// What tells the folder at `path` from another that takes its path later: its file identity, read
-/// under the save lock, so no move of the app's own runs meanwhile. `None` if it cannot be read.
-fn folder_identity(root: &Path, path: &str) -> Option<String> {
-    let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-    let (_, held) = hold_folder(root, checked(path, |_| true).ok()?).ok()?;
-    platform::file_id(held.last()?).ok()
+    })?;
+    Ok(moved)
 }
 /// Moves the folder `from` to `to`, as Undo with `undo` (see `move_folder_in`); post-its and images
 /// open from inside it follow. Answers the folder's identity where it went, for an Undo; `None` when
@@ -147,13 +147,13 @@ pub fn move_folder(
 ) -> Result<Option<String>, Error> {
     let root = root(app)?;
     let moved = move_folder_in(&root, from, to, undo);
-    if matches!(moved, Ok(()) | Err(Error::PinnedNotRenamed { .. })) {
+    if matches!(moved, Ok(_) | Err(Error::PinnedNotRenamed { .. })) {
         crate::floating::notes_changed_requested(
             Some(root.to_path_buf()),
             vec![(from.to_owned(), to.to_owned())],
         );
     }
-    moved.map(|()| folder_identity(&root, to))
+    moved
 }
 
 #[cfg(test)]
@@ -163,6 +163,10 @@ mod tests {
     };
     use super::*;
 
+    fn moving(root: &Path, from: &str, to: &str) -> Result<(), Error> {
+        move_folder_in(root, from, to, None).map(|_| ())
+    }
+
     #[test]
     fn a_folder_moves_whole_with_its_notes_and_images() {
         let t = Temp::new();
@@ -170,7 +174,7 @@ mod tests {
         fs::create_dir(t.0.join("x")).unwrap();
         fs::write(t.0.join("a/b/n.md"), "body").unwrap();
         fs::write(t.0.join("a/b/attachments/i.png"), b"png").unwrap();
-        assert_eq!(move_folder_in(&t.0, "a/b", "x/b", None), Ok(()));
+        assert_eq!(moving(&t.0, "a/b", "x/b"), Ok(()));
         assert!(!exists(&t.0.join("a/b")));
         assert!(t.0.join("a").is_dir());
         assert_eq!(fs::read_to_string(t.0.join("x/b/n.md")).unwrap(), "body");
@@ -184,15 +188,9 @@ mod tests {
         fs::write(t.0.join("a/b/n.md"), "mine").unwrap();
         fs::write(t.0.join("x/B/n.md"), "theirs").unwrap();
         fs::write(t.0.join("x/file"), "a file").unwrap();
-        assert_eq!(
-            move_folder_in(&t.0, "a/b", "x/b", None),
-            Err(Error::RenameConflict)
-        );
+        assert_eq!(moving(&t.0, "a/b", "x/b"), Err(Error::RenameConflict));
         fs::rename(t.0.join("a/b"), t.0.join("a/file")).unwrap();
-        assert_eq!(
-            move_folder_in(&t.0, "a/file", "x/file", None),
-            Err(Error::RenameConflict)
-        );
+        assert_eq!(moving(&t.0, "a/file", "x/file"), Err(Error::RenameConflict));
         assert_eq!(fs::read_to_string(t.0.join("a/file/n.md")).unwrap(), "mine");
         assert_eq!(fs::read_to_string(t.0.join("x/B/n.md")).unwrap(), "theirs");
         assert_eq!(fs::read_to_string(t.0.join("x/file")).unwrap(), "a file");
@@ -202,11 +200,7 @@ mod tests {
         let t = Temp::new();
         fs::create_dir_all(t.0.join("a/b/c")).unwrap();
         for to in ["A/b", "a/b/b", "A/B/c/b", "a/x"] {
-            assert_eq!(
-                move_folder_in(&t.0, "a/b", to, None),
-                Err(Error::InvalidPath),
-                "{to}"
-            );
+            assert_eq!(moving(&t.0, "a/b", to), Err(Error::InvalidPath), "{to}");
         }
         assert!(t.0.join("a/b/c").is_dir());
     }
@@ -228,7 +222,7 @@ mod tests {
             ("b", "a/con"),
         ] {
             assert_eq!(
-                move_folder_in(&t.0, from, to, None),
+                moving(&t.0, from, to),
                 Err(Error::InvalidPath),
                 "{from} -> {to}"
             );
@@ -245,9 +239,9 @@ mod tests {
         fs::create_dir(&outside).unwrap();
         assert!(mklink(&["/J"], &root.join("link"), &outside));
         for to in ["missing/b", "link/b"] {
-            assert!(move_folder_in(&root, "b", to, None).is_err(), "{to}");
+            assert!(moving(&root, "b", to).is_err(), "{to}");
         }
-        assert!(move_folder_in(&root, "link", "b/link", None).is_err());
+        assert!(moving(&root, "link", "b/link").is_err());
         assert!(root.join("b").is_dir());
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
     }
@@ -260,10 +254,7 @@ mod tests {
         fs::write(t.0.join("x/b/n.md"), "deleted").unwrap();
         assert_eq!(delete(&t.0, &t.0.join("bin"), "x/b/n.md"), Ok(true));
         fs::remove_dir(t.0.join("x/b")).unwrap();
-        assert_eq!(
-            move_folder_in(&t.0, "a/b", "x/b", None),
-            Err(Error::RenameConflict)
-        );
+        assert_eq!(moving(&t.0, "a/b", "x/b"), Err(Error::RenameConflict));
         assert!(t.0.join("a/b").is_dir());
         forget_deleted();
     }
@@ -275,10 +266,7 @@ mod tests {
         fs::create_dir(t.0.join("x")).unwrap();
         fs::write(t.0.join("a/b/n.md"), "deleted").unwrap();
         assert_eq!(delete(&t.0, &t.0.join("bin"), "a/b/n.md"), Ok(true));
-        assert_eq!(
-            move_folder_in(&t.0, "a/b", "x/b", None),
-            Err(Error::FolderUndoPending)
-        );
+        assert_eq!(moving(&t.0, "a/b", "x/b"), Err(Error::FolderUndoPending));
         assert!(t.0.join("a/b").is_dir());
         forget_deleted();
     }
@@ -294,22 +282,19 @@ mod tests {
         trash_note(&t.0, "a/b/n.md");
         let folder = delete_folder_in(&t.0, "a/b/c", refused_bin).unwrap();
         assert!(folder.trash.is_some());
-        assert_eq!(
-            move_folder_in(&t.0, "a", "x/a", None),
-            Err(Error::FolderUndoPending)
-        );
+        assert_eq!(moving(&t.0, "a", "x/a"), Err(Error::FolderUndoPending));
         assert!(t.0.join("a/b").is_dir());
         // Once the panel hid, the trash keeps the items but no Undo needs the folder.
         forget_deleted();
-        assert_eq!(move_folder_in(&t.0, "a", "x/a", None), Ok(()));
+        assert_eq!(moving(&t.0, "a", "x/a"), Ok(()));
     }
     #[test]
     fn undo_never_takes_back_another_folder_that_took_the_path_since() {
+        let _serial = deleting();
         let t = Temp::new();
         fs::create_dir_all(t.0.join("a/b")).unwrap();
         fs::create_dir(t.0.join("x")).unwrap();
-        assert_eq!(move_folder_in(&t.0, "a/b", "x/b", None), Ok(()));
-        let moved = folder_identity(&t.0, "x/b").unwrap();
+        let moved = move_folder_in(&t.0, "a/b", "x/b", None).unwrap().unwrap();
         fs::rename(t.0.join("x/b"), t.0.join("x/away")).unwrap();
         fs::create_dir(t.0.join("x/b")).unwrap();
         assert_eq!(
@@ -320,15 +305,26 @@ mod tests {
         assert!(!t.0.join("a/b").exists());
     }
     #[test]
+    fn a_folder_held_for_its_move_cannot_be_swapped_before_the_rename() {
+        let t = Temp::new();
+        fs::create_dir(t.0.join("b")).unwrap();
+        fs::write(t.0.join("b/n.md"), "mine").unwrap();
+        let folder = hold_moved(&t.0.join("b"), true, None).unwrap();
+        // Another process moving it away to put a substitute at its path is refused meanwhile.
+        assert!(fs::rename(t.0.join("b"), t.0.join("away")).is_err());
+        rename_held(&folder, &t.0.join("b"), &t.0.join("moved")).unwrap();
+        assert_eq!(fs::read_to_string(t.0.join("moved/n.md")).unwrap(), "mine");
+    }
+    #[test]
     fn undo_creates_again_the_folder_the_moved_one_left() {
+        let _serial = deleting();
         let t = Temp::new();
         fs::create_dir_all(t.0.join("a/b")).unwrap();
         fs::create_dir(t.0.join("x")).unwrap();
         fs::write(t.0.join("a/b/n.md"), "body").unwrap();
-        assert_eq!(move_folder_in(&t.0, "a/b", "x/b", None), Ok(()));
-        let moved = folder_identity(&t.0, "x/b").unwrap();
+        let moved = move_folder_in(&t.0, "a/b", "x/b", None).unwrap().unwrap();
         fs::remove_dir(t.0.join("a")).unwrap();
-        assert_eq!(move_folder_in(&t.0, "x/b", "a/b", Some(&moved)), Ok(()));
+        assert!(move_folder_in(&t.0, "x/b", "a/b", Some(&moved)).is_ok());
         assert_eq!(fs::read_to_string(t.0.join("a/b/n.md")).unwrap(), "body");
     }
     #[test]
@@ -341,7 +337,7 @@ mod tests {
         fs::write(t.0.join("a/n.md"), "deleted").unwrap();
         let id = trash_note(&t.0, "a/n.md");
         assert_eq!(empty_trash_in(&t.0, &[id]), Ok(()));
-        assert_eq!(move_folder_in(&t.0, "a", "x/a", None), Ok(()));
+        assert_eq!(moving(&t.0, "a", "x/a"), Ok(()));
         forget_deleted();
     }
     #[test]
@@ -354,15 +350,12 @@ mod tests {
         fs::write(t.0.join("x/b/n.md"), "deleted").unwrap();
         let id = trash_note(&t.0, "x/b/n.md");
         fs::remove_dir(t.0.join("x/b")).unwrap();
-        assert_eq!(
-            move_folder_in(&t.0, "a/b", "x/b", None),
-            Err(Error::RenameConflict)
-        );
+        assert_eq!(moving(&t.0, "a/b", "x/b"), Err(Error::RenameConflict));
         // Restored, it no longer reserves anything.
         assert_eq!(restore_trashed_in(&t.0, &id, true), Ok("x/b/n.md".into()));
         fs::remove_file(t.0.join("x/b/n.md")).unwrap();
         fs::remove_dir(t.0.join("x/b")).unwrap();
-        assert_eq!(move_folder_in(&t.0, "a/b", "x/b", None), Ok(()));
+        assert_eq!(moving(&t.0, "a/b", "x/b"), Ok(()));
         forget_deleted();
     }
     #[test]
@@ -382,13 +375,10 @@ mod tests {
             keys.insert("folder:a/b".into());
         })
         .unwrap();
-        assert_eq!(move_folder_in(&root, "a/b", "x/b", None), Ok(()));
+        assert_eq!(moving(&root, "a/b", "x/b"), Ok(()));
         fs::create_dir(root.join("a/B")).unwrap();
-        assert_eq!(
-            move_folder_in(&root, "x/b", "a/b", None),
-            Err(Error::RenameConflict)
-        );
-        assert_eq!(move_folder_in(&root, "x/b", "a/b 2", None), Ok(()));
+        assert_eq!(moving(&root, "x/b", "a/b"), Err(Error::RenameConflict));
+        assert_eq!(moving(&root, "x/b", "a/b 2"), Ok(()));
         assert_eq!(fs::read_to_string(root.join("a/b 2/n.md")).unwrap(), "body");
         assert!(root.join("a/B").is_dir());
         assert_eq!(
@@ -407,8 +397,8 @@ mod tests {
         fs::create_dir_all(t.0.join("a/b")).unwrap();
         fs::create_dir(t.0.join("x")).unwrap();
         fs::write(t.0.join("a/b/n.md"), "[o](../../o.md)").unwrap();
-        assert_eq!(move_folder_in(&t.0, "a/b", "x/b", None), Ok(()));
-        assert_eq!(move_folder_in(&t.0, "x/b", "a/b", None), Ok(()));
+        assert_eq!(moving(&t.0, "a/b", "x/b"), Ok(()));
+        assert_eq!(moving(&t.0, "x/b", "a/b"), Ok(()));
         // Undo read the note to put its text from before the move back; another app wrote since.
         let read = version(&fs::read(t.0.join("a/b/n.md")).unwrap());
         fs::write(t.0.join("a/b/n.md"), "external").unwrap();
@@ -431,7 +421,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(150));
             drop(open);
         });
-        assert_eq!(move_folder_in(&t.0, "a/b", "x/b", None), Ok(()));
+        assert_eq!(moving(&t.0, "a/b", "x/b"), Ok(()));
         held.join().unwrap();
         assert_eq!(
             fs::read_to_string(t.0.join("x/b/n.md")).unwrap(),
@@ -462,7 +452,7 @@ mod tests {
             ]);
         })
         .unwrap();
-        assert_eq!(move_folder_in(&root, "a/b", "x/b", None), Ok(()));
+        assert_eq!(moving(&root, "a/b", "x/b"), Ok(()));
         assert_eq!(
             fs::read_to_string(root.join(PINNED)).unwrap(),
             "- [N](x/b/c/n.md)\n- [O](a/bb/o.md)\n- [W](https://e.com/a/b/w.md)\n"
@@ -488,7 +478,7 @@ mod tests {
         // A folder under the pinned name cannot be read or written as the list.
         fs::create_dir(t.0.join(PINNED)).unwrap();
         assert_eq!(
-            move_folder_in(&t.0, "a/b", "b", None),
+            moving(&t.0, "a/b", "b"),
             Err(Error::PinnedNotRenamed { path: "b".into() })
         );
         assert!(t.0.join("b").is_dir());

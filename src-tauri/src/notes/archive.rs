@@ -37,8 +37,9 @@ pub(super) fn forget() {
 /// Moves the note `from` into the archive as `to`, which keeps its folders below `_archived/`
 /// (`a/b/n.md` to `_archived/a/b/n.md`, or a free name there), creating the missing ones. As a move:
 /// never over another file and only if it still holds `base`. Its pinned items go; if they cannot,
-/// the answer is `PinnedNotRenamed`: the note is archived all the same.
-fn archive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error> {
+/// the answer is `PinnedNotRenamed`: the note is archived all the same. Answers its identity, for an
+/// Undo, as `relocate_file` does.
+fn archive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<Option<String>, Error> {
     let mirrored = [ARCHIVE, folder_of(from)].join("/");
     if archived(from)
         || hidden(from)
@@ -52,7 +53,7 @@ fn archive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error
     }
     // A record taken after the panel hid (`forget`) would outlive the session that could undo it.
     let session = deleted().session;
-    relocate_file(root, from, to, base, true)?;
+    let moved = relocate_file(root, from, to, base, true, None)?;
     let change = std::cell::RefCell::new(None);
     edit_pinned(root, |text| {
         let edited = pinned::unpin(text, from);
@@ -69,7 +70,7 @@ fn archive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error
         // Held while inserting, so `forget_deleted` cannot clear in between.
         let trash = deleted();
         if trash.session != session {
-            return Ok(());
+            return Ok(moved);
         }
         let mut records = unpinned();
         records.retain(|r| r.root != root || !same_name(Path::new(&r.archived), Path::new(to)));
@@ -80,13 +81,20 @@ fn archive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error
             pinned,
         });
     }
-    Ok(())
+    Ok(moved)
 }
 /// Moves the archived note `from` back as `to`, its path without `_archived/` (or a free name
 /// there), recreating missing folders, as `archive_in` moves it. After an archive in this panel
 /// session, as Undo, its pinned items come back under `to` (`PinnedNotRestored` if they cannot be);
-/// otherwise any pinned items of the archived note follow it.
-fn unarchive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error> {
+/// otherwise any pinned items of the archived note follow it. `undo` and the answer as for
+/// `relocate_file`: the identity an archive answered makes this its Undo.
+fn unarchive_in(
+    root: &Path,
+    from: &str,
+    to: &str,
+    base: &str,
+    undo: Option<&str>,
+) -> Result<Option<String>, Error> {
     let Some((_, inside)) = from.split_once('/').filter(|_| archived(from)) else {
         return Err(Error::InvalidPath);
     };
@@ -96,7 +104,7 @@ fn unarchive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Err
     {
         return Err(Error::InvalidPath);
     }
-    relocate_file(root, from, to, base, true)?;
+    let moved = relocate_file(root, from, to, base, true, undo)?;
     let record = {
         let mut records = unpinned();
         records
@@ -118,14 +126,21 @@ fn unarchive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Err
                 path: to.to_owned(),
             }
         }),
-    }
+    }?;
+    Ok(moved)
 }
-pub fn archive(app: &AppHandle, from: &str, to: &str, base: &str) -> Result<(), Error> {
+pub fn archive(app: &AppHandle, from: &str, to: &str, base: &str) -> Result<Option<String>, Error> {
     archive_in(&root(app)?, from, to, base)
 }
-pub fn unarchive(app: &AppHandle, from: &str, to: &str, base: &str) -> Result<(), Error> {
+pub fn unarchive(
+    app: &AppHandle,
+    from: &str,
+    to: &str,
+    base: &str,
+    undo: Option<&str>,
+) -> Result<Option<String>, Error> {
     let root = root(app)?;
-    let moved = unarchive_in(&root, from, to, base);
+    let moved = unarchive_in(&root, from, to, base, undo);
     follow(&root, from, to, &moved);
     moved
 }
@@ -139,10 +154,10 @@ mod tests {
         version(&fs::read(root.join(path)).unwrap())
     }
     fn archive(root: &Path, from: &str, to: &str) -> Result<(), Error> {
-        archive_in(root, from, to, &base(root, from))
+        archive_in(root, from, to, &base(root, from)).map(|_| ())
     }
     fn unarchive(root: &Path, from: &str, to: &str) -> Result<(), Error> {
-        unarchive_in(root, from, to, &base(root, from))
+        unarchive_in(root, from, to, &base(root, from), None).map(|_| ())
     }
 
     #[test]

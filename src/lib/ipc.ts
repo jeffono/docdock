@@ -274,25 +274,30 @@ export const notesRename = (from: string, to: string, base: string, title: [stri
   invoke<void>("notes_rename", { from, to, base, title });
 /**
  * Moves a note to `to` in another existing folder, as `notesRename` does, keeping the link text of its
- * pinned items. Hidden folders and the note's own folder are refused. `create`, for the Undo of a
- * move: the folder is created again if it was removed since.
+ * pinned items. Hidden folders and the note's own folder are refused. Answers the note's identity,
+ * null if unknown. `undo`, that identity, makes it the Undo of that move: `movedSince` unless the same
+ * note, as the app's saves left it, is still at `from`, and the folder is created again if removed.
  */
-export const notesMove = (from: string, to: string, base: string, create = false) =>
-  invoke<void>("notes_move", { from, to, base, create });
+export const notesMove = (from: string, to: string, base: string, undo: string | null = null) =>
+  invoke<string | null>("notes_move", { from, to, base, undo });
 /**
  * Moves a note into `_archived/` as `to`, keeping its folders (`a/n.md` to `_archived/a/n.md`, or a
  * free name there), as `notesMove` does, and removes its pinned items (decision 0016).
- * `pinnedNotRenamed`: the note is archived but still pinned.
+ * `pinnedNotRenamed`: the note is archived but still pinned. Answers its identity, as `notesMove`.
  */
 export const notesArchive = (from: string, to: string, base: string) =>
-  invoke<void>("notes_archive", { from, to, base });
+  invoke<string | null>("notes_archive", { from, to, base });
 /**
- * Moves an archived note back out of `_archived/` as `to`, its folders without `_archived/`. After an
- * archive in this panel session, it gets its pinned items again under `to` (`pinnedNotRestored` if
- * not).
+ * Moves an archived note back out of `_archived/` as `to`, its folders without `_archived/`, answering
+ * its identity and taking `undo` as `notesMove` does. After an archive in this panel session, it gets
+ * its pinned items again under `to` (`pinnedNotRestored` if not).
  */
-export const notesUnarchive = (from: string, to: string, base: string) =>
-  invoke<void>("notes_unarchive", { from, to, base });
+export const notesUnarchive = (
+  from: string,
+  to: string,
+  base: string,
+  undo: string | null = null,
+) => invoke<string | null>("notes_unarchive", { from, to, base, undo });
 /** Every folder listing visits, as `/` paths; the root is not included. */
 export const notesFolders = () => invoke<{ path: string; empty: boolean }[]>("notes_folders");
 /** Creates a folder, nested with `/`, keeping one that exists; `invalidFolderName` otherwise. */

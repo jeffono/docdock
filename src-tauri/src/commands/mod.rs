@@ -323,32 +323,41 @@ pub fn notes_rename(
 ) -> Result<(), Error> {
     crate::notes::rename_note(&app, &from, &to, &base, (&title.0, &title.1))
 }
-/// Moves a note to `to`, in another folder, as `notes_rename` does; `create`, for an Undo, creates
-/// that folder again if it is gone.
+/// Moves a note to `to`, in another folder, as `notes_rename` does. Answers the note's identity, for
+/// its Undo; `undo`, the identity answered by the move this takes back, which also creates the folder
+/// again if it is gone.
 #[tauri::command(async)]
 pub fn notes_move(
     app: AppHandle,
     from: String,
     to: String,
     base: String,
-    create: bool,
-) -> Result<(), Error> {
-    crate::notes::move_note(&app, &from, &to, &base, create)
+    undo: Option<String>,
+) -> Result<Option<String>, Error> {
+    crate::notes::move_note(&app, &from, &to, &base, undo.as_deref())
 }
 /// Moves a note into `_archived/`, keeping its folders, and removes its pinned items (decision 0016).
+/// Answers its identity, as `notes_move` does.
 #[tauri::command(async)]
-pub fn notes_archive(app: AppHandle, from: String, to: String, base: String) -> Result<(), Error> {
+pub fn notes_archive(
+    app: AppHandle,
+    from: String,
+    to: String,
+    base: String,
+) -> Result<Option<String>, Error> {
     crate::notes::archive::archive(&app, &from, &to, &base)
 }
-/// Moves an archived note back out of `_archived/`; as Undo, its pinned items return.
+/// Moves an archived note back out of `_archived/`; as Undo, with `undo` as for `notes_move`, its
+/// pinned items return.
 #[tauri::command(async)]
 pub fn notes_unarchive(
     app: AppHandle,
     from: String,
     to: String,
     base: String,
-) -> Result<(), Error> {
-    crate::notes::archive::unarchive(&app, &from, &to, &base)
+    undo: Option<String>,
+) -> Result<Option<String>, Error> {
+    crate::notes::archive::unarchive(&app, &from, &to, &base, undo.as_deref())
 }
 #[tauri::command(async)]
 pub fn notes_folders(app: AppHandle) -> Result<Vec<crate::notes::FolderEntry>, Error> {
