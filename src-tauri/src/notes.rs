@@ -2388,11 +2388,19 @@ fn read_collapsed_groups(root: &Path) -> Result<BTreeSet<String>, Error> {
     read_collapsed_groups_in(&dir)
 }
 fn read_collapsed_groups_in(dir: &Path) -> Result<BTreeSet<String>, Error> {
-    match fs::read(dir.join(COLLAPSED_GROUPS_FILE)) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(Error::unexpected),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
-        Err(error) => Err(error.into()),
+    let target = dir.canonicalize()?.join(COLLAPSED_GROUPS_FILE);
+    let mut file = match platform::open_plain_file(&target) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(error) => return Err(error.into()),
+    };
+    if platform::final_path(&file)? != target {
+        return Err(Error::OutsideFolder);
     }
+    too_large(file.metadata()?.len())?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    serde_json::from_slice(&bytes).map_err(Error::unexpected)
 }
 fn update_collapsed_groups(
     root: &Path,
@@ -4498,7 +4506,7 @@ mod tests {
     }
 
     #[test]
-    fn collapsed_groups_roundtrip_inside_the_notes_folder_and_refuse_corrupt_state() {
+    fn collapsed_groups_roundtrip_inside_the_notes_folder() {
         let t = Temp::new();
         update_collapsed_groups(&t.0, |keys| {
             keys.insert("folder:Private".into());
@@ -4508,7 +4516,13 @@ mod tests {
             read_collapsed_groups(&t.0).unwrap(),
             BTreeSet::from(["folder:Private".into()])
         );
-        let file = t.0.join(DERIVED).join(COLLAPSED_GROUPS_FILE);
+    }
+
+    #[test]
+    fn collapsed_groups_refuse_to_overwrite_corrupt_state() {
+        let t = Temp::new();
+        let (dir, _held) = held_derived_dir(&t.0).unwrap();
+        let file = dir.join(COLLAPSED_GROUPS_FILE);
         fs::write(&file, "broken").unwrap();
         assert!(update_collapsed_groups(&t.0, BTreeSet::clear).is_err());
         assert_eq!(fs::read_to_string(file).unwrap(), "broken");
@@ -4530,6 +4544,19 @@ mod tests {
         let store = held_derived_dir(&root).unwrap().0.join(PINNED_COPY_FILE);
         (root, store)
     }
+    #[test]
+    fn collapsed_groups_never_recreate_a_missing_notes_folder() {
+        let t = Temp::new();
+        let missing = t.0.join("missing");
+        assert!(
+            update_collapsed_groups(&missing, |keys| {
+                keys.insert("today".into());
+            })
+            .is_err()
+        );
+        assert!(!missing.exists());
+    }
+
     fn no_collapsed() -> BTreeSet<String> {
         BTreeSet::new()
     }
