@@ -221,7 +221,8 @@ notes differ only in section and starting state.
   notes at any depth (pinned included) or completely empty ones, not for folders holding only other
   files, and never for `_archived` or its folders. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
   `--space-3` inset on hover, focus or selection, accent when selected. A label's menu (right click,
-  Shift+F10, Menu key) has "Delete folder" (see "Deleting").
+  Shift+F10, Menu key) has "Add dates", "Move folder" (Ctrl+M, see "Moving") and "Delete folder" (see
+  "Deleting").
 - **Collapsing groups:** click, Enter or Space toggles a selected folder or date label; Right expands
   and Left collapses. The triangle points right when collapsed and down when expanded, at the same
   size; collapsed labels keep it visible and show the total hidden note count muted at the right.
@@ -305,6 +306,13 @@ notes differ only in section and starting state.
   a click takes it, Esc or the scrim cancels. The note keeps its file name (or " 2"), stays selected,
   and an edited note stays in its editor. Folders a move leaves empty stay. `_archived` and its
   folders are not listed, nor offered to create: Archive and Unarchive take notes there.
+- **Moving a folder:** "Move folder", or Ctrl+M on a selected folder label, opens the same picker,
+  "Move “path”", without the folder itself and its subfolders. The folder goes whole with its notes,
+  images and subfolders, keeps its name (or " 2"), and its label stays selected. A note inside being
+  edited leaves editing first; one edited in a post-it blocks the move, as for Delete folder. Its
+  pinned items, collapsed groups and floating windows follow. Links between its notes keep working
+  and its notes' links to other places are rewritten; links in other notes to it are not. No Undo,
+  as for a note: Move it back.
 - **Archiving** ([0016](decisions/0016-archived-notes.md)): Archive moves the note to the same folders
   under `_archived/` at the root, Unarchive back (" 2" and so on when the name is taken), as Move
   does, creating missing folders. Archiving unpins the note and closes its post-it. A note edited in a
@@ -368,7 +376,7 @@ notes differ only in section and starting state.
 | Enter                     | Toggle a group, expand the selected item, run "Create", or remove a missing pinned item                     |
 | Delete                    | Remove the selected missing pinned item                                                                     |
 | Ctrl+Delete               | Delete the selected note; outside text fields                                                               |
-| Ctrl+M                    | Move the selected note to a folder; from the search bar or the list                                         |
+| Ctrl+M                    | Move the selected note or folder to a folder; from the search bar or the list                               |
 | Shift+F10 / Menu          | Open the selected note or folder menu                                                                       |
 | Space                     | Toggle a selected group; on a focused grid thumbnail, show or hide it beside the panel                      |
 | Ctrl+Enter                | Create a note with the exact typed text                                                                     |

@@ -394,6 +394,14 @@ actions use a fresh dry-run count before confirmation, then display the write re
   while a move runs, so none reaches the old path. A move rewrites the note's relative links for its
   new folder (`movedLinks` in `features/notes/links.ts`), as an edit in the editor or a versioned save
   that never recreates the note. Links in other notes are not rewritten.
+- **Folder move** (`notes/folder_move.rs`): one directory rename under the save lock into an existing
+  folder, never over a taken name (the UI then tries " 2" and so on), into itself or below (also
+  through a short-name alias), into or out of `_archived`, or onto a path a deleted note keeps for
+  Undo. Pinned items, collapsed card and group keys follow; so do post-its and floating images inside,
+  through the floating worker, whose rename pairs may name a folder. The panel leaves an editor on a
+  note inside first and refuses while a post-it edits one. Each moved note's relative links are
+  rewritten with `movedLinks` given the moved folder, so links between notes inside keep reaching
+  each other; links in other notes are not rewritten, as for a note.
 - **Archive** ([0016](decisions/0016-archived-notes.md)): `notes/archive.rs` moves a note into
   `_archived/` (root name compared ignoring case) keeping its folders, and back, with the file part
   of `relocate` (`relocate_file`), which creates the missing folders above the target under the save
@@ -479,8 +487,8 @@ folder breadcrumbs and defines segment-boundary ancestry. `list.ts` filters coll
 hidden unpinned notes across descendants, and keeps an active editor mounted. Folder and date labels
 are navigation keys; section jumps include collapsed groups. `notes.rs` atomically stores the set of
 collapse keys in `.docdock/collapsed-groups.json`, beside pinned `collapsed.json`, under a dedicated
-mutex and the trusted root guard (0009). Folder deletion drops descendant keys; watcher folder rename
-pairs remap them, including empty folders. Global settings hold no folder names. The edited card keeps a
+mutex and the trusted root guard (0009). Folder deletion drops descendant keys; a folder move and
+watcher folder rename pairs remap them, including empty folders. Global settings hold no folder names. The edited card keeps a
 fixed key, so pinning, a `_pinned.md` change or a rename moves it instead of rebuilding the editor.
 `tauri.conf.json` disables native file-drop interception so HTML drag and drop works.
 
