@@ -87,7 +87,10 @@ export function buildList(input: {
   const searching = query.trim() !== "";
   const filters = effectiveFilters(query, now, completing);
   const urlAllowed =
-    filters.tags.length === 0 && filters.dates.length === 0 && !filters.needGallery;
+    filters.tags.length === 0 &&
+    filters.dates.length === 0 &&
+    !filters.needGallery &&
+    !filters.needArchived;
   const urlTerms = filters.text
     ? filters.text.toLocaleLowerCase().split(/\s+/).filter(Boolean)
     : [];

@@ -55,7 +55,25 @@ describe("matching", () => {
     ]);
     expect(paths(index, "")).toEqual(["folder/_pinned.md", "note.md"]);
     expect(paths(index, "private")).toEqual(["note.md"]);
-    expect(search(index, "_PINNED.MD")).toEqual({ hits: [], exactTitle: false });
+    expect(search(index, "_PINNED.MD")).toEqual({ hits: [], exactTitle: false, archived: [] });
+  });
+
+  test("keeps archived notes apart unless is:archived asks only for them", async () => {
+    const index = await indexOf([
+      { path: "_Archived/a/plan.md", text: "budget" },
+      { path: "a/plan.md", text: "budget" },
+      { path: "_archived.md", text: "budget" },
+    ]);
+    const plain = search(index, "budget");
+    expect(plain.hits.map((hit) => hit.path)).toEqual(["_archived.md", "a/plan.md"]);
+    expect(plain.archived.map((hit) => hit.path)).toEqual(["_Archived/a/plan.md"]);
+    expect(paths(index, "is:archived budget")).toEqual(["_Archived/a/plan.md"]);
+    expect(search(index, "is:archived").archived).toEqual([]);
+  });
+
+  test("an archived note's title never suppresses Create", async () => {
+    const index = await indexOf([{ path: "_archived/plan.md", text: "old" }]);
+    expect(search(index, "plan").exactTitle).toBe(false);
   });
 
   test("ignores case and accents in both the query and the note", async () => {

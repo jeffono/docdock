@@ -8,7 +8,7 @@ export type QueryToken = {
   to: number;
 };
 export type Query = { text: string; tokens: QueryToken[] };
-export const isPresets = ["link"] as const;
+export const isPresets = ["link", "archived"] as const;
 export const hasPresets = ["gallery"] as const;
 const parts = /#"(?:\\.|[^"\\])*"(?=\s|$)|\S+/g;
 
@@ -159,6 +159,7 @@ export function foldTag(value: string): string {
 export type ActiveFilters = {
   link: boolean;
   gallery: boolean;
+  archived: boolean;
   dates: string[];
   tagKeys: Set<string>;
 };
@@ -169,6 +170,8 @@ export type EffectiveFilters = {
   dates: DateRange[];
   needLink: boolean;
   needGallery: boolean;
+  /** `is:archived`: only notes in `_archived/`, which other queries leave out. */
+  needArchived: boolean;
 };
 
 export function effectiveFilters(
@@ -181,6 +184,7 @@ export function effectiveFilters(
   const dates: DateRange[] = [];
   let needLink = false;
   let needGallery = false;
+  let needArchived = false;
   for (const token of parsed.tokens) {
     if (
       completing &&
@@ -195,11 +199,13 @@ export function effectiveFilters(
       if (range) dates.push(range);
     } else if (token.kind === "is" && token.value.toLowerCase() === "link") {
       needLink = true;
+    } else if (token.kind === "is" && token.value.toLowerCase() === "archived") {
+      needArchived = true;
     } else if (token.kind === "has" && token.value.toLowerCase() === "gallery") {
       needGallery = true;
     }
   }
-  return { text: parsed.text, tags, dates, needLink, needGallery };
+  return { text: parsed.text, tags, dates, needLink, needGallery, needArchived };
 }
 
 export function activeFilters(query: string, now: Date = new Date()): ActiveFilters {
@@ -207,19 +213,27 @@ export function activeFilters(query: string, now: Date = new Date()): ActiveFilt
   const tagKeys = new Set<string>();
   let link = false;
   let gallery = false;
+  let archived = false;
   for (const token of parseQuery(query).tokens) {
     if (token.kind === "is" && token.value.toLowerCase() === "link") link = true;
+    else if (token.kind === "is" && token.value.toLowerCase() === "archived") archived = true;
     else if (token.kind === "has" && token.value.toLowerCase() === "gallery") gallery = true;
     else if (token.kind === "date" && dateRange(token.value, now) !== null)
       dates.push(token.value.toLowerCase());
     else if (token.kind === "tag") tagKeys.add(foldTag(token.value));
   }
-  return { link, gallery, dates, tagKeys };
+  return { link, gallery, archived, dates, tagKeys };
 }
 
 export function hasActiveFilters(query: string, now: Date = new Date()): boolean {
   const active = activeFilters(query, now);
-  return active.link || active.gallery || active.dates.length > 0 || active.tagKeys.size > 0;
+  return (
+    active.link ||
+    active.gallery ||
+    active.archived ||
+    active.dates.length > 0 ||
+    active.tagKeys.size > 0
+  );
 }
 
 function removeTokens(query: string, tokens: QueryToken[]): string {
