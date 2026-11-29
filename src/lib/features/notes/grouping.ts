@@ -26,7 +26,7 @@ export function dateHeadings(
   let previous = "";
   for (const hit of hits) {
     const timestamp = order.startsWith("created")
-      ? (created.get(hit.path) ?? hit.modified)
+      ? (hit.created ?? created.get(hit.path) ?? hit.modified)
       : hit.modified;
     const date = new Date(timestamp);
     const age = civilDay(now) - civilDay(date);

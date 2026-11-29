@@ -600,7 +600,7 @@ export const floatNatural = (width: number, height: number) =>
 /** The note a post-it shows, read now; `null` once it is gone. */
 export const floatNote = () => invoke<OpenNote | null>("float_note");
 /** A note a post-it began editing, and the edit granted, which its saves name. */
-export type FloatGranted = OpenNote & { lease: number };
+export type FloatGranted = OpenNote & { lease: number; record_frontmatter_dates: boolean };
 /**
  * The post-it begins editing its note and takes focus: the note to edit, or `null` if it may not
  * now, as while the note is edited elsewhere (`blocked`) or clicks go through the post-it.
@@ -685,6 +685,10 @@ export const noteOrders = [
 export type NoteOrder = (typeof noteOrders)[number];
 export const notesOrder = () => invoke<NoteOrder>("notes_order");
 export const notesSetOrder = (order: NoteOrder) => invoke<void>("notes_set_order", { order });
+export const notesRecordFrontmatterDates = () => invoke<boolean>("notes_record_frontmatter_dates");
+export const notesSetRecordFrontmatterDates = (enabled: boolean) =>
+  invoke<void>("notes_set_record_frontmatter_dates", { enabled });
+
 export const notesRelativeDates = () => invoke<boolean>("notes_relative_dates");
 export const notesSetRelativeDates = (enabled: boolean) =>
   invoke<void>("notes_set_relative_dates", { enabled });

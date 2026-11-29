@@ -9,7 +9,8 @@ export function orderHits(hits: Hit[], notes: Note[], order: NoteOrder, query: s
     const compared = order.startsWith("name")
       ? a.title.localeCompare(b.title)
       : order.startsWith("created")
-        ? (created.get(a.path) ?? a.modified) - (created.get(b.path) ?? b.modified)
+        ? (a.created ?? created.get(a.path) ?? a.modified) -
+          (b.created ?? created.get(b.path) ?? b.modified)
         : a.modified - b.modified;
     return direction * compared || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   });

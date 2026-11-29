@@ -7,6 +7,7 @@ const en = {
   "floating.editing": "Editing in a floating window",
   "floating.transferFailed": "This note couldn’t be saved in its floating window.",
   "preferences.relativeDates": "Use relative dates",
+  "preferences.recordFrontmatterDates": "Record dates in frontmatter",
   "preferences.spelling": "Check spelling",
   "preferences.noteSearchSuggestions": "Web suggestions while searching notes",
   "preferences.noteSearchSuggestionsHint":
@@ -533,6 +534,7 @@ const ptBR: Record<MessageKey, string> = {
   "floating.editing": "Em edição em uma janela flutuante",
   "floating.transferFailed": "Não foi possível salvar esta nota na janela flutuante.",
   "preferences.relativeDates": "Usar datas relativas",
+  "preferences.recordFrontmatterDates": "Registrar datas no frontmatter",
   "preferences.spelling": "Verificar ortografia",
   "preferences.noteSearchSuggestions": "Sugestões da web ao buscar notas",
   "preferences.noteSearchSuggestionsHint":

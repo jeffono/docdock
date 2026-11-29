@@ -32,3 +32,12 @@ test("equal dates keep the existing path tiebreaker", () => {
     ).map((hit) => hit.path),
   ).toEqual(["a.md", "b.md", "c.md"]);
 });
+
+test("creation ordering uses effective creation before filesystem creation", () => {
+  const effective = hits.map((hit) => ({ ...hit, created: hit.modified }));
+  expect(orderHits(effective, notes, "created-desc", "").map((hit) => hit.path)).toEqual([
+    "b.md",
+    "c.md",
+    "a.md",
+  ]);
+});

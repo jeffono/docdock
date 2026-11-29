@@ -8,9 +8,11 @@ import Button from "../../ui/Button.svelte";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { type AutosaveState, createAutosave } from "./autosave";
 import type { FolderGone } from "./folder-state";
+import { DateSession } from "./frontmatter-dates";
 import { imageInsertion } from "./image-paste";
 import { keepInPlace } from "./keep-in-place";
 import MarkdownEditor from "./MarkdownEditor.svelte";
+import { loadNoteOrder, recordFrontmatterDates } from "./order-store";
 import type { EditStart } from "./reading-position";
 
 let {
@@ -48,6 +50,7 @@ let {
 
 let core = $state<MarkdownEditor>();
 let raw = untrack(() => note.text);
+let dateSession = new DateSession(raw);
 let revision = 0;
 export function snapshot() {
   return revision;
@@ -293,7 +296,13 @@ export async function finish(change?: (text: string) => string): Promise<OpenNot
     // Only text edited here: a repair alone must not bring back a note deleted outside the app, or
     // overwrite one changed outside it that the watcher has not reloaded yet.
     // `note` follows the editor's own saves, so it cannot tell whether anything was typed.
-    const next = deleted || !typed ? undefined : change?.(raw);
+    // Finish pending byte-checked saves before making any editorial metadata change.
+    if ((await saving.flush()) !== "saved") return null;
+    if (!deleted && typed) await loadNoteOrder();
+    const next =
+      deleted || !typed
+        ? undefined
+        : dateSession.finish(raw, $recordFrontmatterDates, new Date(), change);
     if (next !== undefined && next !== raw) core?.applyEdit(next);
     if ((await saving.flush()) !== "saved") return null;
     if (deleted) return { ...note, text: raw };
@@ -307,13 +316,17 @@ export async function finish(change?: (text: string) => string): Promise<OpenNot
   }
 }
 
-function replace(next: OpenNote) {
+function replace(next: OpenNote, external = true) {
   revision++;
   saving.stop();
   saving = autosave(next.version);
   deleted = false;
   core?.reloadText(next.text);
   raw = next.text;
+  if (external) {
+    dateSession = new DateSession(raw);
+    typed = false;
+  }
 }
 
 /** Includes the text in flight. A watcher must never replace pending edits. */
@@ -321,7 +334,7 @@ export function reload(next: OpenNote, started: number | undefined): boolean {
   if (started !== revision || deleted || resolving || pasting || saving.unsaved() !== null)
     return false;
   const changed = next.text !== raw;
-  replace(next);
+  replace(next, changed);
   updated = changed;
   return true;
 }

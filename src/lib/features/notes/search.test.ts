@@ -444,3 +444,53 @@ test("incomplete is: or has: token with open completion does not filter before s
     ),
   ).toEqual(["a.md"]);
 });
+
+test("effective modification precedence ignores a newer filesystem timestamp", async () => {
+  for (const [metadata, expected] of [
+    ["updated: 2020-01-01\nmodified: 2021-01-01\nlastmod: 2022-01-01", "2020-01-01"],
+    ["updated: invalid\nmodified: 2021-01-01\nlastmod: 2022-01-01", "2021-01-01"],
+    ["modified: invalid\nlastmod: 2022-01-01", "2022-01-01"],
+  ]) {
+    const index = await indexOf([
+      { path: "a.md", text: `---\n${metadata}\n---\nbody`, modified: Date.now() },
+    ]);
+    expect(search(index, "").hits[0].modified).toBe(new Date(`${expected}T00:00:00`).getTime());
+  }
+});
+test("creation uses created then filesystem creation, never the event date", async () => {
+  const index: SearchIndex = new Map();
+  await syncIndex(index, [{ path: "a.md", name: "a", created: 123, modified: 456 }], async () => [
+    { path: "a.md", text: "---\ndate: 2020-01-01\n---\nbody", modified: 456 },
+  ]);
+  expect(search(index, "").hits[0].created).toBe(123);
+  expect(search(index, "date:2020-01-01").hits).toHaveLength(1);
+});
+test("effective dates do not cause unchanged files to be reread", async () => {
+  const index: SearchIndex = new Map();
+  const notes = [{ path: "a.md", name: "a", modified: 123 }];
+  await syncIndex(index, notes, async () => [
+    { path: "a.md", text: "---\nupdated: 2020-01-01\n---\nbody", modified: 123 },
+  ]);
+  await syncIndex(index, notes, async () => {
+    throw new Error("must not reread");
+  });
+});
+
+test.each([
+  ["created: 2020-01-01\ndate: 2030-01-01", 123, new Date(2020, 0, 1).getTime()],
+  ["created: invalid\ndate: 2030-01-01", 123, 123],
+  ["date: 2030-01-01", 0, 456],
+])("creation precedence for %s", async (metadata, created, expected) => {
+  const index: SearchIndex = new Map();
+  await syncIndex(index, [{ path: "a.md", name: "a", created, modified: 456 }], async () => [
+    { path: "a.md", text: `---\n${metadata}\n---\nbody`, modified: 456 },
+  ]);
+  expect(search(index, "").hits[0].created).toBe(expected);
+});
+
+test("date filter falls back to effective modification when created and date are absent", async () => {
+  const index = await indexOf([
+    { path: "a.md", text: "---\nupdated: 2020-01-01\n---\nbody", modified: Date.now() },
+  ]);
+  expect(search(index, "date:2020-01-01").hits).toHaveLength(1);
+});

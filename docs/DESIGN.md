@@ -158,6 +158,12 @@ notes differ only in section and starting state.
   matches stay cards. The root `_pinned.md` is hidden from list and search. A "Create “…”" item, first
   under the bar, appears when no visible title matches exactly; the first match is selected, so Enter
   expands it and Ctrl+Enter or ↑ reaches Create.
+- **Dates:** cards display the effective modification date, with its full local date and time on
+  hover. Ordering and date groups use frontmatter dates with filesystem fallback as specified in
+  [0015](decisions/0015-frontmatter-timestamps.md). Reading never changes dates. Leaving a changed
+  panel or floating editor updates its existing modification key once; "Record dates in frontmatter"
+  in General (on by default) also adds dates to new notes and edited notes lacking them. Autosave
+  while typing does not change frontmatter.
 - **States:** line (title, modified date and first tag, +N for more); preview (about eight lines,
   fading at the bottom only when clipped; the default for pinned cards); expanded (full content, no
   height limit or inner scroll, sticky header); editing. Only line versus open is remembered across
@@ -663,7 +669,7 @@ previous tab; either tab also leaves, and the global shortcut returns to Notes a
 scroll inside the panel with the same insets, tokens and neutral buttons, and no heading repeating the
 tab label.
 
-- **General:** folder path and picker, optional vault file, note order, date grouping, relative dates,
+- **General:** folder path and picker, optional vault file, note order, date grouping, relative dates, frontmatter date recording,
   closed note preview (`Off`, `Hover or focus` default, or `Alt + hover or focus` where mouse hover
   also works unfocused),
   "Web suggestions while searching notes" (off by default, with a hint that typed searches go to the

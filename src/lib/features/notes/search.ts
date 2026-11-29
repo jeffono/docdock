@@ -6,7 +6,7 @@ import { effectiveFilters, type QueryCompletion } from "./query";
 import { metadataDate } from "./query-date";
 
 /** What the listing says about a note. */
-export type Listed = { path: string; name: string; modified: number };
+export type Listed = { path: string; name: string; created?: number; modified: number };
 /** A note's raw text as read from disk. */
 export type Read = { path: string; text: string; modified: number };
 
@@ -19,6 +19,8 @@ type Entry = {
   url?: string | null;
   hasGallery: boolean;
   modified: number;
+  created: number;
+  diskModified: number;
   filterDate: number;
   /** The text after the frontmatter. */
   body: string;
@@ -80,7 +82,9 @@ function build(listed: Listed, read: Read | null): Entry {
     url: string | null = null,
     tags: string[] = [],
     body = "",
-    filterDate = read?.modified ?? listed.modified;
+    modified = read?.modified ?? listed.modified,
+    created = listed.created || modified,
+    filterDate = modified;
   if (read) {
     const lines = read.text.replace(/\r\n?/g, "\n").split("\n");
     const meta = frontmatter((n) => lines[n - 1], lines.length);
@@ -90,7 +94,13 @@ function build(listed: Listed, read: Read | null): Entry {
       title = meta.title ?? title;
       tags = meta.tags;
       url = meta.url;
-      filterDate = metadataDate(meta.created) ?? metadataDate(meta.date) ?? filterDate;
+      created = metadataDate(meta.created) ?? created;
+      modified =
+        metadataDate(meta.updated) ??
+        metadataDate(meta.modified) ??
+        metadataDate(meta.lastmod) ??
+        modified;
+      filterDate = metadataDate(meta.created) ?? metadataDate(meta.date) ?? modified;
     }
   }
   return {
@@ -100,7 +110,9 @@ function build(listed: Listed, read: Read | null): Entry {
     tags,
     url,
     hasGallery: read ? hasImageGallery(body, listed.path) : false,
-    modified: read?.modified ?? listed.modified,
+    modified,
+    created,
+    diskModified: read?.modified ?? listed.modified,
     body,
     filterDate,
     titleKey: collapse(title),
@@ -134,7 +146,7 @@ export async function syncIndex(
 ): Promise<void> {
   const stale = listed.filter((note) => {
     const entry = index.get(note.path);
-    return !entry || entry.unread || entry.modified !== note.modified;
+    return !entry || entry.unread || entry.diskModified !== note.modified;
   });
   const texts = new Map<string, Read>();
   for (let i = 0; i < stale.length; i += BATCH)
@@ -229,6 +241,7 @@ export type Hit = {
   tags: string[];
   url?: string | null;
   modified: number;
+  created?: number;
   /** Around the first match in the body; null when the match is in the title or tags only. */
   snippet: Snippet | null;
 };
@@ -353,6 +366,7 @@ export function search(
       tags: entry.tags,
       url: entry.url,
       modified: entry.modified,
+      created: entry.created,
       snippet: terms.length ? snippet(entry, terms) : null,
     })),
   };

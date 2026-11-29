@@ -511,6 +511,9 @@ export type Frontmatter = {
   url: string | null;
   created?: string | null;
   date?: string | null;
+  updated?: string | null;
+  modified?: string | null;
+  lastmod?: string | null;
 };
 
 /**
@@ -518,8 +521,10 @@ export type Frontmatter = {
  * list forms; unsupported YAML is ignored. `end` is the 1-based number of the closing line.
  */
 export function frontmatter(line: (n: number) => string, lines: number): Frontmatter | null {
-  if (lines < 2 || line(1) !== "---") return null;
-  const dates: { created?: string | null; date?: string | null } = {};
+  if (lines < 2 || line(1).replace(/^\uFEFF/, "") !== "---") return null;
+  const dates: Partial<
+    Record<"created" | "date" | "updated" | "modified" | "lastmod", string | null>
+  > = {};
   let title: string | null = null,
     url: string | null = null,
     tags: string[] = [],
@@ -536,9 +541,10 @@ export function frontmatter(line: (n: number) => string, lines: number): Frontma
       continue;
     }
     inTags = false;
-    const match = text.match(/^(title|url|tags?|created|date):\s*(.*)$/);
+    const match = text.match(/^(title|url|tags?|created|date|updated|modified|lastmod):\s*(.*)$/);
     if (!match) continue;
-    if (match[1] === "created" || match[1] === "date") dates[match[1]] = scalar(match[2]);
+    if (["created", "date", "updated", "modified", "lastmod"].includes(match[1]))
+      dates[match[1] as keyof typeof dates] = scalar(match[2]);
     else if (match[1] === "title") title = scalar(match[2]);
     else if (match[1] === "url") url = pageUrl(scalar(match[2]));
     else {

@@ -124,6 +124,8 @@ pub fn run() {
         commands::notes_list,
         commands::notes_order,
         commands::notes_set_order,
+        commands::notes_record_frontmatter_dates,
+        commands::notes_set_record_frontmatter_dates,
         commands::notes_relative_dates,
         commands::notes_set_relative_dates,
         commands::notes_grouping,

@@ -40,7 +40,13 @@ import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
 import { noteAssetUrl } from "../notes/asset-url";
 import { folderNotice } from "../notes/folder-state";
 import NoteOrder from "../notes/NoteOrder.svelte";
-import { noteOrderBusy, relativeDates, setRelativeDates } from "../notes/order-store";
+import {
+  noteOrderBusy,
+  recordFrontmatterDates,
+  relativeDates,
+  setRecordFrontmatterDates,
+  setRelativeDates,
+} from "../notes/order-store";
 import {
   loadNotePreviewMode,
   notePreviewMode,
@@ -342,6 +348,9 @@ onMount(() => {
       <div class="setting"><h3>{t("order.label")}</h3><NoteOrder preferences /><p>{t("order.search")}</p></div>
       <div class="setting">
         <label><input type="checkbox" checked={$relativeDates} disabled={busy || $noteOrderBusy} onchange={(event) => { const enabled = event.currentTarget.checked; event.currentTarget.checked = $relativeDates; void action(() => setRelativeDates(enabled)); }} />{t("preferences.relativeDates")}</label>
+      </div>
+      <div class="setting">
+        <label><input type="checkbox" checked={$recordFrontmatterDates} disabled={busy || $noteOrderBusy} onchange={(event) => { const enabled = event.currentTarget.checked; event.currentTarget.checked = $recordFrontmatterDates; void action(() => setRecordFrontmatterDates(enabled)); }} />{t("preferences.recordFrontmatterDates")}</label>
       </div>
       <fieldset disabled={busy || $notePreviewMode === null}>
         <legend>{t("preferences.notePreview")}</legend>

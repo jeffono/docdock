@@ -889,6 +889,14 @@ pub fn notes_set_order(app: AppHandle, order: crate::notes::NoteOrder) -> Result
     crate::notes::set_note_order(&app, order)
 }
 #[tauri::command]
+pub fn notes_record_frontmatter_dates(app: AppHandle) -> Result<bool, Error> {
+    crate::notes::record_frontmatter_dates(&app)
+}
+#[tauri::command]
+pub fn notes_set_record_frontmatter_dates(app: AppHandle, enabled: bool) -> Result<(), Error> {
+    crate::notes::set_record_frontmatter_dates(&app, enabled)
+}
+#[tauri::command]
 pub fn notes_relative_dates(app: AppHandle) -> Result<bool, Error> {
     crate::notes::relative_dates(&app)
 }
