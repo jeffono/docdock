@@ -48,6 +48,7 @@ fn move_folder_in(
     let (source, target) = (checked(from, |_| true)?, checked(to, |_| true)?);
     let moved = {
         let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        let session = deleted().session;
         // Undo of a deleted note or folder, from the Recycle Bin or the notes folder's own trash,
         // puts it back at its path: one inside the folder, whose place would be gone, or one the
         // folder would then hold, which another name avoids.
@@ -107,7 +108,7 @@ fn move_folder_in(
         })
         .ok_or(Error::FolderEditing)??;
         if let Some(id) = &folder.id {
-            remember_moved(id);
+            remember_moved(id, session);
         }
         folder.id
     };

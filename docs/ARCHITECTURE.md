@@ -417,8 +417,12 @@ actions use a fresh dry-run count before confirmation, then display the write re
   the note's file (`ReplaceFileW`), which gives it another index, so each save of the app's own
   (`replace_note`) carries the identity over from the file replaced (the backup) to the one written,
   and Undo still finds the note; a note another app replaced since is refused, one it wrote in place
-  is taken. `MOVED` is only taken alone, and an open never waits (a sharing violation fails at once
-  and is retried), so the lock order stays `SAVING`, the floating registry, then `READING`.
+  is taken. Known limit: the carry-over reads the temporary and backup identities by path, so another
+  process swapping the app's own temporary or backup file inside one save could pass as the note.
+  A move that ends after the panel session it began in remembers nothing (`remember_moved` checks
+  the session under the trash lock). `MOVED` is a leaf: nothing is taken while it is held. An open
+  never waits (a sharing violation fails at once and is retried), so the lock order stays `SAVING`,
+  the floating registry, then `READING`.
 - **The rename itself** (`rename_held`) waits for the app's own reads below the notes folder
   (`READING`, taken around listing and reading notes and images): Windows refuses to rename a folder
   while any handle is open below it (`ERROR_ACCESS_DENIED`, on NTFS as on a vault mounted by WinFsp),

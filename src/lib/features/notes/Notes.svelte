@@ -2442,8 +2442,12 @@ async function undoMove(item: NonNullable<typeof removed>) {
     list?.focus({ preventScroll: true });
     selection = back;
   } catch (e) {
-    error = errorText(e);
-    if ((e as { code?: string }).code === "movedSince") removed = null;
+    // A note gone from the listing since, such as deleted in Explorer, fails its read before Rust
+    // can answer `movedSince`: that Undo can never succeed either. Other failures keep the notice.
+    const gone =
+      !item.folder && !notes.some((note) => normalizePath(note.path) === normalizePath(item.path));
+    error = gone ? errorText({ code: "movedSince" }) : errorText(e);
+    if (gone || (e as { code?: string }).code === "movedSince") removed = null;
   } finally {
     moving = false;
     movingPath = "";

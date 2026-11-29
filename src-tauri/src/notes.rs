@@ -1202,8 +1202,14 @@ static MOVED: Mutex<Vec<Moved>> = Mutex::new(Vec::new());
 fn moved() -> std::sync::MutexGuard<'static, Vec<Moved>> {
     MOVED.lock().unwrap_or_else(|e| e.into_inner())
 }
-/// Remembers the item a move just took, with its identity `id`, under `SAVING`.
-fn remember_moved(id: &str) {
+/// Remembers the item a move just took, with its identity `id`, under `SAVING`; not if the panel
+/// session the move began in (`session`) ended meanwhile, since `forget_deleted` already cleared it.
+fn remember_moved(id: &str, session: u64) {
+    // Held while inserting, so `forget_deleted` cannot clear in between.
+    let trash = deleted();
+    if trash.session != session {
+        return;
+    }
     let mut moved = moved();
     moved.retain(|m| m.answered != id);
     moved.push(Moved {
@@ -1512,6 +1518,7 @@ fn relocate_file(
         return Err(Error::InvalidPath);
     }
     let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    let session = deleted().session;
     if reserved(root, to) {
         return Err(Error::RenameConflict);
     }
@@ -1544,7 +1551,7 @@ fn relocate_file(
         });
     }
     if let Some(id) = &note.id {
-        remember_moved(id);
+        remember_moved(id, session);
     }
     Ok(note.id)
 }
