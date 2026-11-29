@@ -177,6 +177,64 @@ pub fn file_id(file: &File) -> io::Result<String> {
     ))
 }
 
+/// Opens the note or folder at `path` to move it, without following a link at its name: while the
+/// handle lives, no other process can rename, replace or delete it, so the item checked through the
+/// handle is the one `rename_open` moves. Others can still read and write it, and open what a folder
+/// holds. Fails with a sharing violation while another handle that does not share deletion is open.
+pub fn open_to_move(path: &Path, folder: bool) -> io::Result<File> {
+    use windows::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let file = OpenOptions::new()
+        .access_mode((FILE_GENERIC_READ | DELETE).0)
+        // Without `FILE_SHARE_DELETE`: nobody else can open it to rename or delete it.
+        .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    let expected = if folder {
+        metadata.is_dir()
+    } else {
+        metadata.is_file()
+    };
+    if !expected {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a link, or not the kind of item expected",
+        ));
+    }
+    Ok(file)
+}
+
+/// Renames the item `file`, from `open_to_move`, to `to`, a full path on its volume; fails if `to`
+/// exists, as `move_new` does, and allows a case-only change of its own name.
+pub fn rename_open(file: &File, to: &Path) -> io::Result<()> {
+    use windows::Win32::Storage::FileSystem::{FILE_RENAME_INFO, FileRenameInfo};
+    let name: Vec<u16> = to.as_os_str().encode_wide().chain([0]).collect();
+    let offset = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
+    let size = offset + name.len() * size_of::<u16>();
+    // u64 units keep the structure's alignment; it is zeroed: no replacing, no root directory.
+    let mut buffer = vec![0u64; size.div_ceil(size_of::<u64>())];
+    let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+    // SAFETY: the buffer is aligned for and at least `size` bytes long, holding the structure and the
+    // name with its terminator after `FileName`'s offset; the handle lives as long as `file`.
+    unsafe {
+        (*info).FileNameLength = ((name.len() - 1) * size_of::<u16>()) as u32;
+        std::ptr::copy_nonoverlapping(
+            name.as_ptr(),
+            info.cast::<u8>().add(offset).cast::<u16>(),
+            name.len(),
+        );
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileRenameInfo,
+            info.cast(),
+            size as u32,
+        )
+    }
+    .map_err(os_error)
+}
+
 /// The failure of a rename while another handle is open on the file, or below the folder, renamed.
 pub fn in_use(error: &io::Error) -> bool {
     use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
