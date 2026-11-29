@@ -8,49 +8,6 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Next
 
-### M21 — Frontmatter timestamps (`standard`, S–M)
-
-Decision in [0015](decisions/0015-frontmatter-timestamps.md). Unify note dates around durable YAML
-frontmatter (`created` and `updated` in RFC 3339 UTC `YYYY-MM-DDTHH:MM:SSZ`) with filesystem
-fallback, conservative leave-edit updates and explicit backfill.
-
-1. **Parsing and unified effective dates (`standard`, S):**
-   - Extend `frontmatter()` (`src/lib/features/notes/markdown.ts`) to extract `updated`, `modified`
-     and `lastmod` alongside `created` and `date`, parsed with `metadataDate()` (`query-date.ts`,
-     which already accepts space/`T`, `Z`, offsets and date-only forms).
-   - Expose effective `created` (`created` → FS created → FS modified) and effective `modified`
-     (`updated` → `modified` → `lastmod` → FS modified) from the search index (`search.ts`), while
-     keeping `filterDate` (`created` → `date` → effective modified) for the `date:` query token so
-     event/meeting `date:` values do not distort creation ordering.
-   - Wire `order.ts`, `grouping.ts` and `Card.svelte` (displayed date and hover full local date) to
-     effective dates; add `created` and `updated` to `commonKeys` in `properties.ts`.
-2. **Conservative hybrid write policy (`standard`, S):**
-   - Add `record_frontmatter_dates` (`bool`, default `true`) in `settings.json` (`notes.rs`,
-     `ipc.ts`, Preferences > General).
-   - Add pure frontmatter timestamp editing helpers (`src/lib/features/notes/frontmatter-dates.ts`)
-     that insert or update RFC 3339 UTC strings (`YYYY-MM-DDTHH:MM:SSZ`) while preserving BOM,
-     mixed line endings, untouched YAML and an existing modification key's name (`updated`,
-     `modified` or `lastmod`).
-   - New notes created in DocDock seed `created` and `updated` when the preference is on.
-   - When leaving editing (panel editor and floating post-its, including the exit-gate flush, in
-     the same lifecycle hook as `repairTags`), if the note actually changed in that session, update
-     its modification key (or add `created` + `updated` if the preference is on) once; never mutate
-     the buffer mid-typing, never rewrite on read/discard/conflict, and keep save conflict checks
-     purely byte-hash based.
-3. **Explicit backfill for missing dates (`standard`, S):**
-   - Add Rust command `notes_backfill_dates` (accepting either a single note path, an optional
-     folder prefix or the whole folder) running off the main thread under `SAVING` with atomic
-     `ReplaceFileW` and base-version checks: fills missing `created` and/or `updated` from current
-     filesystem timestamps without overwriting valid existing keys, preserves BOM/line endings,
-     skips notes holding an active edit lease, and returns `{ updated, skipped, conflicted }`.
-   - Expose in the card context menu (when `created` or `updated` is missing), in the folder header
-     menu, and in Preferences > General (showing count of notes missing dates, behind
-     `ConfirmDialog`).
-4. **Verification and docs:** pure tests for precedence, key/BOM/CRLF preservation and
-   once-per-session leave-edit writes; Rust tests for atomic backfill, existing-key preservation
-   and edit-lease/conflict skipping; update `docs/ARCHITECTURE.md`, `docs/DESIGN.md` and
-   `src/lib/i18n.ts`.
-
 ### M22 — Collapsible groups, nested breadcrumbs and explicit archiving (`standard`, M)
 
 Decision in [0016](decisions/0016-archived-notes.md). Keep legacy and reference notes out of

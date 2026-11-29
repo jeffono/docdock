@@ -11,7 +11,7 @@ const en = {
   "dates.add": "Add missing dates",
   "dates.missing": "Notes missing dates: {count}.",
   "dates.confirm":
-    "Add missing creation or modification dates to {count} notes using their file dates? Existing valid dates will be kept. Notes being edited will be skipped.",
+    "Notes missing dates: {count}. Add their missing creation or modification dates from the file dates? Existing dates will be kept. Notes being edited will be skipped.",
   "dates.updated": "Notes updated: {count}.",
   "dates.skipped": "Being edited, skipped: {count}.",
   "dates.conflicted": "Could not update: {count}.",
@@ -545,7 +545,7 @@ const ptBR: Record<MessageKey, string> = {
   "dates.add": "Adicionar datas ausentes",
   "dates.missing": "Notas com datas ausentes: {count}.",
   "dates.confirm":
-    "Adicionar datas de criação ou modificação ausentes a {count} notas usando as datas dos arquivos? Datas válidas existentes serão mantidas. Notas em edição serão ignoradas.",
+    "Notas com datas ausentes: {count}. Adicionar as datas de criação ou modificação que faltam a partir das datas dos arquivos? Datas existentes serão mantidas. Notas em edição serão ignoradas.",
   "dates.updated": "Notas atualizadas: {count}.",
   "dates.skipped": "Ignoradas por estarem em edição: {count}.",
   "dates.conflicted": "Não foi possível atualizar: {count}.",
