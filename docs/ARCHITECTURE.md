@@ -390,6 +390,15 @@ actions use a fresh dry-run count before confirmation, then display the write re
   while a move runs, so none reaches the old path. A move rewrites the note's relative links for its
   new folder (`movedLinks` in `features/notes/links.ts`), as an edit in the editor or a versioned save
   that never recreates the note. Links in other notes are not rewritten.
+- **Archive** ([0016](decisions/0016-archived-notes.md)): `notes/archive.rs` moves a note into
+  `_archived/` (root name compared ignoring case) keeping its folders, and back, with the file part
+  of `relocate` (`relocate_file`), which creates the missing folders above the target under the save
+  lock once the base version matched; Rust refuses any other folder. The UI picks the path
+  (`features/notes/archive.ts`) and rewrites links as for a move. Archiving removes the note's pinned
+  items and remembers the list's change until the panel hides (`forget_deleted`, checked under its
+  lock so a late archive keeps no record); unarchiving it, as Undo does, puts them back with `repin`
+  under the name it took. Undo of an unarchive is a plain move back, so its pinned items follow. The
+  UI closes the note's post-it.
 - **Delete** goes to the Recycle Bin (`platform/recycle.rs`), whose copy is read back and kept in
   memory for Undo until the panel hides; meanwhile the path is reserved, so a late save cannot
   recreate it. Where the bin would delete for good (a vault, a network share, a full bin), the item
@@ -439,7 +448,8 @@ names is in use too, whatever the file's version, so deleting a note never sends
 floating window shows: both paths compare once resolved (either separator, `.` and `..`, empty
 parts, case) and as the file the saved path reaches. The scan reads Markdown text in Rust and keeps
 it in memory only. A scan that cannot read a note or folder stops. Before moving any selected image,
-Rust scans again under the save lock and skips images now in use. Accepted gap: a reference through a
+Rust scans again under the save lock and skips images now in use. Archived notes are ordinary notes
+here. Accepted gap: a reference through a
 Windows 8.3 short name (`MAPA~1.PNG`) is not recognized; DocDock never writes one.
 
 ### Pinned items
@@ -456,7 +466,9 @@ recognized.
 `features/notes/search.ts` keeps an in-memory index in the UI, synced from `notes_list` modification
 times and `notes_texts`; it tracks `hasGallery` using `markdown.ts`'s `hasImageGallery`, and nothing
 about tags or text is persisted. `query.ts` parses free text, `#tag`, `date:`, `is:link` and
-`has:gallery` tokens (rules in "Search filters" in `docs/DESIGN.md`). `features/notes/list.ts` is
+`has:gallery` tokens (rules in "Search filters" in `docs/DESIGN.md`), and `is:archived`: `search`
+answers notes in `_archived/` apart (`archived`), so they never count as an exact title, and only
+that token puts them in `hits`. `features/notes/list.ts` is
 the pure
 model of cards, sections and keyboard actions; `Notes.svelte` runs the effects. `grouping.ts` splits
 folder breadcrumbs and defines segment-boundary ancestry. `list.ts` filters collapsed groups, counts

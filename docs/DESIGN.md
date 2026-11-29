@@ -156,7 +156,8 @@ notes differ only in section and starting state.
 
 - **Sections:** titles in small semibold primary text, uppercase, slight letter spacing. "Pinned"
   cards in `_pinned.md` order, then "Notes" as one-line rows. Typing filters both in place; pinned
-  matches stay cards. The root `_pinned.md` is hidden from list and search. A "Create “…”" item, first
+  matches stay cards. The root `_pinned.md` is hidden from list and search, and so are notes in
+  `_archived/` (see "Archiving"), except pinned ones. A "Create “…”" item, first
   under the bar, appears when no visible title matches exactly; the first match is selected, so Enter
   expands it and Ctrl+Enter or ↑ reaches Create.
 - **Dates:** cards display the effective modification date, with its full local date and time on
@@ -216,7 +217,7 @@ notes differ only in section and starting state.
   separators use `--color-muted`, the leaf uses `--color-fg`, without tree indentation. A
   `--space-3` vertical gap separates folder groups. Labels appear for folders with
   notes at any depth (pinned included) or completely empty ones, not for folders holding only other
-  files. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
+  files, and never for `_archived` or its folders. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
   `--space-3` inset on hover, focus or selection, accent when selected. A label's menu (right click,
   Shift+F10, Menu key) has "Delete folder" (see "Deleting").
 - **Collapsing groups:** click, Enter or Space toggles a selected folder or date label; Right expands
@@ -289,7 +290,8 @@ notes differ only in section and starting state.
   the title is also written to the frontmatter. A note still named `Untitled` or `Untitled N` is named
   on leaving the editor from the frontmatter title, else a first heading, else its first words.
 - **Card menu:** right click on a note card, Shift+F10 or the Menu key opens Rename (F2), Pin or Unpin
-  (Ctrl+D), Move (Ctrl+M), a separator and Delete (Ctrl+Delete), shortcuts muted at the right. At the
+  (Ctrl+D), Move (Ctrl+M), Archive (Unarchive for an archived note), a separator and Delete
+  (Ctrl+Delete), shortcuts muted at the right. At the
   pointer, or under the header from the keyboard. Text fields, the editor and selected reading text
   keep the native menu; web pins and missing items have none.
 - **Moving:** Move, or Ctrl+M from the search bar or list, opens a picker placed and dimmed as a
@@ -297,7 +299,17 @@ notes differ only in section and starting state.
   filtered as typed, with a check on the note's own folder; "Create folder “name”" with a plus icon
   ends the list when none matches, and `/` nests. Arrows and the pointer move the highlight, Enter or
   a click takes it, Esc or the scrim cancels. The note keeps its file name (or " 2"), stays selected,
-  and an edited note stays in its editor. Folders a move leaves empty stay.
+  and an edited note stays in its editor. Folders a move leaves empty stay. `_archived` and its
+  folders are not listed, nor offered to create: Archive and Unarchive take notes there.
+- **Archiving** ([0016](decisions/0016-archived-notes.md)): Archive moves the note to the same folders
+  under `_archived/` at the root, Unarchive back (" 2" and so on when the name is taken), as Move
+  does, creating missing folders. Archiving unpins the note and closes its post-it. A note edited in a
+  post-it cannot be archived. An amber `Notice` with an archive icon, a neutral Undo and a quiet close
+  says "“title” archived." or "“title” unarchived."; it behaves as the delete notice, and Undo, until
+  the panel hides, takes the note back with its pinned items and selects it. Otherwise the selection
+  moves to the next item. A search with archived matches ends with a quiet muted row, "Show N archived
+  results", selectable with the arrows and Enter like a note; it adds them below the others until the
+  query changes. Archived notes never suppress "Create".
 
 ### Deleting
 
@@ -370,10 +382,11 @@ notes differ only in section and starting state.
 
 - **Filter menu:** in Notes with a folder ready, a quiet filter icon inside the right end of the search
   field (accented while any filter is active) opens an in-panel menu toggling Links (`is:link`), Image
-  galleries (`has:gallery`), Date presets (`date:today`, `date:7d`, `date:month`, `date:last-month`),
+  galleries (`has:gallery`), Archived (`is:archived`), Date presets (`date:today`, `date:7d`, `date:month`, `date:last-month`),
   up to 30 folder `#tag` filters, and Clear filters (keeping free text).
 - **Type:** `is:link` keeps notes with an http(s) `url:` in frontmatter and pinned web links;
-  `has:gallery` keeps notes with two or more consecutive local images in a grid.
+  `has:gallery` keeps notes with two or more consecutive local images in a grid; `is:archived` lists
+  and searches only notes in `_archived/`.
 - **Tags:** whitespace-delimited `#tag` tokens must each match a complete frontmatter tag, ignoring case
   and accents, alongside the free text. Body hashtags are ordinary text; a lone `#`, `# Title` and
   hashes inside words or URLs stay literal. Tags with spaces or quotes use a JSON-quoted token, such as

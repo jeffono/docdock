@@ -159,6 +159,7 @@ test("filter helpers toggle, replace dates, detect active filters and clear clea
   expect(activeFilters(q)).toEqual({
     link: true,
     gallery: true,
+    archived: false,
     dates: ["7d"],
     tagKeys: new Set(["work"]),
   });

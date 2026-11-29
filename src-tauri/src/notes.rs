@@ -1,4 +1,5 @@
 //! Local note storage and validation.
+pub mod archive;
 pub mod backfill;
 use crate::attachments;
 use crate::dock::{Request, Side};
@@ -1349,6 +1350,18 @@ fn relocate(
     base: &str,
     title: (&str, &str),
 ) -> Result<(), Error> {
+    relocate_file(root, from, to, base, false)?;
+    // The move happened: a failure here must say so, since `from` no longer exists to retry.
+    edit_pinned(root, |text| pinned::rename(text, from, to, title)).map_err(|_| {
+        eprintln!("[move] pinned items not moved");
+        Error::PinnedNotRenamed {
+            path: to.to_owned(),
+        }
+    })
+}
+/// The file part of `relocate`, under the save lock, leaving pinned items as they are. With `create`,
+/// missing folders above `to` are created inside `root` once the note is known to hold `base`.
+fn relocate_file(root: &Path, from: &str, to: &str, base: &str, create: bool) -> Result<(), Error> {
     let (source, target) = (checked(from, markdown)?, checked(to, markdown)?);
     let pinned = |path: &Path| path.as_os_str().eq_ignore_ascii_case(PINNED);
     if pinned(source) || pinned(target) {
@@ -1364,7 +1377,11 @@ fn relocate(
         if version(&read_bytes(&source)?) != base {
             return Err(Error::RenameConflict);
         }
-        let (folder, _held_target) = hold_folder(root, target.parent().ok_or(Error::InvalidPath)?)?;
+        let parent = target.parent().ok_or(Error::InvalidPath)?;
+        if create {
+            ensure_folders(&root.canonicalize()?, parent)?;
+        }
+        let (folder, _held_target) = hold_folder(root, parent)?;
         let target = folder.join(target.file_name().ok_or(Error::InvalidPath)?);
         // Without replacing, `MoveFileExW` refuses a taken name and allows a case-only change.
         if target != source
@@ -1377,13 +1394,7 @@ fn relocate(
             });
         }
     }
-    // The move happened: a failure here must say so, since `from` no longer exists to retry.
-    edit_pinned(root, |text| pinned::rename(text, from, to, title)).map_err(|_| {
-        eprintln!("[move] pinned items not moved");
-        Error::PinnedNotRenamed {
-            path: to.to_owned(),
-        }
-    })
+    Ok(())
 }
 /// An existing folder below `root`, or `root` itself for an empty path, held with its ancestry while
 /// the handles live. The path as named is held, not its canonical form: a link at any level, even one
@@ -1952,6 +1963,7 @@ pub fn forget_deleted() -> u64 {
     let mut trash = deleted();
     trash.session += 1;
     trash.notes.clear();
+    archive::forget();
     trash.session - 1
 }
 /// The notes folder went away, such as a vault that locked: nothing derived from its notes stays in memory,
@@ -4538,7 +4550,7 @@ mod tests {
         );
     }
     /// A notes folder and a separate place for the copy of `_pinned.md`.
-    fn pinned_setup(t: &Temp) -> (PathBuf, PathBuf) {
+    pub(super) fn pinned_setup(t: &Temp) -> (PathBuf, PathBuf) {
         let root = t.0.join("notes");
         fs::create_dir(&root).unwrap();
         let store = held_derived_dir(&root).unwrap().0.join(PINNED_COPY_FILE);
@@ -4821,7 +4833,7 @@ mod tests {
         delete_note_bin(root, path, |file| to_bin(file, bin)).map(|removal| removal.undo)
     }
     /// Delete tests share the deleted notes, which hiding the panel clears for every folder.
-    fn deleting() -> std::sync::MutexGuard<'static, ()> {
+    pub(super) fn deleting() -> std::sync::MutexGuard<'static, ()> {
         static SERIAL: Mutex<()> = Mutex::new(());
         SERIAL.lock().unwrap_or_else(|e| e.into_inner())
     }

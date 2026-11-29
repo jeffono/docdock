@@ -22,6 +22,7 @@ import {
   type Note,
   type NotesChanges,
   type NotesFolder,
+  notesArchive,
   notesBackfillDates,
   notesChoose,
   notesCollapsedGroups,
@@ -47,6 +48,7 @@ import {
   notesTexts,
   notesTrashRestore,
   notesTrust,
+  notesUnarchive,
   notesUndoDelete,
   type OpenNote,
   onFloatingEditing,
@@ -103,6 +105,7 @@ import {
   webEntries,
   webQuery,
 } from "../web/suggestions";
+import { archivePath, isArchived, isArchiveFolder, unarchivePath } from "./archive";
 import type { AutosaveState } from "./autosave";
 import { backfillNotice } from "./backfill";
 import CardView from "./Card.svelte";
@@ -685,11 +688,33 @@ const results = $derived.by(() => {
     completionItems.length ? completionContext : null,
   );
 });
+/** The query whose archived matches the footer showed; another query hides them again. */
+let archivedShownFor = $state<string | null>(null);
+const pinnedNotes = $derived(
+  new Set(pinned.items.filter((item) => item.kind === "note").map((item) => item.target)),
+);
+/** Archived matches the footer offers: pinned ones always show, in Pinned. */
+const archivedHidden = $derived(
+  archivedShownFor === query ? [] : results.archived.filter((hit) => !pinnedNotes.has(hit.path)),
+);
+const shownHits = $derived.by(() => {
+  const hidden = new Set(archivedHidden.map((hit) => hit.path));
+  return [...results.hits, ...results.archived.filter((hit) => !hidden.has(hit.path))];
+});
+const archivedFooter = $derived(
+  ready && intent === null && query.trim() !== "" && archivedHidden.length > 0,
+);
+const archivedLabel = (count: number) =>
+  t(count === 1 ? "list.archivedOne" : "list.archived", { count });
+function showArchived() {
+  archivedShownFor = query;
+  selection = archivedHidden[0]?.path ?? selection;
+}
 const kept = $derived.by(() => {
   void indexVersion;
   return keptNote({
     expanded,
-    hits: results.hits,
+    hits: shownHits,
     notes,
     hasContent: !!contents[expanded],
     editing: editing && expanded === selected,
@@ -700,7 +725,7 @@ const kept = $derived.by(() => {
 const pinnedItems = $derived(shownPinned(pinned.items, listing.skipped, notes));
 const model = $derived.by(() => {
   const built = buildList({
-    hits: orderHits(results.hits, notes, $noteOrder, query),
+    hits: orderHits(shownHits, notes, $noteOrder, query),
     exactTitle: results.exactTitle,
     query,
     pinned: pinnedItems,
@@ -778,7 +803,11 @@ const noteKeys = $derived(browser || intent !== null || !ready ? [] : navKeys(mo
 const shownWebItems = $derived(
   showingHistory ? historyEntries(history) : browser && !addressEditing ? [] : webItems,
 );
-const keys = $derived([...noteKeys, ...shownWebItems.map((item) => item.key)]);
+const keys = $derived([
+  ...noteKeys,
+  ...(archivedFooter && !browser ? ["archived"] : []),
+  ...shownWebItems.map((item) => item.key),
+]);
 const active = $derived(
   keys.includes(selection)
     ? selection
@@ -795,6 +824,7 @@ const announced = $derived.by(() => {
   const groupRow = listRows.find((row) => "group" in row && row.group.key === active);
   if (groupRow && "group" in groupRow)
     return `${groupLabel(groupRow.group)}: ${groupRow.collapsed ? t("group.expand", { count: groupRow.hidden ?? 0 }) : t("group.collapse")}`;
+  if (active === "archived") return archivedLabel(archivedHidden.length);
   const entry = [...model.pinned, ...model.notes].find((e) => entryKey(e) === active);
   if (!entry) return "";
   return isMissing(entry) ? `${entry.title}, ${t("card.missing")}` : entry.hit.title;
@@ -931,7 +961,10 @@ async function relist(stale = () => false) {
   if (revision === collapseRevision) collapsedGroups = new Set(collapsed);
   listing = found;
   notes = [...found.notes, ...retained];
-  folders = folderLabels(notes, directories);
+  folders = folderLabels(
+    notes,
+    directories.filter((directory) => !isArchiveFolder(directory.path)),
+  );
   await sync(found.notes, retained);
 }
 
@@ -1894,6 +1927,8 @@ let removed = $state<{
   undo: boolean;
   /** Images only the note used, which follow it after the panel hides. */
   images: number;
+  /** Not deleted but archived, or unarchived, from `back`, where Undo takes it. */
+  moved?: { back: string; archived: boolean };
 } | null>(null);
 let deleting = false;
 /** Why the app would not delete a note, or a capture saved without opening or clipped, until
@@ -1994,6 +2029,7 @@ async function removal(work: Promise<Removal>): Promise<Removal & { problem: str
 /** What the notice says: where the item went, with the images that follow a note. */
 function removedText(item: NonNullable<typeof removed>): string {
   const params = { title: item.title, count: item.images };
+  if (item.moved) return t(item.moved.archived ? "archive.done" : "unarchive.done", params);
   const many = item.images > 1;
   if (item.trash) {
     if (!item.images) return t("delete.trashed", params);
@@ -2056,6 +2092,7 @@ async function deleteNote(card: Card) {
 async function undoDelete() {
   const item = removed;
   if (!item) return;
+  if (item.moved) return undoMove(item.path, item.moved.back, item.moved.archived);
   error = "";
   let path = item.path;
   try {
@@ -2108,66 +2145,150 @@ async function moveNote(card: Card) {
     if (blockFloatingChange(from)) return;
     error = "";
     if (choice.create) await notesCreateFolder(choice.folder);
-    const go = async (version: string): Promise<string> => {
-      const taken = notes.map((note) => note.path);
-      for (let attempt = 0; attempt < 50; attempt++) {
-        const to = movedPath(from, choice.folder, taken);
-        try {
-          await notesMove(from, to, version);
+    await relocateNote(from, (taken) => movedPath(from, choice.folder, taken), notesMove);
+  } catch (e) {
+    error = errorText(e);
+  } finally {
+    moving = false;
+    movingPath = "";
+  }
+}
+/**
+ * Takes the note `from` to the path `pick` chooses among the notes' paths, through `run`, as Move
+ * does: a taken name tries the next one `pick` gives, and an edited note stays in its editor while its
+ * relative links follow. Answers the new path, or null when the editor kept it where it was.
+ */
+async function relocateNote(
+  from: string,
+  pick: (taken: string[]) => string,
+  run: (from: string, to: string, base: string) => Promise<void>,
+): Promise<string | null> {
+  const go = async (version: string): Promise<string> => {
+    const taken = notes.map((note) => note.path);
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const to = pick(taken);
+      try {
+        await run(from, to, version);
+        changed({ renames: [[from, to]] });
+        return to;
+      } catch (e) {
+        const code = (e as { code?: string }).code;
+        // Only the pinned list stayed behind: the note moved.
+        if (code === "pinnedNotRenamed" || code === "pinnedNotRestored") {
           changed({ renames: [[from, to]] });
-          return to;
-        } catch (e) {
-          const code = (e as { code?: string }).code;
-          if (code === "pinnedNotRenamed") {
-            changed({ renames: [[from, to]] });
-            error = errorText(e);
-            return to;
-          }
-          if (code !== "renameConflict") throw e;
-        }
-        taken.push(to);
-      }
-      throw { code: "saveFailed", detail: from };
-    };
-    await renamingTask;
-    if (blockFloatingChange(from)) return;
-    if (editing && selected === from && editor) {
-      const current = editor;
-      // Registered as a rename: leaving the editor waits for the move and its link rewrite, so the
-      // rewrite is saved before the editor closes.
-      const task = (async () => {
-        try {
-          await current.rename(
-            () => null,
-            async (version, _retitled, rewrite) => {
-              const to = await go(version);
-              rewrite((text) => {
-                const next = movedLinks(text, from, to);
-                return next === text ? null : next;
-              });
-            },
-          );
-        } catch (e) {
           error = errorText(e);
+          return to;
         }
-      })();
-      renamingTask = task;
-      void task.finally(() => {
-        if (renamingTask === task) renamingTask = null;
-      });
-      await task;
-      return;
+        if (code !== "renameConflict") throw e;
+      }
+      taken.push(to);
     }
-    movingPath = from;
-    // An editor open that started before is dropped when it answers.
-    if (opening?.path === from) opening.cancelled = true;
-    const to = await go((await notesOpen(from)).version);
-    movingPath = to;
-    const note = await notesOpen(to);
-    const next = movedLinks(note.text, from, to);
-    // A conflict: the note changed since it was read, and that change is kept as it is.
-    if (next !== note.text && (await notesRewrite(to, next, note.version)).status === "conflict")
-      error = t("move.linksKept");
+    throw { code: "saveFailed", detail: from };
+  };
+  await renamingTask;
+  if (blockFloatingChange(from)) return null;
+  if (editing && selected === from && editor) {
+    const current = editor;
+    let moved: string | null = null;
+    // Registered as a rename: leaving the editor waits for the move and its link rewrite, so the
+    // rewrite is saved before the editor closes.
+    const task = (async () => {
+      try {
+        await current.rename(
+          () => null,
+          async (version, _retitled, rewrite) => {
+            const to = await go(version);
+            moved = to;
+            rewrite((text) => {
+              const next = movedLinks(text, from, to);
+              return next === text ? null : next;
+            });
+          },
+        );
+      } catch (e) {
+        error = errorText(e);
+      }
+    })();
+    renamingTask = task;
+    void task.finally(() => {
+      if (renamingTask === task) renamingTask = null;
+    });
+    await task;
+    return moved;
+  }
+  movingPath = from;
+  // An editor open that started before is dropped when it answers.
+  if (opening?.path === from) opening.cancelled = true;
+  const to = await go((await notesOpen(from)).version);
+  movingPath = to;
+  const note = await notesOpen(to);
+  const next = movedLinks(note.text, from, to);
+  // A conflict: the note changed since it was read, and that change is kept as it is.
+  if (next !== note.text && (await notesRewrite(to, next, note.version)).status === "conflict")
+    error = t("move.linksKept");
+  return to;
+}
+/**
+ * Archives a note into `_archived/`, keeping its folders, or brings an archived one back (decision
+ * 0016), as Move takes it. Archiving also unpins it and closes its post-it. The notice offers Undo
+ * until the panel hides, as for a delete; the selection moves on, since the note leaves the view.
+ */
+async function archiveNote(card: Card) {
+  if (moving || card.url || blockFloatingChange(card.hit.path)) return;
+  moving = true;
+  const from = card.hit.path;
+  const archiving = !isArchived(from);
+  try {
+    error = "";
+    warning = "";
+    const at = keys.indexOf(from);
+    const next = keys[at + 1] ?? keys[at - 1] ?? "";
+    const to = await relocateNote(
+      from,
+      (taken) => (archiving ? archivePath : unarchivePath)(from, taken),
+      archiving ? notesArchive : notesUnarchive,
+    );
+    if (to === null) return;
+    if (archiving) {
+      // A post-it may have followed the rename already, or not yet.
+      closeFloating(from);
+      closeFloating(to);
+    }
+    removed = {
+      path: to,
+      title: card.hit.title,
+      folder: false,
+      trash: null,
+      undo: true,
+      images: 0,
+      moved: { back: from, archived: archiving },
+    };
+    if (selection === to && !(editing && selected === to)) selection = next;
+  } catch (e) {
+    error = errorText(e);
+  } finally {
+    moving = false;
+    movingPath = "";
+  }
+}
+/**
+ * Undo of an archive or unarchive: the note goes back to the path it left, else a free name there.
+ * Undoing an unarchive is a plain move, so pinned items follow rather than being removed again.
+ */
+async function undoMove(path: string, back: string, archived: boolean) {
+  if (moving || blockFloatingChange(path)) return;
+  moving = true;
+  try {
+    error = "";
+    const to = await relocateNote(
+      path,
+      (taken) => movedPath(back, folderOf(back), taken),
+      archived ? notesUnarchive : notesMove,
+    );
+    if (to === null) return;
+    removed = null;
+    list?.focus({ preventScroll: true });
+    selection = to;
   } catch (e) {
     error = errorText(e);
   } finally {
@@ -2801,6 +2922,10 @@ function listKey(event: KeyboardEvent, inBar: boolean) {
         void activateWeb(webEntry);
         return;
       }
+      if (active === "archived") {
+        showArchived();
+        return;
+      }
       const action = enter(model, active);
       if (action?.action === "create") void create(action.text);
       else if (action?.action === "remove") void removeMissing(action.target);
@@ -3188,6 +3313,7 @@ onMount(() => {
     <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => editTitle(card.hit.path)}>{t("menu.rename")}<kbd>F2</kbd></button>
     <button role="menuitem" tabindex="-1" onclick={() => pinOrUnpin(card)}>{t(card.pinned ? "menu.unpin" : "menu.pin")}<kbd>Ctrl+D</kbd></button>
     <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => moveNote(card)}>{t("menu.move")}<kbd>Ctrl+M</kbd></button>
+    <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => archiveNote(card)}>{t(isArchived(card.hit.path) ? "menu.unarchive" : "menu.archive")}</button>
     <button role="menuitem" tabindex="-1" onclick={() => toggleNoteFloating(card)}>{t(noteFloats(card) ? "float.unfloat" : "float.open")}</button>
     {#if folderIndex.index.get(card.hit.path)?.missingDates}
       <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => addDates(card.hit.path)}>{t("dates.add")}</button>
@@ -3205,6 +3331,9 @@ onMount(() => {
     </button>
     <button role="menuitemcheckbox" aria-checked={filters.gallery} tabindex="-1" onclick={() => applyFilter(toggleFilterToken(query, "has", "gallery"))}>
       <span class="check" aria-hidden="true">{filters.gallery ? "✓" : ""}</span>{t("filter.galleries")}
+    </button>
+    <button role="menuitemcheckbox" aria-checked={filters.archived} tabindex="-1" onclick={() => applyFilter(toggleFilterToken(query, "is", "archived"))}>
+      <span class="check" aria-hidden="true">{filters.archived ? "✓" : ""}</span>{t("filter.archived")}
     </button>
   </div>
   <hr />
@@ -3382,7 +3511,7 @@ onMount(() => {
         <!-- Hovering only pauses the notice timer: no interaction of its own. -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="notice-hold" onpointerenter={() => { noticeHovered = true; noticePause(); }} onpointerleave={() => { noticeHovered = false; noticeRun(); }} onfocusin={() => { noticeFocused = true; noticePause(); }} onfocusout={(event) => { if (event.currentTarget.contains(event.relatedTarget as Node | null)) return; noticeFocused = false; noticeRun(); }}>
-        <Notice icon="trash" attention={item.trash !== null || item.undo}>
+        <Notice icon={item.moved ? "archive" : "trash"} attention={item.trash !== null || item.undo}>
           {removedText(item)}
           {#snippet actions()}
             {#if item.trash || item.undo}<Button variant="neutral" onclick={undoDelete}>{t("editor.undo")}</Button>{/if}
@@ -3531,11 +3660,16 @@ onMount(() => {
         {/if}
         </div>
       {/each}
+      {#if archivedFooter}
+        <button tabindex="-1" aria-current={active === "archived" || undefined} class="archived" class:selected={active === "archived"} {@attach (element) => { if (active === "archived") element.scrollIntoView({ block: "nearest" }); }} onclick={showArchived}>
+          {archivedLabel(archivedHidden.length)}
+        </button>
+      {/if}
       {#if shownWebItems.length}<div class="section-heading"><h2>{t("list.web")}</h2></div>{/if}
       {#each shownWebItems as entry (entry.key)}
         {@render webSuggestion(entry, true, true)}
       {/each}
-      {#if ready && !model.pinned.length && !notes.some((note) => !isPinnedList(note.path)) && !query.trim()}<p class="message">{t("notes.emptyFolder")}</p>{/if}
+      {#if ready && !model.pinned.length && !notes.some((note) => !isPinnedList(note.path) && !isArchived(note.path)) && !query.trim()}<p class="message">{t("notes.emptyFolder")}</p>{/if}
     </div>
   {:else}
     {#each shownWebItems as entry (entry.key)}
@@ -3666,6 +3800,32 @@ onMount(() => {
   .create:hover,
   .create.selected {
     background: var(--color-selected);
+  }
+
+  .archived {
+    display: block;
+    box-sizing: border-box;
+    width: calc(100% - var(--panel-inset-left) - var(--panel-inset-right));
+    min-height: var(--size-control);
+    margin: var(--space-1) var(--panel-inset-right) var(--space-2) var(--panel-inset-left);
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--color-muted);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .archived:hover {
+    color: var(--color-fg);
+  }
+
+  .archived.selected {
+    background: var(--color-selected);
+    color: var(--color-accent);
   }
 
   .create.selected {

@@ -1,5 +1,6 @@
 // In-memory note search: pure functions, no IPC. The caller supplies the listing and a reader for
 // note texts, and renders the results; snippets are plain text plus offsets, never HTML.
+import { isArchived } from "./archive";
 import { inAny } from "./listing";
 import { frontmatter, hasImageGallery } from "./markdown";
 import { effectiveFilters, type QueryCompletion } from "./query";
@@ -258,8 +259,10 @@ export type Hit = {
 };
 export type Results = {
   hits: Hit[];
-  /** Some note's title equals the query, so the UI should not offer to create it. */
+  /** Some active note's title equals the query, so the UI should not offer to create it. */
   exactTitle: boolean;
+  /** Matches in `_archived/`, ranked alike, which only `is:archived` puts in `hits`. */
+  archived: Hit[];
 };
 
 // Lower is better.
@@ -318,7 +321,7 @@ function snippet(entry: Entry, terms: string[]): Snippet | null {
  * Every free-text word must appear in the title (frontmatter title, else the file name), the tags or
  * the body or folder, ignoring case and accents. Order: exact title, title starting with the query, a word in
  * the title, a word in a tag, body only; then newest first. An empty query lists every note by
- * modified time.
+ * modified time. Archived notes match apart, unless `is:archived` asks only for them.
  */
 export function search(
   index: SearchIndex,
@@ -329,18 +332,21 @@ export function search(
   const filters = effectiveFilters(query, now, completing);
   const terms = words(filters.text);
   const tags = filters.tags.map((tag) => fold(tag));
-  const { dates, needLink, needGallery } = filters;
+  const { dates, needLink, needGallery, needArchived } = filters;
   const whole = terms.join(" ");
   const ranked: { entry: Entry; tier: number }[] = [];
+  const archived: typeof ranked = [];
   let exactTitle = false;
   for (const entry of index.values()) {
     if (isPinnedList(entry.path)) continue;
+    const inArchive = isArchived(entry.path);
+    if (needArchived && !inArchive) continue;
     if (needLink && !entry.url) continue;
     if (needGallery && !entry.hasGallery) continue;
     if (!dates.every((range) => entry.filterDate >= range.from && entry.filterDate < range.until))
       continue;
     if (!tags.every((tag) => entry.tagKeys.includes(tag))) continue;
-    if (terms.length && entry.titleKey === whole) exactTitle = true;
+    if (terms.length && entry.titleKey === whole && !inArchive) exactTitle = true;
     const inTitle = terms.map((term) => entry.titleKey.includes(term));
     const inTags = terms.map((term) => entry.tagKeys.some((tag) => tag.includes(term)));
     if (
@@ -361,26 +367,26 @@ export function search(
             : inTags.some(Boolean)
               ? TAG
               : BODY;
-    ranked.push({ entry, tier });
+    (inArchive && !needArchived ? archived : ranked).push({ entry, tier });
   }
-  ranked.sort(
-    (a, b) =>
-      a.tier - b.tier ||
-      b.entry.modified - a.entry.modified ||
-      (a.entry.path < b.entry.path ? -1 : 1),
-  );
-  return {
-    exactTitle,
-    hits: ranked.map(({ entry }) => ({
-      path: entry.path,
-      title: entry.title,
-      tags: entry.tags,
-      url: entry.url,
-      modified: entry.modified,
-      created: entry.created,
-      snippet: terms.length ? snippet(entry, terms) : null,
-    })),
-  };
+  const hits = (found: typeof ranked): Hit[] =>
+    found
+      .sort(
+        (a, b) =>
+          a.tier - b.tier ||
+          b.entry.modified - a.entry.modified ||
+          (a.entry.path < b.entry.path ? -1 : 1),
+      )
+      .map(({ entry }) => ({
+        path: entry.path,
+        title: entry.title,
+        tags: entry.tags,
+        url: entry.url,
+        modified: entry.modified,
+        created: entry.created,
+        snippet: terms.length ? snippet(entry, terms) : null,
+      }));
+  return { exactTitle, hits: hits(ranked), archived: hits(archived) };
 }
 
 /** Suggestions are derived only from the current folder's note frontmatter. */
