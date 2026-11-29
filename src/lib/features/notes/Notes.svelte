@@ -932,6 +932,7 @@ async function reloadContents(current: number) {
  * what menus, selection and drags still point at.
  */
 function forget() {
+  forgotten++;
   collapsedGroups = new Set();
   notes = [];
   listing = { notes: [], skipped: [] };
@@ -2003,6 +2004,17 @@ async function showDeleting<T>(path: string, work: Promise<T>): Promise<T> {
 }
 /** Counts panel hides: a delete that ends after one offers no Undo, which Rust no longer keeps. */
 let panelSession = 0;
+/** Counts `forget`: another folder chosen, or the folder left. */
+let forgotten = 0;
+/**
+ * Whether the panel session and the notes shown are still those of when it was called: a move that
+ * ends after the panel hid or the folder changed shows no notice, whose Undo ended with them.
+ */
+function sameSession(): () => boolean {
+  const session = panelSession;
+  const shown = forgotten;
+  return () => session === panelSession && shown === forgotten;
+}
 
 /**
  * The delete notice leaves after 10 seconds in sight, as snackbars do. Time stops while the pointer
@@ -2198,6 +2210,7 @@ async function moveNote(card: Card) {
   if (moving || card.url || blockFloatingChange(card.hit.path)) return;
   moving = true;
   const from = card.hit.path;
+  const current = sameSession();
   try {
     const header = list?.querySelector(`.card[data-path="${CSS.escape(from)}"] header`);
     const choice = await overNotice(
@@ -2219,7 +2232,7 @@ async function moveNote(card: Card) {
       (taken) => movedPath(from, choice.folder, taken),
       notesMove,
     );
-    if (!moved) return;
+    if (!moved || !current()) return;
     removed = {
       path: moved.to,
       title: card.hit.title,
@@ -2337,6 +2350,7 @@ async function archiveNote(card: Card) {
   moving = true;
   const from = card.hit.path;
   const archiving = !isArchived(from);
+  const current = sameSession();
   try {
     error = "";
     warning = "";
@@ -2354,6 +2368,7 @@ async function archiveNote(card: Card) {
       closeFloating(from);
       closeFloating(to);
     }
+    if (!current()) return;
     removed = {
       path: to,
       title: card.hit.title,
@@ -2542,6 +2557,7 @@ const inMovingFolder = (path: string) => movingFolder !== "" && withinFolder(pat
 async function moveFolder(path: string) {
   if (moving || deleting) return;
   moving = true;
+  const current = sameSession();
   try {
     error = "";
     warning = "";
@@ -2564,7 +2580,7 @@ async function moveFolder(path: string) {
       movedLinks,
       choice.create ? choice.folder : "",
     );
-    if (!moved) return;
+    if (!moved || !current()) return;
     removed = {
       path: moved.to,
       title: moved.to.slice(moved.to.lastIndexOf("/") + 1),
