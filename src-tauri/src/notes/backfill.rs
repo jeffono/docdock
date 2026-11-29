@@ -24,6 +24,9 @@ pub fn run(
     for path in paths {
         // Read before taking the save lock: the write checks this exact byte version again.
         let prepared = prepare(&real, &path);
+        if matches!(prepared, Ok(None)) {
+            continue;
+        }
         let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
         if choices != folder_choices() {
             report.conflicted += 1;
@@ -49,7 +52,7 @@ pub fn run(
 fn tally(report: &mut Report, result: Result<Option<()>, Error>) {
     match result {
         Ok(Some(())) => report.updated += 1,
-        Ok(None) => report.skipped += 1,
+        Ok(None) => {}
         Err(_) => report.conflicted += 1,
     }
 }
@@ -272,6 +275,13 @@ mod tests {
     use super::*;
 
     const DATE: &str = "2026-11-28T18:45:00Z";
+
+    #[test]
+    fn complete_notes_do_not_count_in_the_report() {
+        let mut report = Report::default();
+        tally(&mut report, Ok(None));
+        assert_eq!(report, Report::default());
+    }
 
     #[test]
     fn accepted_import_dates_are_never_overwritten() {

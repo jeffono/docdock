@@ -333,9 +333,11 @@ validates the trusted root and note paths, preserves BOM, existing line endings 
 and recognizes valid `created` and `updated`/`modified`/`lastmod` values. It runs off the main thread
 and writes under `SAVING` through the normal byte-version-checked atomic replacement, without
 recreating disappeared notes. The edit registry stays locked during each write so panel and post-it
-leases are skipped without a race. It returns `{ updated, skipped, conflicted }`; complete notes
-also count as skipped. A dry run counts notes needing dates in `updated`, including active editors,
-without changing files. The IPC helpers are `notesBackfillDates` and `notesMissingDates`.
+leases are skipped without a race. It returns `{ updated, skipped, conflicted }`; only active edit
+leases count as skipped, and complete notes count in no fields. A dry run counts notes needing dates in `updated`, including active editors,
+without changing files. The IPC helpers are `notesBackfillDates` and `notesMissingDates`. The search
+index retains a `missingDates` flag from parsed metadata for the card action; folder and Preferences
+actions use a fresh dry-run count before confirmation, then display the write report.
 
 - **Versions:** `notes_open` returns the raw text and a version (a hash of the bytes, valid in one
   run). `notes_save` writes only if the file still has the base version and answers `conflict`

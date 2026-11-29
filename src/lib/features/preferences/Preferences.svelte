@@ -8,7 +8,9 @@ import {
   blockingSites,
   type NotesFolder,
   notePreviewModes,
+  notesBackfillDates,
   notesFolder,
+  notesMissingDates,
   notesRecycleImages,
   notesTrash,
   notesTrashEmpty,
@@ -38,6 +40,7 @@ import { appearance, chooseTheme } from "../../theme.svelte";
 import Button from "../../ui/Button.svelte";
 import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
 import { noteAssetUrl } from "../notes/asset-url";
+import { backfillNotice } from "../notes/backfill";
 import { folderNotice } from "../notes/folder-state";
 import NoteOrder from "../notes/NoteOrder.svelte";
 import {
@@ -258,8 +261,31 @@ function resetTabWheel() {
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="tab-wheel"]'))
     input.checked = input.value === $tabWheelMode;
 }
+let missingDates = $state<number | null>(null);
+let datesNotice = $state("");
+let datesLoads = 0;
 async function refreshFolder() {
-  folder = await notesFolder();
+  const load = ++datesLoads;
+  const next = await notesFolder();
+  if (load !== datesLoads) return;
+  if (folder?.path !== next?.path || next?.state !== "available") datesNotice = "";
+  folder = next;
+  missingDates = null;
+  if (next?.state !== "available") return;
+  const count = await notesMissingDates();
+  if (load === datesLoads) missingDates = count;
+}
+function addDates() {
+  return action(async () => {
+    const current = folder?.path;
+    const count = await notesMissingDates();
+    if (!count || folder?.path !== current || folder?.state !== "available") return;
+    if (!(await confirm.ask(t("dates.add"), t("dates.confirm", { count }), t("dates.add")))) return;
+    if (folder?.path !== current || folder?.state !== "available") return;
+    const report = await notesBackfillDates();
+    if (folder?.path === current) datesNotice = backfillNotice(report);
+    await refreshFolder();
+  });
 }
 onMount(() => {
   void loadNoteSearchSuggestions().catch((e) => {
@@ -351,6 +377,11 @@ onMount(() => {
       </div>
       <div class="setting">
         <label><input type="checkbox" checked={$recordFrontmatterDates} disabled={busy || $noteOrderBusy} onchange={(event) => { const enabled = event.currentTarget.checked; event.currentTarget.checked = $recordFrontmatterDates; void action(() => setRecordFrontmatterDates(enabled)); }} />{t("preferences.recordFrontmatterDates")}</label>
+        {#if missingDates !== null}
+          <p>{t("dates.missing", { count: missingDates })}</p>
+          {#if missingDates > 0}<Button variant="neutral" disabled={busy} onclick={addDates}>{t("dates.add")}</Button>{/if}
+        {/if}
+        {#if datesNotice}<p role="status">{datesNotice}</p>{/if}
       </div>
       <fieldset disabled={busy || $notePreviewMode === null}>
         <legend>{t("preferences.notePreview")}</legend>

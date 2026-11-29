@@ -8,6 +8,13 @@ const en = {
   "floating.transferFailed": "This note couldn’t be saved in its floating window.",
   "preferences.relativeDates": "Use relative dates",
   "preferences.recordFrontmatterDates": "Record dates in frontmatter",
+  "dates.add": "Add missing dates",
+  "dates.missing": "Notes missing dates: {count}.",
+  "dates.confirm":
+    "Add missing creation or modification dates to {count} notes using their file dates? Existing valid dates will be kept. Notes being edited will be skipped.",
+  "dates.updated": "Notes updated: {count}.",
+  "dates.skipped": "Being edited, skipped: {count}.",
+  "dates.conflicted": "Could not update: {count}.",
   "preferences.spelling": "Check spelling",
   "preferences.noteSearchSuggestions": "Web suggestions while searching notes",
   "preferences.noteSearchSuggestionsHint":
@@ -535,6 +542,13 @@ const ptBR: Record<MessageKey, string> = {
   "floating.transferFailed": "Não foi possível salvar esta nota na janela flutuante.",
   "preferences.relativeDates": "Usar datas relativas",
   "preferences.recordFrontmatterDates": "Registrar datas no frontmatter",
+  "dates.add": "Adicionar datas ausentes",
+  "dates.missing": "Notas com datas ausentes: {count}.",
+  "dates.confirm":
+    "Adicionar datas de criação ou modificação ausentes a {count} notas usando as datas dos arquivos? Datas válidas existentes serão mantidas. Notas em edição serão ignoradas.",
+  "dates.updated": "Notas atualizadas: {count}.",
+  "dates.skipped": "Ignoradas por estarem em edição: {count}.",
+  "dates.conflicted": "Não foi possível atualizar: {count}.",
   "preferences.spelling": "Verificar ortografia",
   "preferences.noteSearchSuggestions": "Sugestões da web ao buscar notas",
   "preferences.noteSearchSuggestionsHint":

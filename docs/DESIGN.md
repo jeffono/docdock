@@ -669,6 +669,13 @@ previous tab; either tab also leaves, and the global shortcut returns to Notes a
 scroll inside the panel with the same insets, tokens and neutral buttons, and no heading repeating the
 tab label.
 
+- **Missing dates:** a note menu offers "Add missing dates" only when a valid frontmatter creation
+  or modification date is absent; it runs for that note immediately. Folder header menus offer the
+  same action for their subtree. General shows the missing-date count beside frontmatter recording
+  and, when nonzero, the action for the whole notes folder. Both bulk actions confirm a freshly read
+  count, preserving valid dates and skipping active editors. A short result reports updated notes,
+  adding skipped editors and conflicts only when nonzero (a dismissible list notice or nearby status
+  in General).
 - **General:** folder path and picker, optional vault file, note order, date grouping, relative dates, frontmatter date recording,
   closed note preview (`Off`, `Hover or focus` default, or `Alt + hover or focus` where mouse hover
   also works unfocused),

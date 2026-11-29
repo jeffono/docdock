@@ -22,6 +22,7 @@ import {
   type Note,
   type NotesChanges,
   type NotesFolder,
+  notesBackfillDates,
   notesChoose,
   notesCreateFolder,
   notesCreateWithImage,
@@ -31,6 +32,7 @@ import {
   notesFolders,
   notesLeftovers,
   notesList,
+  notesMissingDates,
   notesMove,
   notesOpen,
   notesPasteImage,
@@ -78,6 +80,7 @@ import {
   webSuggestions,
 } from "../../ipc";
 import Button from "../../ui/Button.svelte";
+import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
 import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import Menu from "../../ui/Menu.svelte";
@@ -99,6 +102,7 @@ import {
   webQuery,
 } from "../web/suggestions";
 import type { AutosaveState } from "./autosave";
+import { backfillNotice } from "./backfill";
 import CardView from "./Card.svelte";
 import { dragSlot } from "./drag";
 import {
@@ -443,6 +447,7 @@ let leftPath = "";
 export async function prepareExit(): Promise<boolean> {
   if (
     choosing ||
+    datesBusy ||
     savingPage ||
     capturing ||
     creating ||
@@ -945,8 +950,8 @@ export async function choose() {
 export function isEditing(): boolean {
   return editing;
 }
-export function isMovePickerOpen(): boolean {
-  return movePicker?.isOpen() ?? false;
+export function isNoteDialogOpen(): boolean {
+  return (movePicker?.isOpen() ?? false) || (datesConfirm?.isOpen() ?? false);
 }
 export async function reloadFolderState() {
   await refresh(await notesFolder());
@@ -2118,6 +2123,30 @@ async function moveNote(card: Card) {
   }
 }
 
+let datesConfirm: ConfirmDialog;
+let datesBusy = $state(false);
+async function addDates(path?: string, prefix?: string) {
+  if (datesBusy || choosing) return;
+  datesBusy = true;
+  const current = generation;
+  try {
+    error = "";
+    if (!path) {
+      const count = await notesMissingDates(undefined, prefix);
+      if (current !== generation || count === 0) return;
+      if (!(await datesConfirm.ask(t("dates.add"), t("dates.confirm", { count }), t("dates.add"))))
+        return;
+    }
+    if (current !== generation || choosing) return;
+    const report = await notesBackfillDates(path, prefix);
+    if (current === generation) warning = backfillNotice(report);
+  } catch (e) {
+    if (current === generation) error = errorText(e);
+  } finally {
+    datesBusy = false;
+  }
+}
+
 let folderMenu: Menu;
 let menuFolder = $state("");
 let folderTarget: HTMLElement | null = null;
@@ -2817,7 +2846,7 @@ function shortcut(event: KeyboardEvent) {
   if (
     inactive ||
     shortcutOpen?.() ||
-    movePicker?.isOpen() ||
+    isNoteDialogOpen() ||
     event.defaultPrevented ||
     event.isComposing
   )
@@ -3047,7 +3076,10 @@ onMount(() => {
 <svelte:window ondragenter={dragOverPanel} ondragover={dragOverPanel} ondragleave={dragLeavePanel} ondrop={dropOnPanel} onkeydown={shortcut} onpointermove={noticeBack} onfocus={noticeBack} onblur={() => { addressEditing = false; showingHistory = false; stopScrolling(); preview.selectNote(null); }} />
 
 <MovePicker bind:this={movePicker} />
+<ConfirmDialog bind:this={datesConfirm} />
 <Menu bind:this={folderMenu} label={t("deleteFolder.menu")} ontoggle={(open) => { if (!open) menuFolder = ""; }}>
+  {@const prefix = menuFolder}
+  <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => addDates(undefined, prefix)}>{t("dates.add")}</button>
   {@const blocked = folderHasFloatingEdit(menuFolder)}
   <button role="menuitem" tabindex="-1" disabled={blocked} title={blocked ? t("floating.editing") : undefined} onclick={deleteFolder}>{t("deleteFolder.menu")}</button>
 </Menu>
@@ -3079,6 +3111,9 @@ onMount(() => {
     <button role="menuitem" tabindex="-1" onclick={() => pinOrUnpin(card)}>{t(card.pinned ? "menu.unpin" : "menu.pin")}<kbd>Ctrl+D</kbd></button>
     <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => moveNote(card)}>{t("menu.move")}<kbd>Ctrl+M</kbd></button>
     <button role="menuitem" tabindex="-1" onclick={() => toggleNoteFloating(card)}>{t(noteFloats(card) ? "float.unfloat" : "float.open")}</button>
+    {#if folderIndex.index.get(card.hit.path)?.missingDates}
+      <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => addDates(card.hit.path)}>{t("dates.add")}</button>
+    {/if}
     <hr />
     <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => deleteNote(card)}>{t("menu.delete")}<kbd>Ctrl+Delete</kbd></button>
   {/if}

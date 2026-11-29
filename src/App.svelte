@@ -495,7 +495,7 @@ function togglePin() {
   onpointerdown={panelActivate}
   onblur={() => resizeEnd()}
   onkeydowncapture={(event) => {
-    if (!preferences && activeTab !== "browser" && !notes?.isMovePickerOpen())
+    if (!preferences && activeTab !== "browser" && !notes?.isNoteDialogOpen())
       shortcutSheet?.shortcut(event);
   }}
 />

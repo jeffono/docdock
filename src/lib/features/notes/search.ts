@@ -15,6 +15,8 @@ type Entry = {
   title: string;
   /** The title comes from the frontmatter, not the file name, so a rename keeps it. */
   titled: boolean;
+  /** A read note lacks a valid frontmatter creation or modification date. */
+  missingDates: boolean;
   tags: string[];
   url?: string | null;
   hasGallery: boolean;
@@ -84,7 +86,8 @@ function build(listed: Listed, read: Read | null): Entry {
     body = "",
     modified = read?.modified ?? listed.modified,
     created = listed.created || modified,
-    filterDate = modified;
+    filterDate = modified,
+    missingDates = !!read;
   if (read) {
     const lines = read.text.replace(/\r\n?/g, "\n").split("\n");
     const meta = frontmatter((n) => lines[n - 1], lines.length);
@@ -94,6 +97,9 @@ function build(listed: Listed, read: Read | null): Entry {
       title = meta.title ?? title;
       tags = meta.tags;
       url = meta.url;
+      missingDates =
+        metadataDate(meta.created) === null ||
+        [meta.updated, meta.modified, meta.lastmod].every((value) => metadataDate(value) === null);
       created = metadataDate(meta.created) ?? created;
       modified =
         metadataDate(meta.updated) ??
@@ -107,6 +113,7 @@ function build(listed: Listed, read: Read | null): Entry {
     path: listed.path,
     title,
     titled,
+    missingDates,
     tags,
     url,
     hasGallery: read ? hasImageGallery(body, listed.path) : false,

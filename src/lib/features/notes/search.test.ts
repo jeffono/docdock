@@ -494,3 +494,32 @@ test("date filter falls back to effective modification when created and date are
   ]);
   expect(search(index, "date:2020-01-01").hits).toHaveLength(1);
 });
+
+// The menu must use actual metadata, never effective filesystem fallback dates.
+describe("missing frontmatter dates", () => {
+  test.each(["updated", "modified", "lastmod"])("accepts a valid %s alias", async (key) => {
+    const index = await indexOf([
+      { path: "a.md", text: `---\ncreated: 2024-01-01\n${key}: 2024-02-01\n---\nbody` },
+    ]);
+    expect(index.get("a.md")?.missingDates).toBe(false);
+  });
+
+  test.each([
+    "body",
+    "---\ncreated: invalid\nupdated: 2024-02-01\n---\nbody",
+    "---\ncreated: 2024-01-01\nupdated: invalid\n---\nbody",
+    "---\ndate: 2024-01-01\nupdated: 2024-02-01\n---\nbody",
+  ])(
+    "does not mistake filesystem fallback or event dates for complete metadata: %s",
+    async (text) => {
+      const index = await indexOf([{ path: "a.md", text }]);
+      expect(index.get("a.md")?.missingDates).toBe(true);
+    },
+  );
+
+  test("keeps the action hidden when the note could not be read", async () => {
+    const index: SearchIndex = new Map();
+    await syncIndex(index, [{ path: "a.md", name: "a", modified: 1 }], async () => []);
+    expect(index.get("a.md")?.missingDates).toBe(false);
+  });
+});

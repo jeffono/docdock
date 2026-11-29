@@ -258,7 +258,7 @@ export const notesSave = (path: string, content: string, base: string) =>
 /** As `notesSave`, but a note that is gone answers `conflict` instead of being recreated. */
 export const notesRewrite = (path: string, content: string, base: string) =>
   invoke<SaveResult>("notes_rewrite", { path, content, base });
-/** Completed notes are skipped; active editors are skipped on writes. Dry runs count missing dates. */
+/** Complete notes count in no fields; skipped counts active edit leases only. Dry runs count missing dates. */
 export type BackfillReport = { updated: number; skipped: number; conflicted: number };
 export const notesBackfillDates = (path?: string, prefix?: string, dryRun = false) =>
   invoke<BackfillReport>("notes_backfill_dates", { path, prefix, dryRun });
