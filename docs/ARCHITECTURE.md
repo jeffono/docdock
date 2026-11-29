@@ -398,26 +398,34 @@ actions use a fresh dry-run count before confirmation, then display the write re
   hides (`removed.moved`, `undoMove` in `Notes.svelte`), and a move that ends after the panel hid or
   the folder changed shows none: the same move back (`relocateNote`, `relocateFolder`) to the path
   left, or a free name there, so pinned items, collapsed state and floating windows follow as for any
-  move; Rust keeps nothing for it. The folders above that path are created again if removed since,
-  as Unarchive does (`create` of `relocate_file`, `undo` of `move_folder_in`). The notice holds what
-  tells the item moved from another that took its path since, and Undo refuses that one
-  (`movedSince`): for a folder, its file identity (volume and file index, which a move keeps), checked
-  by Rust under the save lock; for a note, its creation time, checked by the UI before the versioned
-  move, since a save replaces the file (`ReplaceFileW`) and keeps only that. Windows gives a note
-  created within 15 s where another left the same creation time (tunneling), so such a note passes.
+  move. The folders above that path are created again if removed since, as Unarchive does (`undo`
+  of `relocate_file` and `move_folder_in`).
   The notice also holds each link rewrite the move made, the text before and after with the note's
   path and folder before; `revertedLinks` puts the text from before back, pointed from the free name
   if Undo took one, while the note still holds what the move wrote, and otherwise recomputes its
   links, keeping a later edit. Either is a versioned save, or an edit in the editor, so a change made
   since is never overwritten. The texts are dropped with the notice, and with every note's when the
   folder goes away.
-- **The rename itself** (`move_patiently`) waits for the app's own reads below the notes folder
+- **The item moved is the item checked:** a move opens the note or folder once
+  (`platform::open_to_move`, with delete access and without sharing deletion, so no other process can
+  rename, replace or delete it meanwhile), checks it through that handle (a note's version is read
+  from it) and renames it through the same handle (`platform::rename_open`, never replacing). It
+  answers that item's file identity, volume and file index, which a rename keeps, read from the
+  handle under the save lock, and Rust remembers it for the panel session (`MOVED`, cleared by
+  `forget_deleted`). Undo passes it back and Rust checks it on the item it holds for the rename:
+  another that took the path since is refused (`movedSince`), whatever its content. A save replaces
+  the note's file (`ReplaceFileW`), which gives it another index, so each save of the app's own
+  (`replace_note`) carries the identity over from the file replaced (the backup) to the one written,
+  and Undo still finds the note; a note another app replaced since is refused, one it wrote in place
+  is taken. `MOVED` is only taken alone, and an open never waits (a sharing violation fails at once
+  and is retried), so the lock order stays `SAVING`, the floating registry, then `READING`.
+- **The rename itself** (`rename_held`) waits for the app's own reads below the notes folder
   (`READING`, taken around listing and reading notes and images): Windows refuses to rename a folder
   while any handle is open below it (`ERROR_ACCESS_DENIED`, on NTFS as on a vault mounted by WinFsp),
   and a save sets off such reads, the listing and texts reread on its change event and the images of
   the card it leaves, which would overlap a move started right after leaving the editor. Another
-  process opening the file just saved, such as a scanner, is waited for about 1.5 s; a taken name
-  never is.
+  process opening the file just saved, such as a scanner, is waited for about 1.5 s (`patiently`),
+  for the open as for the rename; a taken name never is.
 - **Folder move** (`notes/folder_move.rs`): one directory rename under the save lock into an existing
   folder, never over a taken name (the UI then tries " 2" and so on), into itself or below, into or
   out of `_archived` (source and target parent must not be short-name aliases), or while any editor
