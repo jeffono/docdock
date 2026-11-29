@@ -325,6 +325,24 @@ mod tests {
         );
     }
     #[test]
+    fn a_link_revert_after_moving_back_never_overwrites_a_note_changed_since_it_was_read() {
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("a/b")).unwrap();
+        fs::create_dir(t.0.join("x")).unwrap();
+        fs::write(t.0.join("a/b/n.md"), "[o](../../o.md)").unwrap();
+        assert_eq!(move_folder_in(&t.0, "a/b", "x/b"), Ok(()));
+        assert_eq!(move_folder_in(&t.0, "x/b", "a/b"), Ok(()));
+        // Undo read the note to put its text from before the move back; another app wrote since.
+        let read = version(&fs::read(t.0.join("a/b/n.md")).unwrap());
+        fs::write(t.0.join("a/b/n.md"), "external").unwrap();
+        let reverted = write_note_in(&t.0, "a/b/n.md", "[o](../o.md)", &read, false);
+        assert_eq!(reverted, Ok(Saved::Conflict));
+        assert_eq!(
+            fs::read_to_string(t.0.join("a/b/n.md")).unwrap(),
+            "external"
+        );
+    }
+    #[test]
     fn a_folder_moves_once_a_file_another_process_held_open_inside_closes() {
         let t = Temp::new();
         fs::create_dir_all(t.0.join("a/b")).unwrap();
