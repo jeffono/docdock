@@ -215,7 +215,7 @@ notes differ only in section and starting state.
 - **Folder groups:** off by default; unfiltered Notes in any order. Root notes first without a label,
   then each folder labeled with its breadcrumb, a subfolder after its parent. Ancestor segments and
   separators use `--color-muted`, the leaf uses `--color-fg`, without tree indentation. A muted
-  Lucide `folder` icon, `folderOpen` while expanded, precedes the breadcrumb, at 1.25 times the
+  Lucide `folder` icon, `folderOpen` while expanded, precedes the breadcrumb, at the
   label's font size. A `--space-3` vertical gap precedes each top-level folder only, so subfolders
   stay visually attached to their parent. Labels appear for folders with
   notes at any depth (pinned included) or completely empty ones, not for folders holding only other
