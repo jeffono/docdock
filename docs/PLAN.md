@@ -49,7 +49,30 @@ in `_archived/`.
    filtering; Rust tests for atomic archive/unarchive, Undo pin restore and archived-note attachment
    protection; update `docs/ARCHITECTURE.md`, `docs/DESIGN.md` and `src/lib/i18n.ts`.
 
-### M23 — Named spaces, primary-space Scratchpad and cross-space search (`standard` to `advanced`, M–L)
+### M23 — Keep inbound links valid on note and folder moves (`advanced`, M)
+
+Today a rename, move or archive rewrites only the moved notes' own relative links ("Rename, move and
+delete" in `docs/ARCHITECTURE.md`); links from other notes break. Record the decision (`0018`)
+before starting, since it edits notes the user did not touch:
+
+1. Pure rules in `links.ts`: `inboundLinks(text, notePath, moves)` rewrites relative Markdown links
+   and images whose target resolves to a moved note, or to any path below a moved folder, keeping
+   anchors, titles, percent-encoding and link style; never touches external, absolute or
+   unresolved links. One function serves rename, move, archive/unarchive and folder move.
+2. Finding referrers: scan every note in the folder (`_archived/` included, `.docdock/` excluded)
+   off the main thread, with `read_resolved` and `MAX_NOTE_BYTES`, returning only the notes whose
+   links resolve to a moved path; drop the read text afterwards (0009).
+3. Writing: versioned saves per note (`notesRewrite` with base version), so an external change is
+   never overwritten; notes open in the panel editor or a post-it go through their editor instead.
+   Report notes skipped by conflict or error in an amber notice naming the count.
+4. UX: after the move, "Updated links in N notes" in the existing notice; Undo reverts the
+   inbound rewrites with the same version checks. Product questions to settle when detailing:
+   confirm before rewriting when N is large, and whether a preference can turn it off.
+5. Verification: pure tests for link resolution and rewriting (relative depth, folders, encoded
+   names, anchors, case-insensitive matching); Rust tests for referrer scanning limits; manual
+   script for open editors and post-its. Update `docs/ARCHITECTURE.md` and `docs/DESIGN.md`.
+
+### M24 — Named spaces, primary-space Scratchpad and cross-space search (`standard` to `advanced`, M–L)
 
 Decision in [0017](decisions/0017-named-spaces.md). Support an arbitrary number of user-named spaces
 backed by independent folders (each with an optional Cryptomator vault file) while keeping
@@ -95,27 +118,7 @@ Preferences, Clipboard and a single primary-space Scratchpad unified. Implement 
 
 In this order:
 
-- M26 — Keep inbound links valid on note and folder moves (`advanced`, M). Today a rename, move or
-  archive rewrites only the moved notes' own relative links ("Rename, move and delete" in
-  `docs/ARCHITECTURE.md`); links from other notes break. Record the decision (`0018`) before
-  starting, since it edits notes the user did not touch:
-  1. Pure rules in `links.ts`: `inboundLinks(text, notePath, moves)` rewrites relative Markdown links
-     and images whose target resolves to a moved note, or to any path below a moved folder, keeping
-     anchors, titles, percent-encoding and link style; never touches external, absolute or
-     unresolved links. One function serves rename, move, archive/unarchive and folder move.
-  2. Finding referrers: scan every note in the folder (`_archived/` included, `.docdock/` excluded)
-     off the main thread, with `read_resolved` and `MAX_NOTE_BYTES`, returning only the notes whose
-     links resolve to a moved path; drop the read text afterwards (0009).
-  3. Writing: versioned saves per note (`notesRewrite` with base version), so an external change is
-     never overwritten; notes open in the panel editor or a post-it go through their editor instead.
-     Report notes skipped by conflict or error in an amber notice naming the count.
-  4. UX: after the move, "Updated links in N notes" in the existing notice; Undo reverts the
-     inbound rewrites with the same version checks. Product questions to settle when detailing:
-     confirm before rewriting when N is large, and whether a preference can turn it off.
-  5. Verification: pure tests for link resolution and rewriting (relative depth, folders, encoded
-     names, anchors, case-insensitive matching); Rust tests for referrer scanning limits; manual
-     script for open editors and post-its. Update `docs/ARCHITECTURE.md` and `docs/DESIGN.md`.
-- M24 — Rich content and plugin boundary (standard to advanced, M–L):
+- M25 — Rich content and plugin boundary (standard to advanced, M–L):
   1. Low-cost safe Markdown and local media (standard, S–M): clickable task checkboxes in reading
      view, `==highlight==`, collapsible callouts (`<details>`), local SVG via `<img>` with a
      `sandbox` CSP on `note-asset`, local audio/video (HTTP `Range` in `note-asset`, `media-src`,
@@ -129,13 +132,13 @@ In this order:
      experimental `v0` contract and add extension points only as needed: code-fence renderers
      (Mermaid), text actions (translation, AI writing assistance) and isolated widgets/tabs (stock
      tickers, AI usage monitors, task sync connectors).
-- M25 — Tasks (advanced, M for local; L–XL if adding native sync): split into two layers, since
+- M26 — Tasks (advanced, M for local; L–XL if adding native sync): split into two layers, since
   Microsoft To Do retires on 2027-06-30 with no personal-account replacement. First, local Markdown
   tasks (Obsidian Tasks-compatible dates and recurrence), gathered, filtered, toggled and
   quick-added inside DocDock (already usable on Android via folder sync with Markor, Zettel Notes or
   Obsidian Mobile). Second, if native mobile reminders are still needed, add open-standard
   bidirectional sync — CalDAV (`VTODO`) or serverless DecSync + Tasks.org (F-Droid) over Syncthing —
-  rather than a proprietary cloud API (likely as a plugin once M24's boundary exists).
+  rather than a proprietary cloud API (likely as a plugin once M25's boundary exists).
 
 Reassess later, without a stage:
 
