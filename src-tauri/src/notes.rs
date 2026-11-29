@@ -38,7 +38,7 @@ const MAX_NOTE_BYTES: u64 = 2 * 1024 * 1024;
 const TEMP_SUFFIX: &str = "docdock-tmp";
 const BACKUP_SUFFIX: &str = "docdock-bak";
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct Settings {
     #[serde(default, deserialize_with = "sites_or_default")]
     allowed_sites: Vec<String>,
@@ -61,6 +61,11 @@ struct Settings {
     group_by_date: bool,
     #[serde(default, deserialize_with = "lenient")]
     relative_dates: bool,
+    #[serde(
+        default = "enabled_by_default",
+        deserialize_with = "enabled_or_default"
+    )]
+    record_frontmatter_dates: bool,
     #[serde(default, deserialize_with = "lenient")]
     note_search_suggestions: bool,
     /// Side preview for unpinned closed notes: off, hover (default) or alt+hover.
@@ -107,6 +112,39 @@ struct Settings {
         skip_serializing_if = "Option::is_none"
     )]
     folder_id: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            allowed_sites: Default::default(),
+            site_permissions: Default::default(),
+            theme: Default::default(),
+            search_engine: Default::default(),
+            custom_search_url: Default::default(),
+            note_order: Default::default(),
+            group_by_date: Default::default(),
+            relative_dates: Default::default(),
+            record_frontmatter_dates: true,
+            note_search_suggestions: Default::default(),
+            note_preview: Default::default(),
+            tab_wheel: Default::default(),
+            spelling_off: Default::default(),
+            group_by_folder: Default::default(),
+            folder: Default::default(),
+            vault_file: Default::default(),
+            side: Default::default(),
+            width: Default::default(),
+            activation_shortcut: Default::default(),
+            folder_id: Default::default(),
+        }
+    }
+}
+fn enabled_by_default() -> bool {
+    true
+}
+fn enabled_or_default<'de, D: Deserializer<'de>>(value: D) -> Result<bool, D::Error> {
+    Ok(bool::deserialize(serde_json::Value::deserialize(value)?).unwrap_or(true))
 }
 #[derive(Default, Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -197,6 +235,12 @@ pub fn note_order(app: &AppHandle) -> Result<NoteOrder, Error> {
 }
 pub fn set_note_order(app: &AppHandle, order: NoteOrder) -> Result<(), Error> {
     update(app, |settings| settings.note_order = order)
+}
+pub fn record_frontmatter_dates(app: &AppHandle) -> Result<bool, Error> {
+    Ok(load(&config(app)?).record_frontmatter_dates)
+}
+pub fn set_record_frontmatter_dates(app: &AppHandle, enabled: bool) -> Result<(), Error> {
+    update(app, |settings| settings.record_frontmatter_dates = enabled)
 }
 pub fn relative_dates(app: &AppHandle) -> Result<bool, Error> {
     Ok(load(&config(app)?).relative_dates)
@@ -3656,6 +3700,7 @@ mod tests {
             ("note_order", &["null", "42", "{}", r#""future-order""#]),
             ("group_by_date", flags),
             ("relative_dates", flags),
+            ("record_frontmatter_dates", flags),
             ("note_search_suggestions", flags),
             (
                 "note_preview",

@@ -111,6 +111,7 @@ import {
 } from "./drop";
 import Editor from "./Editor.svelte";
 import { folderAction, folderNotice } from "./folder-state";
+import { seedDates } from "./frontmatter-dates";
 import { dateHeadings, folderOf } from "./grouping";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
 import { movedLinks } from "./links";
@@ -154,7 +155,7 @@ import MovePicker from "./MovePicker.svelte";
 import { repairTags, retitle } from "./markdown";
 import NoteOrder from "./NoteOrder.svelte";
 import { orderHits } from "./order";
-import { grouping, noteOrder } from "./order-store";
+import { grouping, loadNoteOrder, noteOrder, recordFrontmatterDates } from "./order-store";
 import { articleNote, pageNote } from "./page";
 import { loadNotePreviewMode, notePreviewMode } from "./preview-mode-store";
 import {
@@ -971,7 +972,11 @@ export async function promoteNote(
     if (!(await leaveEditor())) return { blocked: true };
     const title = noteName(content)?.title ?? "";
     const max = nameRoom(MADE_NAME, folder?.path ?? "");
-    const name = await createNamed(title, (candidate) => notesSave(candidate, content, ""), max);
+    const name = await createNamed(
+      title,
+      (candidate) => notesSave(candidate, seedDates(content, $recordFrontmatterDates), ""),
+      max,
+    );
     if (!name) return { error: error || errorText({ code: "saveFailed", detail: title }) };
     await relist();
     return { path: name };
@@ -998,6 +1003,7 @@ async function createNamed(
   save: (name: string) => Promise<SaveResult>,
   max: number,
 ): Promise<string | null> {
+  await loadNoteOrder();
   const taken = notes.map((note) => note.path);
   // Another app may have taken the name since the listing: the save then conflicts, and the next name is tried.
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -1040,7 +1046,11 @@ async function create(text: string, content = "", page = false) {
     const title = text.replace(/\s+/g, " ").trim();
     if (!page && title && !holdsTitle(noteFileName(text, [], max), title))
       content = retitle(content, title, true) ?? content;
-    const name = await createNamed(text, (name) => notesSave(name, content, ""), max);
+    const name = await createNamed(
+      text,
+      (name) => notesSave(name, seedDates(content, $recordFrontmatterDates), ""),
+      max,
+    );
     if (!name) return;
     await relist();
     await openInEditor(name);
@@ -1118,7 +1128,14 @@ async function capturePage({ full, page }: CaptureChoice) {
     // Saved whatever the panel shows now; a create meanwhile is serialized by Rust.
     const name = await createNamed(
       note.name,
-      (name) => notesCreateWithImage(shot.folder, shot.folderId, name, note.text, shot.image),
+      (name) =>
+        notesCreateWithImage(
+          shot.folder,
+          shot.folderId,
+          name,
+          seedDates(note.text, $recordFrontmatterDates),
+          shot.image,
+        ),
       nameRoom(MADE_NAME, shot.folder),
     );
     if (!name) return;
@@ -1395,7 +1412,11 @@ async function createFrom(content: Dropped, dropped: boolean) {
     let name: string | null;
     if ("text" in content) {
       const text = `${header}${content.text.replace(/\n+$/, "")}\n`;
-      name = await createNamed(title, (name) => notesSave(name, text, ""), max);
+      name = await createNamed(
+        title,
+        (name) => notesSave(name, seedDates(text, $recordFrontmatterDates), ""),
+        max,
+      );
     } else {
       // The first image goes in with the note, in one write; any others follow it.
       const [first, ...rest] = content.images;
@@ -1403,7 +1424,14 @@ async function createFrom(content: Dropped, dropped: boolean) {
       const bytes = new Uint8Array(await first.arrayBuffer());
       name = await createNamed(
         title,
-        (name) => notesCreateWithImage(target.folder, target.folderId, name, header, bytes),
+        (name) =>
+          notesCreateWithImage(
+            target.folder,
+            target.folderId,
+            name,
+            seedDates(header, $recordFrontmatterDates),
+            bytes,
+          ),
         max,
       );
       // The note exists by now: it opens even if the other images could not join it.

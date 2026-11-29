@@ -353,6 +353,16 @@ without changing files. The IPC helpers are `notesBackfillDates` and `notesMissi
   allow one save in flight and queue the latest edit. A conflict stops saving and keeps the text.
   A guarded leave flushes pending changes and refuses on conflict or error. For post-its it
   covers closing and lease transfers as well as folder choices, Quit and updating.
+- **Editorial dates** ([0015](decisions/0015-frontmatter-timestamps.md)): the search index exposes
+  effective creation and modification times for ordering, groups and cards, keeping filesystem mtime
+  separately for cache invalidation. The `date:` filter alone also accepts the event `date` field.
+  `frontmatter-dates.ts` edits timestamps without serializing unrelated YAML. `DateSession` compares
+  against the session's initial text and stamps at most once on guarded leave, after byte-checked
+  autosaves succeed. A same-text watcher reload preserves the session; external replacements and
+  discard reset it. Panel and post-it editors share this rule, including exit-gate flushes; blur
+  autosaves never stamp. New notes seed absent dates when `record_frontmatter_dates` is enabled
+  (default true); existing modification keys are updated even when disabled. A floating edit receives
+  the preference in its lease grant, without extending its IPC permissions.
 - **Scratchpad** (`features/scratchpad/Scratchpad.svelte`): backed by `.docdock/scratchpad.md`
   inside the notes folder (`scratchpad_open`, `scratchpad_save`), sharing `ReplaceFileW` conflict
   handling, vault protection (`0009`: missing files create nothing until non-empty content is

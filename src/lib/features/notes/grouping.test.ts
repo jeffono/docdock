@@ -175,3 +175,11 @@ test("searches keep relevance instead of folder groups", () => {
     ),
   ).toEqual(hits.map((hit) => hit.path));
 });
+
+test("creation grouping uses effective creation before filesystem creation", () => {
+  const note = { ...hit(now), created: new Date(2020, 0, 1).getTime() };
+  const listed = [{ ...note, name: note.title, created: now.getTime() }];
+  expect(dateHeadings([note], listed, "created-desc", true, "", now).get(note.path)?.key).toBe(
+    "year:2020",
+  );
+});

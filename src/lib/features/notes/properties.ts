@@ -16,6 +16,8 @@ const commonKeys = [
   "tags",
   "aliases",
   "date",
+  "created",
+  "updated",
   "author",
   "description",
   "status",

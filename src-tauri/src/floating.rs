@@ -271,6 +271,7 @@ pub struct Granted {
     #[serde(flatten)]
     note: OpenNote,
     lease: u64,
+    record_frontmatter_dates: bool,
 }
 
 /// An edit that ended: the post-it's window, the window that had focus before, and whether the
@@ -1920,6 +1921,7 @@ pub fn edit_current(epoch: u64) -> bool {
 /// `save_note` names; `None` if it may not edit now, as while edits are held, the editor holding
 /// its note could not save, it lets clicks through or the note is gone.
 pub fn begin_edit(app: &AppHandle, label: &str) -> Result<Option<Granted>, Error> {
+    let record_frontmatter_dates = crate::notes::record_frontmatter_dates(app)?;
     // Asking to edit a note edited elsewhere moves the edit here: the editor holding it saves and
     // returns to reading first. Before `LEASING`, which its answer takes to end its edit.
     let transfer = registry().begin_transfer(label)?;
@@ -1982,6 +1984,7 @@ pub fn begin_edit(app: &AppHandle, label: &str) -> Result<Option<Granted>, Error
         note.map(|note| Granted {
             note,
             lease: claim.lease,
+            record_frontmatter_dates,
         })
     })
 }

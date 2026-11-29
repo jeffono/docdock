@@ -16,6 +16,7 @@ import { relativeDate } from "./relative-date";
 import { renderNote } from "./render";
 import "./content.css";
 
+// Card dates use the effective modification time supplied by the search index.
 let {
   card,
   now,
