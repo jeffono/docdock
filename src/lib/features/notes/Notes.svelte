@@ -36,6 +36,7 @@ import {
   notesList,
   notesMissingDates,
   notesMove,
+  notesMoveFolder,
   notesOpen,
   notesPasteImage,
   notesPasteTarget,
@@ -149,6 +150,7 @@ import {
   type Level,
   MADE_NAME,
   move,
+  movedFolderPath,
   movedPath,
   nameRoom,
   navKeys,
@@ -159,6 +161,7 @@ import {
   rows,
   shallower,
   TYPED_NAME,
+  withinFolder,
 } from "./list";
 import {
   listingState,
@@ -467,6 +470,7 @@ export async function prepareExit(): Promise<boolean> {
     creating ||
     opening ||
     movingPath ||
+    movingFolder ||
     deletingPath ||
     deletingFolder
   ) {
@@ -530,7 +534,8 @@ async function edit(path: string, start?: EditStart, since = generation) {
     since !== generation ||
     path === deletingPath ||
     path === movingPath ||
-    inDeletingFolder(path)
+    inDeletingFolder(path) ||
+    inMovingFolder(path)
   )
     return;
   const pending = { path, cancelled: false };
@@ -2436,6 +2441,95 @@ async function deleteFolder() {
   }
 }
 
+/** The folder being moved; its notes cannot open in the editor meanwhile. */
+let movingFolder = "";
+const inMovingFolder = (path: string) => movingFolder !== "" && withinFolder(path, movingFolder);
+/**
+ * Moves a folder with everything in it into the folder picked, creating that folder first when asked.
+ * It keeps its name, or takes the next free one there, as Move does a note. An editor on a note inside
+ * is left first, the guarded way, and a post-it editing one stops the move; other post-its follow.
+ * Links between notes inside still reach each other; each moved note's other relative links are
+ * rewritten for its new folder, as a save that only applies to the moved text. Links in other notes
+ * are not rewritten, as for a note.
+ */
+async function moveFolder(path: string) {
+  if (moving || deleting) return;
+  moving = true;
+  try {
+    error = "";
+    warning = "";
+    const all = (await notesFolders()).map((folder) => folder.path);
+    const label = Array.from(list?.querySelectorAll<HTMLElement>("[data-folder]") ?? []).find(
+      (element) => element.dataset.folder === path,
+    );
+    const choice = await movePicker.ask(
+      path,
+      all,
+      folderOf(path),
+      label?.getBoundingClientRect(),
+      list,
+      path,
+    );
+    if (!choice) return;
+    await renamingTask;
+    if (editing && withinFolder(selected, path) && !(await leaveEditor())) return;
+    if (folderHasFloatingEdit(path)) {
+      error = t("floating.editing");
+      return;
+    }
+    movingFolder = path;
+    if (opening && inMovingFolder(opening.path)) opening.cancelled = true;
+    if (choice.create) await notesCreateFolder(choice.folder);
+    const inside = notes.map((note) => note.path).filter((note) => withinFolder(note, path));
+    const taken = [...all];
+    let to = "";
+    for (let attempt = 0; !to; attempt++) {
+      if (attempt === 50) throw { code: "saveFailed", detail: path };
+      const target = movedFolderPath(path, choice.folder, taken);
+      try {
+        await notesMoveFolder(path, target);
+        to = target;
+      } catch (e) {
+        const code = (e as { code?: string }).code;
+        // Only the pinned list stayed behind: the folder moved.
+        if (code === "pinnedNotRenamed") {
+          to = target;
+          error = errorText(e);
+        } else if (code === "renameConflict") taken.push(target);
+        else throw e;
+      }
+    }
+    const depth = path.split("/").length;
+    const renames = inside.map((from): [string, string] => [
+      from,
+      [to, ...from.split("/").slice(depth)].join("/"),
+    ]);
+    changed({ renames });
+    if (selection === `folder:${path}`) selection = `folder:${to}`;
+    let kept = false;
+    for (const [from, at] of renames) {
+      try {
+        const note = await notesOpen(at);
+        const next = movedLinks(note.text, from, at, { from: path, to });
+        // A conflict: the note changed since it was read, and that change is kept as it is.
+        if (
+          next !== note.text &&
+          (await notesRewrite(at, next, note.version)).status === "conflict"
+        )
+          kept = true;
+      } catch {
+        kept = true;
+      }
+    }
+    if (kept) error = t("moveFolder.linksKept");
+  } catch (e) {
+    error = errorText(e);
+  } finally {
+    moving = false;
+    movingFolder = "";
+  }
+}
+
 let cardMenu: Menu;
 /** The card the right-click menu acts on. */
 let menuCard = $state<Card | null>(null);
@@ -3223,6 +3317,11 @@ function shortcut(event: KeyboardEvent) {
   }
   // In the editor, Ctrl+M stays CodeMirror's.
   if (!browser && ctrl && key === "m" && !field) {
+    if (active.startsWith("folder:")) {
+      event.preventDefault();
+      if (!event.repeat) void moveFolder(active.slice(7));
+      return;
+    }
     const card = cardFor(active);
     if (!card || card.url) return;
     event.preventDefault();
@@ -3389,6 +3488,7 @@ onMount(() => {
   {@const prefix = menuFolder}
   <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => addDates(undefined, prefix)}>{t("dates.add")}</button>
   {@const blocked = folderHasFloatingEdit(menuFolder)}
+  <button role="menuitem" tabindex="-1" disabled={blocked} title={blocked ? t("floating.editing") : undefined} onclick={() => moveFolder(prefix)}>{t("moveFolder.menu")}<kbd>Ctrl+M</kbd></button>
   <button role="menuitem" tabindex="-1" disabled={blocked} title={blocked ? t("floating.editing") : undefined} onclick={deleteFolder}>{t("deleteFolder.menu")}</button>
 </Menu>
 <!-- Closing forgets the card: it holds the note's title, tags and snippet. -->

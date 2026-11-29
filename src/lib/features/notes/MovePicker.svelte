@@ -5,16 +5,19 @@ import Icon from "../../ui/Icon.svelte";
 import { placeNear } from "../../ui/place";
 import TextField from "../../ui/TextField.svelte";
 import { isArchiveFolder } from "./archive";
+import { withinFolder } from "./list";
 
 /** A folder to move to ("" is the root), and whether it has to be created first. */
 type MoveChoice = { folder: string; create: boolean };
 
 /**
- * Picks the folder a note moves to, inside the panel over the scrim, as the confirmation dialog does.
+ * Picks the folder a note or folder moves to, inside the panel over the scrim, as the confirmation
+ * dialog does.
  * The field filters the folders, the root first, and offers to create the typed one when no folder has
  * that name. ↑ / ↓ choose, Enter takes the choice, Esc or a click outside cancels; focus then goes to
  * `returnTo`, whatever had it before. The note's own folder is checked, and taking it answers nothing.
- * `_archived` and its folders are left to Archive and Unarchive (decision 0016).
+ * `_archived` and its folders are left to Archive and Unarchive (decision 0016). A folder being moved
+ * is neither listed nor offered to create below itself.
  */
 const id = $props.id();
 let dialog: HTMLDialogElement;
@@ -23,6 +26,8 @@ let listbox = $state<HTMLElement>();
 let title = $state("");
 let folders = $state<string[]>([]);
 let current = $state("");
+/** The folder being moved, which cannot hold itself; "" for a note. */
+let moving = $state("");
 let query = $state("");
 let active = $state(0);
 let answer: ((choice: MoveChoice | null) => void) | null = null;
@@ -44,7 +49,9 @@ const options = $derived.by((): MoveChoice[] => {
   const exists = folders.some((folder) => folder.toLowerCase() === needle);
   return [
     ...shown.map((folder) => ({ folder, create: false })),
-    ...(typed && !exists && !isArchiveFolder(typed) ? [{ folder: typed, create: true }] : []),
+    ...(typed && !exists && !isArchiveFolder(typed) && !(moving && withinFolder(typed, moving))
+      ? [{ folder: typed, create: true }]
+      : []),
   ];
 });
 
@@ -53,19 +60,25 @@ export function isOpen() {
 }
 
 /**
- * `all`: every folder but the root; `from`: the note's folder. `near`: the card header, as for the
- * confirmation dialog. `back`: what takes the focus when the picker closes, such as the list.
+ * `all`: every folder but the root; `from`: the folder of the note or folder moved. `near`: the card
+ * header or folder label, as for the confirmation dialog. `back`: what takes the focus when the picker
+ * closes, such as the list. `folder`: the folder moved, for a folder.
  */
 export function ask(
-  noteTitle: string,
+  name: string,
   all: string[],
   from: string,
   near?: DOMRect,
   back?: HTMLElement,
+  folder = "",
 ): Promise<MoveChoice | null> {
   answer?.(null);
-  title = noteTitle;
-  folders = ["", ...all.filter((folder) => !isArchiveFolder(folder))];
+  title = name;
+  moving = folder;
+  folders = [
+    "",
+    ...all.filter((path) => !isArchiveFolder(path) && !(folder && withinFolder(path, folder))),
+  ];
   current = from;
   query = "";
   active = 0;

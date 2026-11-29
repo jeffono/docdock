@@ -15,6 +15,7 @@ import {
   jumpSection,
   keptNote,
   move,
+  movedFolderPath,
   movedPath,
   nameRoom,
   navKeys,
@@ -23,6 +24,7 @@ import {
   revealScroll,
   rows,
   shallower,
+  withinFolder,
 } from "./list";
 import type { Hit } from "./search";
 
@@ -353,6 +355,32 @@ describe("movedPath", () => {
   });
   it("never takes the pinned list at the root", () => {
     expect(movedPath("sub/_pinned.md", "", [])).toBe("_pinned 2.md");
+  });
+});
+
+describe("movedFolderPath", () => {
+  const folders = ["a", "a/b", "x", "x/B", "x/b 2", "x/b 2/b 3"];
+  it("keeps the name and numbers it when a folder there has it, ignoring case", () => {
+    expect(movedFolderPath("a/b", "x", folders)).toBe("x/b 3");
+    expect(movedFolderPath("x/B", "", folders)).toBe("B");
+    expect(movedFolderPath("x/b 2", "a", folders)).toBe("a/b 2");
+  });
+});
+
+describe("withinFolder", () => {
+  // A folder cannot move into itself or below it; "a-b" and "ab" are neither.
+  it("is the folder or below it, at a segment boundary and ignoring case", () => {
+    expect(["a/b", "A/B", "a/B/c"].map((path) => withinFolder(path, "a/b"))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(["a", "a/bc", "a/b-c", "x/a/b"].map((path) => withinFolder(path, "a/b"))).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 });
 

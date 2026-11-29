@@ -147,7 +147,7 @@ const en = {
   "shortcut.enter": "Open selected item or create note",
   "shortcut.delete": "Remove missing pinned item",
   "shortcut.deleteNote": "Delete selected note, outside text fields",
-  "shortcut.move": "Move selected note to a folder, outside the editor",
+  "shortcut.move": "Move selected note or folder to a folder, outside the editor",
   "shortcut.menu": "Open the selected note's menu",
   "shortcut.imagePreview": "Show or hide the focused image beside the panel",
   "shortcut.create": "Create note from typed text",
@@ -304,6 +304,9 @@ const en = {
   "move.linksKept":
     "The note moved, but it changed meanwhile, so its links still point from the old folder.",
   "dialog.cancel": "Cancel",
+  "moveFolder.menu": "Move folder",
+  "moveFolder.linksKept":
+    "The folder moved, but some of its notes changed meanwhile, so their links still point from the old folder.",
   "deleteFolder.menu": "Delete folder",
   "delete.done": "“{title}” moved to the Recycle Bin.",
   "archive.done": "“{title}” archived.",
@@ -691,7 +694,7 @@ const ptBR: Record<MessageKey, string> = {
   "shortcut.enter": "Abrir item selecionado ou criar nota",
   "shortcut.delete": "Remover item fixado ausente",
   "shortcut.deleteNote": "Excluir a nota selecionada, fora de campos de texto",
-  "shortcut.move": "Mover a nota selecionada para uma pasta, fora do editor",
+  "shortcut.move": "Mover a nota ou pasta selecionada para uma pasta, fora do editor",
   "shortcut.menu": "Abrir o menu da nota selecionada",
   "shortcut.imagePreview": "Mostrar ou ocultar a imagem em foco ao lado do painel",
   "shortcut.create": "Criar nota com o texto digitado",
@@ -850,6 +853,9 @@ const ptBR: Record<MessageKey, string> = {
   "move.linksKept":
     "A nota foi movida, mas mudou nesse meio-tempo; seus links ainda partem da pasta antiga.",
   "dialog.cancel": "Cancelar",
+  "moveFolder.menu": "Mover pasta",
+  "moveFolder.linksKept":
+    "A pasta foi movida, mas algumas notas mudaram nesse meio-tempo; seus links ainda partem da pasta antiga.",
   "deleteFolder.menu": "Excluir pasta",
   "delete.done": "“{title}” foi para a Lixeira.",
   "archive.done": "“{title}” arquivada.",

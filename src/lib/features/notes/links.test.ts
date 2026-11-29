@@ -66,3 +66,30 @@ describe("movedLinks spelling", () => {
     expect(movedLinks(text, "n.md", "s/n.md")).toBe(text.replace("(b.md)", "(../b.md)"));
   });
 });
+
+describe("movedLinks with its folder", () => {
+  const folder = { from: "a/b", to: "x/b 2" };
+
+  it("keeps links inside the moved folder, and repoints those through its old name", () => {
+    const text = "[c](c.md) ![](attachments/i.png) [d](sub/d.md) [self](../b/c.md)";
+    expect(movedLinks(text, "a/b/n.md", "x/b 2/n.md", folder)).toBe(
+      "[c](c.md) ![](attachments/i.png) [d](sub/d.md) [self](c.md)",
+    );
+    expect(movedLinks("[up](../c.md)", "a/b/sub/n.md", "x/b 2/sub/n.md", folder)).toBe(
+      "[up](../c.md)",
+    );
+  });
+
+  it("points links that leave the folder at the same files from its new place", () => {
+    const text = "[o](../o.md) ![](../../attachments/i.png) [bb](../bb/n.md)";
+    expect(movedLinks(text, "a/b/n.md", "x/b 2/n.md", folder)).toBe(
+      "[o](../../a/o.md) ![](../../attachments/i.png) [bb](../../a/bb/n.md)",
+    );
+  });
+
+  it("matches the folder ignoring case", () => {
+    expect(movedLinks("[c](../../B/c.md)", "a/b/sub/n.md", "x/b 2/sub/n.md", folder)).toBe(
+      "[c](../c.md)",
+    );
+  });
+});
