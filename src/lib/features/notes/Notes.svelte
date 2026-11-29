@@ -2124,6 +2124,8 @@ async function moveNote(card: Card) {
 }
 
 let datesConfirm: ConfirmDialog;
+/** The `warning` text that reports a clean run, shown green; any other text is shown amber. */
+let succeeded = $state("");
 let datesBusy = $state(false);
 async function addDates(path?: string, prefix?: string) {
   if (datesBusy || choosing) return;
@@ -2136,7 +2138,7 @@ async function addDates(path?: string, prefix?: string) {
       if (current !== generation) return;
       // Answered rather than ignored, so the click does not look broken.
       if (count === 0) {
-        warning = t("dates.missing", { count });
+        warning = succeeded = t("dates.missing", { count });
         return;
       }
       if (!(await datesConfirm.ask(t("dates.add"), t("dates.confirm", { count }), t("dates.add"))))
@@ -2144,7 +2146,10 @@ async function addDates(path?: string, prefix?: string) {
     }
     if (current !== generation || choosing) return;
     const report = await notesBackfillDates(path, prefix);
-    if (current === generation) warning = backfillNotice(report);
+    if (current === generation) {
+      warning = backfillNotice(report);
+      if (!report.skipped && !report.conflicted) succeeded = warning;
+    }
   } catch (e) {
     if (current === generation) error = errorText(e);
   } finally {
@@ -3320,7 +3325,8 @@ onMount(() => {
       {/key}
     {/if}
     {#if warning}
-      <Notice icon="alert">
+      {@const success = warning === succeeded}
+      <Notice icon={success ? "check" : "alert"} {success}>
         {warning}
         {#snippet actions()}<IconButton quiet icon="x" label={t("search.close")} onclick={() => { warning = ""; }} />{/snippet}
       </Notice>

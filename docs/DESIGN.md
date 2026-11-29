@@ -22,7 +22,8 @@ A neutral, compact system utility. Only the user changes the identity.
   Every new color starts in both themes, in `light-dark`. Fixed colors outside `tokens.css` fail
   `check:fast`.
 - Red only for errors. Amber (`--color-warning*`) only tints notices that need attention without being
-  errors, such as Undo after a delete. A light scrim (`--color-scrim`) dims the panel only behind a
+  errors, such as Undo after a delete. A discreet green (`--color-success*`) only tints a notice that
+  confirms an explicit action finished cleanly, such as adding missing dates. A light scrim (`--color-scrim`) dims the panel only behind a
   dialog, and a card while it is being deleted.
 - Code syntax uses the GitHub Light Default and GitHub Dark Default colors: red keywords and
   operators, dark-blue strings, blue constants, properties and definitions, violet functions, orange
@@ -56,7 +57,7 @@ Use `src/lib/ui/` before creating anything. Create a component only if nothing e
 | `TextField`     | Single-line input; Esc leaves the field                                                       |
 | `Menu`          | In-panel menu of items with optional check and shortcut                                       |
 | `ConfirmDialog` | In-panel question before a costly action, focus on Cancel                                     |
-| `Notice`        | Amber-tinted message with an icon and actions; `attention` for Undo                           |
+| `Notice`        | Amber-tinted message with an icon and actions; `attention` for Undo, `success` for green      |
 | `Icon`          | Lucide stroke, text color, width 2                                                            |
 
 Menus, dialogs and popups are drawn in the panel's WebView: no native popup takes the panel's focus.
@@ -675,7 +676,8 @@ tab label.
   and, when nonzero, the action for the whole notes folder. Both bulk actions confirm a freshly read
   count, preserving valid dates and skipping active editors. A short result reports updated notes,
   adding skipped editors and conflicts only when nonzero (a dismissible list notice or nearby status
-  in General).
+  in General). The list notice is green with a check when nothing was skipped or conflicted, amber
+  with an alert otherwise.
 - **General:** folder path and picker, optional vault file, note order, date grouping, relative dates, frontmatter date recording,
   closed note preview (`Off`, `Hover or focus` default, or `Alt + hover or focus` where mouse hover
   also works unfocused),

@@ -16,6 +16,10 @@
   --color-warning: light-dark(#9a6700, #d29922);
   --color-warning-bg: light-dark(#fff8e5, #2a2416);
   --color-warning-line: light-dark(#f0d48a, #5c4a1c);
+  /* Notices that confirm an explicit action finished cleanly. */
+  --color-success: light-dark(#1a7f37, #3fb950);
+  --color-success-bg: light-dark(#effaf2, #15241a);
+  --color-success-line: light-dark(#aedcb9, #285233);
   /* Behind a dialog that asks before a costly action. */
   --color-scrim: light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.45));
   /* A hovered floating window's image: a hairline that traces it, then a soft shadow. The only
