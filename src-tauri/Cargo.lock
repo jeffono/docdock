@@ -894,6 +894,7 @@ version = "0.7.1"
 dependencies = [
  "adblock",
  "base64 0.22.1",
+ "chrono",
  "dom_query 0.29.0",
  "dom_smoothie",
  "notify",

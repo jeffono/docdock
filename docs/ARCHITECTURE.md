@@ -327,6 +327,16 @@ would write plaintext under a vault's mount point ([0009](decisions/0009-note-pr
 
 ### Writing without losing content
 
+`notes_backfill_dates(path?, prefix?, dryRun?)` explicitly fills missing frontmatter dates from
+filesystem creation/modification times (creation falls back to modification). `notes::backfill`
+validates the trusted root and note paths, preserves BOM, existing line endings and unrelated YAML,
+and recognizes valid `created` and `updated`/`modified`/`lastmod` values. It runs off the main thread
+and writes under `SAVING` through the normal byte-version-checked atomic replacement, without
+recreating disappeared notes. The edit registry stays locked during each write so panel and post-it
+leases are skipped without a race. It returns `{ updated, skipped, conflicted }`; complete notes
+also count as skipped. A dry run counts notes needing dates in `updated`, including active editors,
+without changing files. The IPC helpers are `notesBackfillDates` and `notesMissingDates`.
+
 - **Versions:** `notes_open` returns the raw text and a version (a hash of the bytes, valid in one
   run). `notes_save` writes only if the file still has the base version and answers `conflict`
   otherwise; saves are serialized and the check is confirmed against the version actually replaced.
