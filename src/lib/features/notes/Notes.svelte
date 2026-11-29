@@ -2133,7 +2133,12 @@ async function addDates(path?: string, prefix?: string) {
     error = "";
     if (!path) {
       const count = await notesMissingDates(undefined, prefix);
-      if (current !== generation || count === 0) return;
+      if (current !== generation) return;
+      // Answered rather than ignored, so the click does not look broken.
+      if (count === 0) {
+        warning = t("dates.missing", { count });
+        return;
+      }
       if (!(await datesConfirm.ask(t("dates.add"), t("dates.confirm", { count }), t("dates.add"))))
         return;
     }

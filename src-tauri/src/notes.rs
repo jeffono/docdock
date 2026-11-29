@@ -1077,6 +1077,7 @@ fn note_created(path: &Path) -> Result<u64, Error> {
     let metadata = fs::metadata(path)?;
     Ok(millis(metadata.created())
         .or_else(|| millis(metadata.modified()))
+        .or_else(|| millis(Ok(std::time::SystemTime::now())))
         .unwrap_or(0))
 }
 pub fn open(app: &AppHandle, path: &str) -> Result<OpenNote, Error> {

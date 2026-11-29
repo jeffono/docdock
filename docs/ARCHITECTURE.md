@@ -340,7 +340,9 @@ recreating disappeared notes. The edit registry stays locked during each write s
 leases are skipped without a race. It returns `{ updated, skipped, conflicted }`; only active edit
 leases count as skipped, and complete notes count in no fields. A dry run counts notes needing dates in `updated`, including active editors,
 without changing files. The IPC helpers are `notesBackfillDates` and `notesMissingDates`. The search
-index retains a `missingDates` flag from parsed metadata for the card action; folder and Preferences
+index retains a `missingDates` flag for the card action, true only when a closed (or absent) block
+lacks a `created` or modification key, as the backfill decides, so the card never offers a write
+that can only conflict; folder and Preferences
 actions use a fresh dry-run count before confirmation, then display the write report.
 
 - **Versions:** `notes_open` returns the raw text and a version (a hash of the bytes, valid in one

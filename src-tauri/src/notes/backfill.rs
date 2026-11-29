@@ -271,11 +271,21 @@ fn edit(text: &str, created: &str, updated: &str) -> Result<Option<String>, ()> 
                 modified_present = true;
             }
             let raw = raw.trim();
+            // As `scalar` in markdown.ts: a `#` after whitespace starts a comment, and nothing
+            // but a comment may follow a quoted value.
+            let comment = |rest: &str| rest.trim().is_empty() || rest.trim_start().starts_with('#');
             let value = if raw.starts_with(['\'', '"']) {
                 let quote = raw.chars().next().unwrap();
-                raw[1..].split(quote).next().unwrap_or("")
+                match raw[1..].split_once(quote) {
+                    Some((value, rest)) if comment(rest) => value,
+                    _ => "",
+                }
             } else {
-                raw.split(" #").next().unwrap_or("").trim()
+                let cut = raw
+                    .char_indices()
+                    .find(|&(i, c)| c == '#' && raw[..i].ends_with(char::is_whitespace))
+                    .map_or(raw.len(), |(i, _)| i);
+                raw[..cut].trim()
             };
             let continuation = lines[index + 1..close]
                 .iter()
@@ -345,6 +355,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Catches values read differently from `scalar` in markdown.ts, which made batch runs report
+    /// notes the app reads as complete as conflicts, or the reverse.
+    #[test]
+    fn date_values_are_read_like_the_app() {
+        let complete = "---
+created: 2024-01-01	# imported
+updated: 2024-02-01 # x
+---
+body";
+        assert_eq!(edit(complete, DATE, DATE), Ok(None));
+        let junk = "---
+created: '2024-01-01'junk
+updated: 2024-02-01
+---
+body";
+        assert!(edit(junk, DATE, DATE).is_err());
     }
 
     #[test]

@@ -504,18 +504,25 @@ describe("missing frontmatter dates", () => {
     expect(index.get("a.md")?.missingDates).toBe(false);
   });
 
-  test.each([
-    "body",
-    "---\ncreated: invalid\nupdated: 2024-02-01\n---\nbody",
-    "---\ncreated: 2024-01-01\nupdated: invalid\n---\nbody",
-    "---\ndate: 2024-01-01\nupdated: 2024-02-01\n---\nbody",
-  ])(
+  test.each(["body", "---\ndate: 2024-01-01\nupdated: 2024-02-01\n---\nbody"])(
     "does not mistake filesystem fallback or event dates for complete metadata: %s",
     async (text) => {
       const index = await indexOf([{ path: "a.md", text }]);
       expect(index.get("a.md")?.missingDates).toBe(true);
     },
   );
+
+  // Catches an action the backfill cannot perform: it never replaces a user's value nor writes
+  // around an unclosed block, so offering it would only report a conflict forever.
+  test.each([
+    "---\ncreated: invalid\nupdated: 2024-02-01\n---\nbody",
+    "---\ncreated: 2024-01-01\nupdated: invalid\n---\nbody",
+    '---\n"created": 2024-01-01\nupdated : 2024-02-01\n---\nbody',
+    "---\ntitle: open block\nbody",
+  ])("hides the action when the backfill has nothing it may add: %s", async (text) => {
+    const index = await indexOf([{ path: "a.md", text }]);
+    expect(index.get("a.md")?.missingDates).toBe(false);
+  });
 
   test("keeps the action hidden when the note could not be read", async () => {
     const index: SearchIndex = new Map();

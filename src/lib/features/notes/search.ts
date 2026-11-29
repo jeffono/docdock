@@ -91,15 +91,19 @@ function build(listed: Listed, read: Read | null): Entry {
   if (read) {
     const lines = read.text.replace(/\r\n?/g, "\n").split("\n");
     const meta = frontmatter((n) => lines[n - 1], lines.length);
+    // An unclosed block is not frontmatter here, but the backfill refuses to write around it.
+    if (!meta && lines[0].replace(/^﻿/, "") === "---") missingDates = false;
     body = (meta ? lines.slice(meta.end) : lines).join("\n");
     if (meta) {
       titled = !!meta.title;
       title = meta.title ?? title;
       tags = meta.tags;
       url = meta.url;
-      missingDates =
-        metadataDate(meta.created) === null ||
-        [meta.updated, meta.modified, meta.lastmod].every((value) => metadataDate(value) === null);
+      // Mirrors the backfill: only absent keys can be added; invalid values stay the user's.
+      const keys = lines
+        .slice(1, meta.end - 1)
+        .map((line) => /^["']?(created|updated|modified|lastmod)["']?\s*:/.exec(line)?.[1]);
+      missingDates = !keys.includes("created") || !keys.some((key) => key && key !== "created");
       created = metadataDate(meta.created) ?? created;
       modified =
         metadataDate(meta.updated) ??
