@@ -2344,10 +2344,13 @@ fn empty_trash_in(root: &Path, ids: &[String]) -> Result<(), Error> {
     let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let dir = trash_path(root)?;
     let result = trash::empty(&dir, ids);
-    // An entry that could not be deleted keeps the pinned items its Undo puts back.
-    deleted()
-        .trashed
-        .retain(|t| t.root != root || !ids.contains(&t.id) || exists(&dir.join(&t.id)));
+    // An entry that could not be deleted keeps the pinned items its Undo puts back, and the path it
+    // needs; one deleted no longer holds folder moves back.
+    let gone = |at: &PathBuf, id: &String| at == root && ids.contains(id) && !exists(&dir.join(id));
+    let mut trash = deleted();
+    trash.trashed.retain(|t| !gone(&t.root, &t.id));
+    trash.in_trash.retain(|t| !gone(&t.root, &t.id));
+    drop(trash);
     result.map_err(|error| Error::EmptyFailed {
         detail: error.to_string(),
     })

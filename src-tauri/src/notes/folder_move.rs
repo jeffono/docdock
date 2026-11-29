@@ -268,6 +268,19 @@ mod tests {
         assert_eq!(move_folder_in(&t.0, "a", "x/a"), Ok(()));
     }
     #[test]
+    fn a_folder_holding_an_item_emptied_from_its_own_trash_moves() {
+        let _serial = deleting();
+        let t = Temp::new();
+        stamp(&t.0).unwrap();
+        fs::create_dir_all(t.0.join("a")).unwrap();
+        fs::create_dir(t.0.join("x")).unwrap();
+        fs::write(t.0.join("a/n.md"), "deleted").unwrap();
+        let id = trash_note(&t.0, "a/n.md");
+        assert_eq!(empty_trash_in(&t.0, &[id]), Ok(()));
+        assert_eq!(move_folder_in(&t.0, "a", "x/a"), Ok(()));
+        forget_deleted();
+    }
+    #[test]
     fn a_folder_never_takes_the_path_of_an_item_in_its_own_trash_kept_for_undo() {
         let _serial = deleting();
         let t = Temp::new();
