@@ -82,6 +82,9 @@ pub struct State {
     locale: Locale,
 }
 
+/// A window's saved id and kind, and the path it shows now that its note or folder moved.
+type Moved = (String, Kind, String);
+
 /// A floating window of this run.
 struct Live {
     label: String,
@@ -683,8 +686,8 @@ impl Registry {
         root: Option<&std::path::Path>,
         in_panel: bool,
         renames: &[(String, String)],
-    ) -> Vec<(FolderIdentity, Vec<(String, Kind, String)>)> {
-        let mut moved: Vec<(FolderIdentity, Vec<(String, Kind, String)>)> = Vec::new();
+    ) -> Vec<(FolderIdentity, Vec<Moved>)> {
+        let mut moved: Vec<(FolderIdentity, Vec<Moved>)> = Vec::new();
         if root.is_some()
             && in_panel
             && let Some(to) = self
