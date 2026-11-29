@@ -217,11 +217,15 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   Inline editing uses the shared `MarkdownEditor` and the `edit-state.ts` state machine.
   The panel and post-its coordinate through the Rust edit lease, and the inline editor saves
   through `float_save_note` ([0014](decisions/0014-app-windows.md)).
-  For "Open in panel", `float_edit` asks the dock thread for `Request::EditNote`, which summons
-  the panel as the shortcut does and emits
-  `panel-edit-note` to `main` with the post-it's epoch; the panel opens the note only while
-  `floating_edit_current` finds that epoch current and no folder was chosen in the panel since it
-  asked, so a request overtaken by a folder change is dropped. Commands of one kind refuse windows of the other.
+  For "Open in panel" and the items of its card menu (`features/notes/NoteMenu.svelte`, shared
+  with the panel's card), `float_note_action` asks the dock thread for `Request::Note` with the
+  action, which summons the panel as the shortcut does, except for Pin and Unpin, and emits
+  `panel-note` to `main` with the post-it's epoch; the panel runs the card's own handler for the
+  note, shown in the list or not, only while `floating_edit_current` finds that epoch current and
+  no folder was chosen in the panel since it asked, so a request overtaken by a folder change is
+  dropped. Its handlers check again that no post-it edits the note. The menu reads whether the
+  note is pinned through `float_pinned`; Close stays in the post-it. Commands of one kind refuse
+  windows of the other.
   Click-through is `WS_EX_LAYERED | WS_EX_TRANSPARENT`; while any window has it, one worker thread
   polls every 50 ms and, with Alt (not AltGr) over a window, clears it until Alt and any drag it
   started are released (`floats::reveal_step`). The same worker saves moves, resizes and fades

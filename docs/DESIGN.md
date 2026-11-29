@@ -290,10 +290,11 @@ notes differ only in section and starting state.
   the title is also written to the frontmatter. A note still named `Untitled` or `Untitled N` is named
   on leaving the editor from the frontmatter title, else a first heading, else its first words.
 - **Card menu:** right click on a note card, Shift+F10 or the Menu key opens Rename (F2), Pin or Unpin
-  (Ctrl+D), Move (Ctrl+M), Archive (Unarchive for an archived note), a separator and Delete
-  (Ctrl+Delete), shortcuts muted at the right. At the
-  pointer, or under the header from the keyboard. Text fields, the editor and selected reading text
-  keep the native menu; web pins and missing items have none.
+  (Ctrl+D), Move (Ctrl+M), Archive (Unarchive for an archived note), "Open as floating window" (or
+  "Close floating window"), "Add dates" for a note missing them, a separator and Delete
+  (Ctrl+Delete), shortcuts muted at the right. At the pointer, or under the header from the
+  keyboard. A post-it has the same menu (see "Floating notes"). Text fields, the editor and
+  selected reading text keep the native menu; web pins and missing items have none.
 - **Moving:** Move, or Ctrl+M from the search bar or list, opens a picker placed and dimmed as a
   dialog: "Move “title”", a focused field and a fixed-height list of "Root folder" and every folder,
   filtered as typed, with a check on the note's own folder; "Create folder “name”" with a plus icon
@@ -639,10 +640,15 @@ writing history to disk.
   "Waiting for the notes folder; your changes are kept." offers "Discard changes"; with nothing
   unsaved the window just goes, as others do. Ctrl+wheel sizes the
   text in 10% steps from 50% to 300%, kept with the window, and Ctrl+double-click returns it to
-  100%. Links read as links but open nothing, and outside editing nothing in it takes focus. It follows edits and
-  renames as they happen; a note moved or deleted outside its sight leaves only "This note was
-  moved or deleted." in the middle of the sheet until it returns, and is forgotten at the next
-  start.
+  100%. Links read as links but open nothing, and outside editing nothing in it takes focus. A
+  right click outside the editor opens the note's card menu at the pointer, with the same items
+  and rules but no shortcuts; a collapsed post-it first expands to make room, as for opacity, and
+  moving the pointer off the window closes the menu. "Close floating window" closes the post-it as
+  its Close does. Pin and Unpin act without opening the panel; the other items open it, which acts
+  as from the card: Rename in its editor, Move with its picker, Archive and Delete with their
+  notice and Undo, Add dates with its report. It follows edits and renames as they happen; a note
+  moved or deleted outside its sight leaves only "This note was moved or deleted." in the middle of
+  the sheet until it returns, and is forgotten at the next start.
 - Code: inline code and blocks use the recessed `--color-bg` with `--radius-sm`; inline code has
   `--space-1` at each side; blocks have `--space-2` vertical and `--space-3` horizontal padding and a
   `--color-line` border. The editor frames code lines, fences included while visible, as one block.

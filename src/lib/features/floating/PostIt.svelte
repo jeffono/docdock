@@ -6,8 +6,9 @@
 // its hover shadow shows and the resize strips sit. Its controls show on hover, or while Alt held
 // over a click-through window reveals them; the sheet fades, never the controls. A double click,
 // or the pencil, edits the note in place (`edit-state.ts` decides, this file runs the effects);
-// "Open in panel" edits it there.
-import { onMount } from "svelte";
+// "Open in panel" edits it there. A right click opens the note's card menu, whose items the panel
+// runs, as for the card.
+import { onMount, tick } from "svelte";
 import { errorText, setLocale, t } from "../../i18n";
 import {
   type FloatUpdate,
@@ -19,6 +20,7 @@ import {
   floatFinished,
   floatNote,
   floatNoteAction,
+  floatPinned,
   floatReady,
   floatSaveNote,
   floatSetCollapsed,
@@ -26,12 +28,16 @@ import {
   floatSetTextScale,
 } from "../../ipc";
 import Button from "../../ui/Button.svelte";
+import Menu from "../../ui/Menu.svelte";
 import Notice from "../../ui/Notice.svelte";
+import { isArchived } from "../notes/archive";
 import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
 import { DateSession } from "../notes/frontmatter-dates";
 import type MarkdownEditor from "../notes/MarkdownEditor.svelte";
 import { repairTags } from "../notes/markdown";
+import NoteMenu, { type NoteMenuAction } from "../notes/NoteMenu.svelte";
 import { renderNote } from "../notes/render";
+import { missesDates } from "../notes/search";
 import "../notes/content.css";
 import { type EditEvent, type EditState, type Effect, reading, step } from "./edit-state";
 import FloatEdges from "./FloatEdges.svelte";
@@ -464,6 +470,7 @@ function dismissOpacity(event: PointerEvent) {
 function pointerleave() {
   hovered = false;
   opacityOpen = false;
+  closeMenu();
 }
 const scaleSending = latestSender(floatSetTextScale);
 function setTextScale(value: number) {
@@ -490,10 +497,11 @@ function wheel(event: WheelEvent) {
   }
 }
 
-/** Over the title bar, resize strips or scrollbar, the body leaves the press alone. */
+/** Over the title bar, resize strips, menu or scrollbar, the body leaves the press alone. */
 function theirs(event: MouseEvent) {
   const target = event.target as Element;
-  if (collapsed || target.closest("button, input, .title-bar, .edge, .edit")) return true;
+  if (collapsed || target.closest("button, input, .title-bar, .edge, .edit, [role='menu']"))
+    return true;
   const box = scroller.getBoundingClientRect();
   return event.clientX >= box.left + scroller.clientWidth && event.clientX < box.right;
 }
@@ -532,6 +540,83 @@ function doubleClick(event: MouseEvent) {
   event.preventDefault();
   if (event.ctrlKey) setTextScale(1);
   else if (!gone) dispatch({ type: "begin" });
+}
+
+let menu: Menu;
+/** What the open card menu shows, read when it opened. */
+let menuState = $state<{
+  pinned: boolean;
+  archived: boolean;
+  missingDates: boolean;
+  blocked: boolean;
+} | null>(null);
+let menuRequests = 0;
+/**
+ * A right click opens the note's card menu, as on its card in the panel; the editor and text fields
+ * keep their own. A collapsed post-it expands first to make room, as for the opacity slider. Outside
+ * editing nothing in the menu takes focus, since the window never activates.
+ */
+async function contextMenu(event: MouseEvent) {
+  if ((event.target as Element).closest(".edit, input")) return;
+  event.preventDefault();
+  // A note that went, or whose folder did, has no card to act on, as in the panel.
+  const menuless = () => gone || edit.mode === "parked";
+  const at = path;
+  if (!at || menuless()) return;
+  const request = ++menuRequests;
+  opacityOpen = false;
+  let pinned: boolean;
+  try {
+    pinned = await floatPinned();
+    if (collapsed) await expand();
+  } catch {
+    // The window or its folder going meanwhile.
+    return;
+  }
+  if (request !== menuRequests || at !== path || menuless()) return;
+  const text = opened !== null ? raw : shown?.text;
+  menuState = {
+    pinned,
+    archived: isArchived(at),
+    missingDates: text !== undefined && missesDates(text),
+    // As in the panel while a post-it edits the note.
+    blocked: edit.mode !== "read",
+  };
+  await tick();
+  menu.show({ at: { x: event.clientX, y: event.clientY }, focus: editing });
+}
+
+/** Expands the collapsed post-it, once the page has the window's new height or after a while. */
+async function expand() {
+  const resized = new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      removeEventListener("resize", done);
+      resolve();
+    };
+    const timer = setTimeout(done, 500);
+    addEventListener("resize", done);
+  });
+  await floatSetCollapsed(false);
+  await resized;
+}
+
+/** Closing runs here, in the post-it; every other item runs in the panel, as for the card. */
+function menuAction(action: NoteMenuAction) {
+  if (action === "float") dispatch({ type: "leave", after: "close" });
+  else call(() => floatNoteAction(action));
+}
+
+function closeMenu() {
+  menuRequests++;
+  menu?.close();
+}
+
+/** A menu opened while editing gives the focus back to the editor, if the window still has it. */
+function menuToggled(open: boolean) {
+  if (open) return;
+  menuState = null;
+  if (editing && document.hasFocus() && !editorCore?.hasFocus()) editorCore?.focus();
 }
 
 function keydown(event: KeyboardEvent) {
@@ -576,7 +661,7 @@ onMount(() => {
 });
 </script>
 
-<svelte:window onkeydown={keydown} onblur={() => dispatch({ type: "blur" })} />
+<svelte:window onkeydown={keydown} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
 
 <div
   class="float"
@@ -592,6 +677,7 @@ onMount(() => {
   onpointerdowncapture={dismissOpacity}
   onpointerdown={pointerdown}
   ondblclick={doubleClick}
+  oncontextmenu={contextMenu}
 >
   <div class="sheet" class:collapsed bind:this={sheet}>
     <div class="scroller" hidden={collapsed || editing} bind:this={scroller}>
@@ -671,6 +757,19 @@ onMount(() => {
     onclose={() => dispatch({ type: "leave", after: "close" })}
   />
   {#if !clickThrough || revealed}<FloatEdges horizontalOnly={collapsed} />{/if}
+  <Menu bind:this={menu} label={t("menu.label")} ontoggle={menuToggled}>
+    {#if menuState}
+      <NoteMenu
+        pinned={menuState.pinned}
+        archived={menuState.archived}
+        floating
+        missingDates={menuState.missingDates}
+        blocked={menuState.blocked}
+        shortcuts={false}
+        onaction={menuAction}
+      />
+    {/if}
+  </Menu>
 </div>
 
 <style>
