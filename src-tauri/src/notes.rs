@@ -1709,6 +1709,7 @@ fn delete_folder_in(
         return Err(Error::InvalidPath);
     }
     let path = checked(relative, |_| true)?;
+    let session = deleted().session;
     let removal = {
         let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
         let (target, mut held) = hold_folder(root, path)?;
@@ -1729,7 +1730,10 @@ fn delete_folder_in(
             None
         } else {
             match send_away(root, &target, recycle)? {
-                Gone::Trash(id) => Some(id),
+                Gone::Trash(id) => {
+                    keep_in_trash(root, relative, &id, session);
+                    Some(id)
+                }
                 Gone::Bin(_) => None,
             }
         };
@@ -1812,6 +1816,14 @@ struct Trashed {
     /// `_pinned.md` before and after the item's pinned items were removed.
     pinned: (String, String),
 }
+/// An item deleted to the notes folder's own trash in this panel session. Its Undo restores it at
+/// `path`, so a folder move neither takes that path's folder away nor moves another one onto it
+/// until the panel hides (`forget_deleted`) or the entry is restored.
+struct InTrash {
+    root: PathBuf,
+    path: String,
+    id: String,
+}
 /// The images in `attachments/` folders that only a deleted note referenced, which follow it once its
 /// panel session ended and the UI saved what it left open (`send_pending`). Until then they stay where
 /// they are, so an Undo needs nothing for them; only their paths are kept, never their bytes.
@@ -1834,16 +1846,41 @@ struct Trash {
     session: u64,
     notes: Vec<Deleted>,
     trashed: Vec<Trashed>,
+    in_trash: Vec<InTrash>,
     pending: Vec<Pending>,
 }
 static DELETED: Mutex<Trash> = Mutex::new(Trash {
     session: 0,
     notes: Vec::new(),
     trashed: Vec::new(),
+    in_trash: Vec::new(),
     pending: Vec::new(),
 });
 fn deleted() -> std::sync::MutexGuard<'static, Trash> {
     DELETED.lock().unwrap_or_else(|e| e.into_inner())
+}
+/// Remembers the item at `path` deleted to the trash entry `id` for its Undo (`InTrash`), unless the
+/// panel hid since `session`, when the delete began.
+fn keep_in_trash(root: &Path, path: &str, id: &str, session: u64) {
+    let mut trash = deleted();
+    if trash.session == session {
+        trash.in_trash.push(InTrash {
+            root: root.to_owned(),
+            path: path.to_owned(),
+            id: id.to_owned(),
+        });
+    }
+}
+/// The paths deleted items in `root` come back to with an Undo of this panel session, from the
+/// Recycle Bin or the notes folder's own trash.
+fn undo_paths(root: &Path) -> Vec<String> {
+    let trash = deleted();
+    let bin = trash.notes.iter().map(|d| (&d.root, &d.path));
+    let own = trash.in_trash.iter().map(|t| (&t.root, &t.path));
+    bin.chain(own)
+        .filter(|(at, _)| *at == root)
+        .map(|(_, path)| path.clone())
+        .collect()
 }
 fn reserved(root: &Path, relative: &str) -> bool {
     let trash = deleted();
@@ -1889,10 +1926,13 @@ fn delete_note_in(
             Vec::new()
         });
         let removal = match send_away(root, &target, recycle)? {
-            Gone::Trash(id) => Removal {
-                trash: Some(id),
-                ..Removal::default()
-            },
+            Gone::Trash(id) => {
+                keep_in_trash(root, relative, &id, session);
+                Removal {
+                    trash: Some(id),
+                    ..Removal::default()
+                }
+            }
             Gone::Bin(landed) => {
                 let bytes = landed.and_then(|bin| read_bytes(&bin).ok());
                 let mut trash = deleted();
@@ -2010,12 +2050,14 @@ pub fn undo_delete(app: &AppHandle, path: &str) -> Result<(), Error> {
     undo_delete_in(&root(app)?, path)
 }
 /// The panel closed: deleted notes stay in the Recycle Bin and their names are free again. Items in
-/// the notes folder's own trash stay there, with what their Undo needs. The images pending wait for
+/// the notes folder's own trash stay there, with what their Undo needs, and no longer hold folder
+/// moves back. The images pending wait for
 /// `send_pending`. Answers the session that ended.
 pub fn forget_deleted() -> u64 {
     let mut trash = deleted();
     trash.session += 1;
     trash.notes.clear();
+    trash.in_trash.clear();
     archive::forget();
     trash.session - 1
 }
@@ -2198,6 +2240,7 @@ fn restore_trashed_in(root: &Path, id: &str, undo: bool) -> Result<String, Error
         state
             .pending
             .retain(|p| p.root != root || p.trash.as_deref() != Some(id));
+        state.in_trash.retain(|t| t.root != root || t.id != id);
         at.map(|at| state.trashed.remove(at))
     };
     let repinned = match pinned {
@@ -4987,14 +5030,14 @@ mod tests {
         assert!(exists(&t.0.join("b.md")));
     }
     /// The Recycle Bin refusing, as on a vault: the item goes to the notes folder's own trash.
-    fn refused_bin(_: &Path) -> io::Result<Option<PathBuf>> {
+    pub(super) fn refused_bin(_: &Path) -> io::Result<Option<PathBuf>> {
         Err(io::ErrorKind::Unsupported.into())
     }
     fn trash_of(root: &Path) -> PathBuf {
         root.join(DERIVED).join(trash::DIR)
     }
     /// Deletes the note at `path` to the trash and answers its entry id.
-    fn trash_note(root: &Path, path: &str) -> String {
+    pub(super) fn trash_note(root: &Path, path: &str) -> String {
         delete_note_bin(root, path, refused_bin)
             .unwrap()
             .trash

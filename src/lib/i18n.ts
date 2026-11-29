@@ -530,6 +530,8 @@ const en = {
   "error.pinnedNotRestored":
     "The note was restored, but the pinned list could not follow; pin it again.",
   "error.folderEditing": "A note in this folder is being edited; finish editing and try again.",
+  "error.folderUndoPending":
+    "Undo can still bring back an item deleted from this folder, and needs the folder where it is. Close the notice and hide the panel, then move it.",
   "error.invalidUrl": "Invalid address: {detail}",
   "error.searchPathInvalid": "These search terms would change the path of your custom search URL.",
   "error.urlNotAllowed": "Address not allowed: {url}",
@@ -1087,6 +1089,8 @@ const ptBR: Record<MessageKey, string> = {
   "error.pinnedNotRestored":
     "A nota foi restaurada, mas a lista de fixados não acompanhou; fixe-a de novo.",
   "error.folderEditing": "Uma nota desta pasta está em edição; termine a edição e tente de novo.",
+  "error.folderUndoPending":
+    "Desfazer ainda pode trazer de volta um item excluído desta pasta e precisa dela onde está. Feche o aviso e oculte o painel, depois mova a pasta.",
   "error.invalidUrl": "Endereço inválido: {detail}",
   "error.searchPathInvalid":
     "Esses termos de busca alterariam o caminho da sua URL de busca personalizada.",

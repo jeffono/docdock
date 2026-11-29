@@ -2011,10 +2011,13 @@ let noticeFocused = false;
 let noticeAway = false;
 /** Preferences or the page covers the notes. */
 let noticeCovered = false;
+/** The move picker covers the notice, as a choice that may need its Undo is made. */
+let noticeAsking = false;
 
 function noticeRun() {
   noticePause();
-  if (!removed || noticeHovered || noticeFocused || noticeAway || noticeCovered) return;
+  if (!removed || noticeHovered || noticeFocused || noticeAway || noticeCovered || noticeAsking)
+    return;
   noticeSince = Date.now();
   noticeTimer = window.setTimeout(() => {
     removed = null;
@@ -2042,6 +2045,18 @@ $effect(() => {
   noticeCovered = covered;
   untrack(() => (covered ? noticePause() : noticeRun()));
 });
+
+/** Waits for `question`, a dialog over the notice, with the notice's time stopped meanwhile. */
+async function overNotice<T>(question: Promise<T>): Promise<T> {
+  noticeAsking = true;
+  noticePause();
+  try {
+    return await question;
+  } finally {
+    noticeAsking = false;
+    noticeRun();
+  }
+}
 
 /** Back in sight: the pointer moved or focus arrived while the panel was hidden. */
 function noticeBack() {
@@ -2172,12 +2187,14 @@ async function moveNote(card: Card) {
   const from = card.hit.path;
   try {
     const header = list?.querySelector(`.card[data-path="${CSS.escape(from)}"] header`);
-    const choice = await movePicker.ask(
-      card.hit.title,
-      (await notesFolders()).map((folder) => folder.path),
-      folderOf(from),
-      header?.getBoundingClientRect(),
-      list,
+    const choice = await overNotice(
+      movePicker.ask(
+        card.hit.title,
+        (await notesFolders()).map((folder) => folder.path),
+        folderOf(from),
+        header?.getBoundingClientRect(),
+        list,
+      ),
     );
     if (!choice || !notes.some((note) => note.path === from)) return;
     if (blockFloatingChange(from)) return;
@@ -2443,6 +2460,12 @@ async function deleteFolder() {
 
 /** The folder being moved; its notes cannot open in the editor meanwhile. */
 let movingFolder = "";
+/** The notice's Undo would bring a deleted note or folder back to `folder` or below it. */
+const undoWithin = (folder: string) =>
+  !!removed &&
+  !removed.moved &&
+  (removed.trash !== null || removed.undo) &&
+  withinFolder(removed.path, folder);
 const inMovingFolder = (path: string) => movingFolder !== "" && withinFolder(path, movingFolder);
 /**
  * Moves a folder with everything in it into the folder picked, creating that folder first when asked.
@@ -2462,15 +2485,15 @@ async function moveFolder(path: string) {
     const label = Array.from(list?.querySelectorAll<HTMLElement>("[data-folder]") ?? []).find(
       (element) => element.dataset.folder === path,
     );
-    const choice = await movePicker.ask(
-      path,
-      all,
-      folderOf(path),
-      label?.getBoundingClientRect(),
-      list,
-      path,
+    const choice = await overNotice(
+      movePicker.ask(path, all, folderOf(path), label?.getBoundingClientRect(), list, path),
     );
     if (!choice) return;
+    // Rust holds back the deletes of this panel session; a notice from the trash outlives it.
+    if (undoWithin(path)) {
+      error = t("error.folderUndoPending");
+      return;
+    }
     await renamingTask;
     if (editing && withinFolder(selected, path) && !(await leaveEditor())) return;
     if (folderHasFloatingEdit(path)) {
@@ -2486,6 +2509,10 @@ async function moveFolder(path: string) {
     for (let attempt = 0; !to; attempt++) {
       if (attempt === 50) throw { code: "saveFailed", detail: path };
       const target = movedFolderPath(path, choice.folder, taken);
+      if (undoWithin(target)) {
+        taken.push(target);
+        continue;
+      }
       try {
         await notesMoveFolder(path, target);
         to = target;

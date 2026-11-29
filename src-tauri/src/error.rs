@@ -75,6 +75,9 @@ pub enum Error {
     RenameConflict,
     /// A note inside the folder is being edited, in the panel or a post-it; nothing moved.
     FolderEditing,
+    /// A note or folder deleted from inside the folder can still come back with Undo, which needs it
+    /// where it was; nothing moved.
+    FolderUndoPending,
     /// A folder name Windows would not keep as typed, a hidden one, or one that leaves the folder.
     InvalidFolderName,
     /// A file, not a folder, already has the name `name`.

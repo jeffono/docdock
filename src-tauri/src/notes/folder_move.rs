@@ -19,10 +19,11 @@ fn archive(path: &str) -> bool {
 }
 
 /// Moves the folder `from` with everything in it to `to`, a new name in another existing folder, never
-/// over anything: a taken name, or one a deleted note inside it reserves, answers `RenameConflict`.
-/// Never into itself or a folder below it, and never into or out of `_archived`. Pinned items and the
-/// collapsed state of what it holds follow; if the pinned items cannot, the answer is
-/// `PinnedNotRenamed`: the folder is moved all the same.
+/// over anything: a taken name, or one where an Undo would put a deleted item back, answers
+/// `RenameConflict`; a folder holding such an item answers `FolderUndoPending`. Never into itself or a
+/// folder below it, and never into or out of `_archived`. Pinned items and the collapsed state of what
+/// it holds follow; if the pinned items cannot, the answer is `PinnedNotRenamed`: the folder is moved
+/// all the same.
 fn move_folder_in(root: &Path, from: &str, to: &str) -> Result<(), Error> {
     if !shown_folder(from)
         || !shown_folder(to)
@@ -37,14 +38,17 @@ fn move_folder_in(root: &Path, from: &str, to: &str) -> Result<(), Error> {
     let (source, target) = (checked(from, |_| true)?, checked(to, |_| true)?);
     {
         let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-        // Undo of a deleted note writes it back at its path: one the folder would then hold, or one
-        // inside the folder, whose old place would be gone.
-        let reserved = deleted().notes.iter().any(|d| {
-            d.root == root
-                && (moved_into(&d.path, to, to).is_some()
-                    || moved_into(&d.path, from, from).is_some())
-        });
-        if reserved {
+        // Undo of a deleted note or folder, from the Recycle Bin or the notes folder's own trash,
+        // puts it back at its path: one inside the folder, whose place would be gone, or one the
+        // folder would then hold, which another name avoids.
+        let undo = undo_paths(root);
+        if undo
+            .iter()
+            .any(|path| moved_into(path, from, from).is_some())
+        {
+            return Err(Error::FolderUndoPending);
+        }
+        if undo.iter().any(|path| moved_into(path, to, to).is_some()) {
             return Err(Error::RenameConflict);
         }
         let (source, mut held) = hold_folder(root, source)?;
@@ -118,7 +122,9 @@ pub fn move_folder(app: &AppHandle, from: &str, to: &str) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{Temp, delete, deleting, mklink, pinned_setup};
+    use super::super::tests::{
+        Temp, delete, deleting, mklink, pinned_setup, refused_bin, trash_note,
+    };
     use super::*;
 
     #[test]
@@ -235,9 +241,51 @@ mod tests {
         assert_eq!(delete(&t.0, &t.0.join("bin"), "a/b/n.md"), Ok(true));
         assert_eq!(
             move_folder_in(&t.0, "a/b", "x/b"),
-            Err(Error::RenameConflict)
+            Err(Error::FolderUndoPending)
         );
         assert!(t.0.join("a/b").is_dir());
+        forget_deleted();
+    }
+    #[test]
+    fn a_folder_holding_an_item_deleted_to_its_own_trash_stays_for_its_undo() {
+        let _serial = deleting();
+        let t = Temp::new();
+        stamp(&t.0).unwrap();
+        fs::create_dir_all(t.0.join("a/b/c")).unwrap();
+        fs::create_dir(t.0.join("x")).unwrap();
+        fs::write(t.0.join("a/b/n.md"), "deleted").unwrap();
+        fs::write(t.0.join("a/b/c/o.md"), "deleted too").unwrap();
+        trash_note(&t.0, "a/b/n.md");
+        let folder = delete_folder_in(&t.0, "a/b/c", refused_bin).unwrap();
+        assert!(folder.trash.is_some());
+        assert_eq!(
+            move_folder_in(&t.0, "a", "x/a"),
+            Err(Error::FolderUndoPending)
+        );
+        assert!(t.0.join("a/b").is_dir());
+        // Once the panel hid, the trash keeps the items but no Undo needs the folder.
+        forget_deleted();
+        assert_eq!(move_folder_in(&t.0, "a", "x/a"), Ok(()));
+    }
+    #[test]
+    fn a_folder_never_takes_the_path_of_an_item_in_its_own_trash_kept_for_undo() {
+        let _serial = deleting();
+        let t = Temp::new();
+        stamp(&t.0).unwrap();
+        fs::create_dir_all(t.0.join("x/b")).unwrap();
+        fs::create_dir_all(t.0.join("a/b")).unwrap();
+        fs::write(t.0.join("x/b/n.md"), "deleted").unwrap();
+        let id = trash_note(&t.0, "x/b/n.md");
+        fs::remove_dir(t.0.join("x/b")).unwrap();
+        assert_eq!(
+            move_folder_in(&t.0, "a/b", "x/b"),
+            Err(Error::RenameConflict)
+        );
+        // Restored, it no longer reserves anything.
+        assert_eq!(restore_trashed_in(&t.0, &id, true), Ok("x/b/n.md".into()));
+        fs::remove_file(t.0.join("x/b/n.md")).unwrap();
+        fs::remove_dir(t.0.join("x/b")).unwrap();
+        assert_eq!(move_folder_in(&t.0, "a/b", "x/b"), Ok(()));
         forget_deleted();
     }
     #[test]

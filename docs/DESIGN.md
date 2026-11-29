@@ -309,7 +309,9 @@ notes differ only in section and starting state.
 - **Moving a folder:** "Move folder", or Ctrl+M on a selected folder label, opens the same picker,
   "Move “path”", without the folder itself and its subfolders. The folder goes whole with its notes,
   images and subfolders, keeps its name (or " 2"), and its label stays selected. A note inside being
-  edited leaves editing first; one edited in a post-it blocks the move, as for Delete folder. Its
+  edited leaves editing first; one edited in a post-it blocks the move, as for Delete folder. So does
+  a note or folder deleted from inside whose Undo is still possible: the error says to close the
+  notice and hide the panel first. Its
   pinned items, collapsed groups and floating windows follow. Links between its notes keep working
   and its notes' links to other places are rewritten; links in other notes to it are not. No Undo,
   as for a note: Move it back.
@@ -335,7 +337,7 @@ notes differ only in section and starting state.
   “title” and its 2 images. They stay in the trash for 30 days (Preferences)." They actually move
   after the panel hides and the note left open is saved, if no note uses them by then: until then
   Undo needs nothing for them, and one that cannot go stays in place, under "Unused images". It leaves after 10 seconds in sight, or when
-  closed, undone or replaced; time stops while hovered, focused or hidden. To be noticed, it slides
+  closed, undone or replaced; time stops while hovered, focused, hidden or under the Move picker. To be noticed, it slides
   down and fades in over two `--duration`, then Undo pulses twice (accent outline, selected
   background, five `--duration` each); with reduced motion it appears at once with that look. Undo
   brings back the note and its pinned items and selects it; otherwise selection moves to the next

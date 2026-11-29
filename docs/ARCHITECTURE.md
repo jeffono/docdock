@@ -403,10 +403,13 @@ actions use a fresh dry-run count before confirmation, then display the write re
   never is.
 - **Folder move** (`notes/folder_move.rs`): one directory rename under the save lock into an existing
   folder, never over a taken name (the UI then tries " 2" and so on), into itself or below, into or
-  out of `_archived` (source and target parent must not be short-name aliases), while it holds or
-  would take a path a deleted note keeps for Undo, or while any editor holds a note inside: the
-  move runs holding the editors' registry (`floating::with_folder_unedited`), so no edit lease starts
-  meanwhile, and answers `folderEditing`. Pinned items, collapsed card and group keys follow; so do
+  out of `_archived` (source and target parent must not be short-name aliases), or while any editor
+  holds a note inside: the move runs holding the editors' registry (`floating::with_folder_unedited`),
+  so no edit lease starts meanwhile, and answers `folderEditing`. A note or folder deleted in this
+  panel session, to the Recycle Bin or the folder's own trash (`InTrash`, until `forget_deleted` or
+  its restore), keeps the path its Undo needs: inside the folder it refuses the move
+  (`folderUndoPending`), and where the folder would go it takes another name. The UI refuses as long as
+  its notice offers that Undo, since a notice from the trash outlives the panel session. Pinned items, collapsed card and group keys follow; so do
   post-its and floating images inside, through the floating worker, whose rename pairs may name a
   folder. The panel leaves an editor on a note inside first and refuses while a post-it edits one. Each moved note's relative links are
   rewritten with `movedLinks` given the moved folder, so links between notes inside keep reaching
