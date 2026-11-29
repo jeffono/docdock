@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { movedLinks } from "./links";
+import { movedLinks, revertedLinks } from "./links";
 import { imageUrl } from "./markdown";
 
 describe("movedLinks", () => {
@@ -90,6 +90,24 @@ describe("movedLinks with its folder", () => {
   it("matches the folder ignoring case", () => {
     expect(movedLinks("[c](../../B/c.md)", "a/b/sub/n.md", "x/b 2/sub/n.md", folder)).toBe(
       "[c](../c.md)",
+    );
+  });
+});
+
+describe("revertedLinks", () => {
+  // Moving back recomputes "./a.png" as "a.png": only the text kept from before spells it as written.
+  const before = "![](./a.png) [o](../o.md)";
+  const moved = movedLinks(before, "x/n.md", "y/z/n.md");
+
+  it("restores the exact text from before the move while the note holds what the move wrote", () => {
+    expect(movedLinks(moved, "y/z/n.md", "x/n.md")).not.toBe(before);
+    expect(revertedLinks(moved, { before, after: moved }, "y/z/n.md", "x/n.md")).toBe(before);
+  });
+
+  it("recomputes the links of a note edited since, keeping the edit", () => {
+    const edited = `${moved}\nAdded later.`;
+    expect(revertedLinks(edited, { before, after: moved }, "y/z/n.md", "x/n.md")).toBe(
+      "![](a.png) [o](../o.md)\nAdded later.",
     );
   });
 });

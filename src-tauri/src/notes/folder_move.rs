@@ -289,6 +289,42 @@ mod tests {
         forget_deleted();
     }
     #[test]
+    fn a_folder_moved_back_where_its_name_was_taken_takes_another_with_its_pinned_items() {
+        let t = Temp::new();
+        let (root, _) = pinned_setup(&t);
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        fs::create_dir(root.join("x")).unwrap();
+        fs::write(root.join("a/b/n.md"), "body").unwrap();
+        fs::write(
+            root.join(PINNED),
+            "- [N](a/b/n.md)
+",
+        )
+        .unwrap();
+        update_collapsed_groups(&root, |keys| {
+            keys.insert("folder:a/b".into());
+        })
+        .unwrap();
+        assert_eq!(move_folder_in(&root, "a/b", "x/b"), Ok(()));
+        fs::create_dir(root.join("a/B")).unwrap();
+        assert_eq!(
+            move_folder_in(&root, "x/b", "a/b"),
+            Err(Error::RenameConflict)
+        );
+        assert_eq!(move_folder_in(&root, "x/b", "a/b 2"), Ok(()));
+        assert_eq!(fs::read_to_string(root.join("a/b 2/n.md")).unwrap(), "body");
+        assert!(root.join("a/B").is_dir());
+        assert_eq!(
+            fs::read_to_string(root.join(PINNED)).unwrap(),
+            "- [N](a/b%202/n.md)
+"
+        );
+        assert_eq!(
+            read_collapsed_groups(&root).unwrap(),
+            BTreeSet::from(["folder:a/b 2".to_owned()])
+        );
+    }
+    #[test]
     fn a_folder_moves_once_a_file_another_process_held_open_inside_closes() {
         let t = Temp::new();
         fs::create_dir_all(t.0.join("a/b")).unwrap();

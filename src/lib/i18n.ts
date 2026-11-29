@@ -301,10 +301,12 @@ const en = {
   "move.folders": "Folders",
   "move.root": "Root folder",
   "move.create": "Create folder “{folder}”",
+  "move.done": "“{title}” moved to “{folder}”.",
   "move.linksKept":
     "The note moved, but it changed meanwhile, so its links still point from the old folder.",
   "dialog.cancel": "Cancel",
   "moveFolder.menu": "Move folder",
+  "moveFolder.done": "Folder “{title}” moved to “{folder}”.",
   "moveFolder.linksKept":
     "The folder moved, but some of its notes changed meanwhile, so their links still point from the old folder.",
   "deleteFolder.menu": "Delete folder",
@@ -853,10 +855,12 @@ const ptBR: Record<MessageKey, string> = {
   "move.folders": "Pastas",
   "move.root": "Pasta raiz",
   "move.create": "Criar pasta “{folder}”",
+  "move.done": "“{title}” movida para “{folder}”.",
   "move.linksKept":
     "A nota foi movida, mas mudou nesse meio-tempo; seus links ainda partem da pasta antiga.",
   "dialog.cancel": "Cancelar",
   "moveFolder.menu": "Mover pasta",
+  "moveFolder.done": "A pasta “{title}” foi movida para “{folder}”.",
   "moveFolder.linksKept":
     "A pasta foi movida, mas algumas notas mudaram nesse meio-tempo; seus links ainda partem da pasta antiga.",
   "deleteFolder.menu": "Excluir pasta",

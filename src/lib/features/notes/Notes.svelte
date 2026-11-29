@@ -131,7 +131,7 @@ import {
   insideFolder,
 } from "./grouping";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
-import { movedLinks } from "./links";
+import { type LinkRewrite, movedLinks, revertedLinks } from "./links";
 import {
   arrowScroll,
   buildList,
@@ -1965,8 +1965,15 @@ let removed = $state<{
   undo: boolean;
   /** Images only the note used, which follow it after the panel hides. */
   images: number;
-  /** Not deleted but archived, or unarchived, from `back`, where Undo takes it. */
-  moved?: { back: string; archived: boolean };
+  /**
+   * Not deleted but moved, archived or unarchived from `back`, where Undo takes it, with the link
+   * rewrites the move made, by each note's path after it.
+   */
+  moved?: {
+    back: string;
+    kind: "move" | "archive" | "unarchive";
+    links: Record<string, LinkRewrite>;
+  };
 } | null>(null);
 let deleting = false;
 /** Why the app would not delete a note, or a capture saved without opening or clipped, until
@@ -2082,7 +2089,13 @@ async function removal(work: Promise<Removal>): Promise<Removal & { problem: str
 /** What the notice says: where the item went, with the images that follow a note. */
 function removedText(item: NonNullable<typeof removed>): string {
   const params = { title: item.title, count: item.images };
-  if (item.moved) return t(item.moved.archived ? "archive.done" : "unarchive.done", params);
+  if (item.moved?.kind === "move") {
+    const into = folderOf(item.path);
+    const moved = { ...params, folder: into || t("move.root") };
+    return t(item.folder ? "moveFolder.done" : "move.done", moved);
+  }
+  if (item.moved)
+    return t(item.moved.kind === "archive" ? "archive.done" : "unarchive.done", params);
   const many = item.images > 1;
   if (item.trash) {
     if (!item.images) return t("delete.trashed", params);
@@ -2145,7 +2158,7 @@ async function deleteNote(card: Card) {
 async function undoDelete() {
   const item = removed;
   if (!item) return;
-  if (item.moved) return undoMove(item.path, item.moved.back, item.moved.archived);
+  if (item.moved) return undoMove(item);
   error = "";
   let path = item.path;
   try {
@@ -2199,8 +2212,23 @@ async function moveNote(card: Card) {
     if (!choice || !notes.some((note) => note.path === from)) return;
     if (blockFloatingChange(from)) return;
     error = "";
+    warning = "";
     if (choice.create) await notesCreateFolder(choice.folder);
-    await relocateNote(from, (taken) => movedPath(from, choice.folder, taken), notesMove);
+    const moved = await relocateNote(
+      from,
+      (taken) => movedPath(from, choice.folder, taken),
+      notesMove,
+    );
+    if (!moved) return;
+    removed = {
+      path: moved.to,
+      title: card.hit.title,
+      folder: false,
+      trash: null,
+      undo: true,
+      images: 0,
+      moved: { back: from, kind: "move", links: moved.links },
+    };
   } catch (e) {
     error = errorText(e);
   } finally {
@@ -2208,16 +2236,25 @@ async function moveNote(card: Card) {
     movingPath = "";
   }
 }
+/** How a move rewrites a note's links: `movedLinks`, or `revertedLinks` for its Undo. */
+type Relinked = (
+  text: string,
+  from: string,
+  to: string,
+  folder?: { from: string; to: string },
+) => string;
 /**
  * Takes the note `from` to the path `pick` chooses among the notes' paths, through `run`, as Move
  * does: a taken name tries the next one `pick` gives, and an edited note stays in its editor while its
- * relative links follow. Answers the new path, or null when the editor kept it where it was.
+ * relative links follow, through `relink`. Answers the new path with the link rewrite made there, by
+ * that path, for an Undo; null when the editor kept the note where it was.
  */
 async function relocateNote(
   from: string,
   pick: (taken: string[]) => string,
   run: (from: string, to: string, base: string) => Promise<void>,
-): Promise<string | null> {
+  relink: Relinked = movedLinks,
+): Promise<{ to: string; links: Record<string, LinkRewrite> } | null> {
   const go = async (version: string): Promise<string> => {
     const taken = notes.map((note) => note.path);
     for (let attempt = 0; attempt < 50; attempt++) {
@@ -2240,6 +2277,7 @@ async function relocateNote(
     }
     throw { code: "saveFailed", detail: from };
   };
+  const links: Record<string, LinkRewrite> = {};
   await renamingTask;
   if (blockFloatingChange(from)) return null;
   if (editing && selected === from && editor) {
@@ -2254,10 +2292,13 @@ async function relocateNote(
           async (version, _retitled, rewrite) => {
             const to = await go(version);
             moved = to;
-            rewrite((text) => {
-              const next = movedLinks(text, from, to);
-              return next === text ? null : next;
+            const applied = rewrite((text) => {
+              const next = relink(text, from, to);
+              if (next === text) return null;
+              links[to] = { before: text, after: next };
+              return next;
             });
+            if (!applied) delete links[to];
           },
         );
       } catch (e) {
@@ -2269,7 +2310,7 @@ async function relocateNote(
       if (renamingTask === task) renamingTask = null;
     });
     await task;
-    return moved;
+    return moved === null ? null : { to: moved, links };
   }
   movingPath = from;
   // An editor open that started before is dropped when it answers.
@@ -2277,11 +2318,14 @@ async function relocateNote(
   const to = await go((await notesOpen(from)).version);
   movingPath = to;
   const note = await notesOpen(to);
-  const next = movedLinks(note.text, from, to);
-  // A conflict: the note changed since it was read, and that change is kept as it is.
-  if (next !== note.text && (await notesRewrite(to, next, note.version)).status === "conflict")
-    error = t("move.linksKept");
-  return to;
+  const next = relink(note.text, from, to);
+  if (next !== note.text) {
+    // A conflict: the note changed since it was read, and that change is kept as it is.
+    if ((await notesRewrite(to, next, note.version)).status === "conflict")
+      error = t("move.linksKept");
+    else links[to] = { before: note.text, after: next };
+  }
+  return { to, links };
 }
 /**
  * Archives a note into `_archived/`, keeping its folders, or brings an archived one back (decision
@@ -2298,12 +2342,13 @@ async function archiveNote(card: Card) {
     warning = "";
     const at = keys.indexOf(from);
     const next = keys[at + 1] ?? keys[at - 1] ?? "";
-    const to = await relocateNote(
+    const moved = await relocateNote(
       from,
       (taken) => (archiving ? archivePath : unarchivePath)(from, taken),
       archiving ? notesArchive : notesUnarchive,
     );
-    if (to === null) return;
+    if (!moved) return;
+    const { to, links } = moved;
     if (archiving) {
       // A post-it may have followed the rename already, or not yet.
       closeFloating(from);
@@ -2316,7 +2361,7 @@ async function archiveNote(card: Card) {
       trash: null,
       undo: true,
       images: 0,
-      moved: { back: from, archived: archiving },
+      moved: { back: from, kind: archiving ? "archive" : "unarchive", links },
     };
     if (selection === to && !(editing && selected === to)) selection = next;
   } catch (e) {
@@ -2327,28 +2372,50 @@ async function archiveNote(card: Card) {
   }
 }
 /**
- * Undo of an archive or unarchive: the note goes back to the path it left, else a free name there.
+ * Undo of a move, archive or unarchive, of a note or a folder: it goes back to the path it left, else
+ * a free name there, with its pinned items, collapsed state and floating windows, as a move takes
+ * them. Each note whose links the move rewrote gets its exact text back while it still holds what the
+ * move wrote, otherwise its links recomputed (`revertedLinks`), never over a change made since.
  * Undoing an unarchive is a plain move, so pinned items follow rather than being removed again.
  */
-async function undoMove(path: string, back: string, archived: boolean) {
-  if (moving || blockFloatingChange(path)) return;
+async function undoMove(item: NonNullable<typeof removed>) {
+  const moved = item.moved;
+  if (!moved || moving || deleting) return;
+  if (!item.folder && blockFloatingChange(item.path)) return;
   moving = true;
+  const relink: Relinked = (text, from, to, folder) =>
+    revertedLinks(text, moved.links[from], from, to, folder);
   try {
     error = "";
-    const to = await relocateNote(
-      path,
-      (taken) => movedPath(back, folderOf(back), taken),
-      archived ? notesUnarchive : notesMove,
-    );
-    if (to === null) return;
+    warning = "";
+    let back: string;
+    if (item.folder) {
+      const folder = await relocateFolder(
+        item.path,
+        (taken) => movedFolderPath(moved.back, folderOf(moved.back), taken),
+        relink,
+      );
+      if (!folder) return;
+      back = `folder:${folder.to}`;
+    } else {
+      const note = await relocateNote(
+        item.path,
+        (taken) => movedPath(moved.back, folderOf(moved.back), taken),
+        moved.kind === "archive" ? notesUnarchive : notesMove,
+        relink,
+      );
+      if (!note) return;
+      back = note.to;
+    }
     removed = null;
     list?.focus({ preventScroll: true });
-    selection = to;
+    selection = back;
   } catch (e) {
     error = errorText(e);
   } finally {
     moving = false;
     movingPath = "";
+    movingFolder = "";
   }
 }
 
@@ -2439,7 +2506,7 @@ async function deleteFolder() {
     const { trash, problem } = await removal(notesDeleteFolder(path));
     if (trash || hadNotes)
       removed = { path, title: path, folder: true, trash, undo: false, images: 0 };
-    else if (removed && inDeletingFolder(removed.path)) removed = null;
+    else if (removed && withinFolder(removed.path, path)) removed = null;
     for (const note of notes) {
       if (!inDeletingFolder(note.path)) continue;
       renamedAway.add(note.path);
@@ -2469,11 +2536,8 @@ const undoWithin = (folder: string) =>
 const inMovingFolder = (path: string) => movingFolder !== "" && withinFolder(path, movingFolder);
 /**
  * Moves a folder with everything in it into the folder picked, creating that folder first when asked.
- * It keeps its name, or takes the next free one there, as Move does a note. An editor on a note inside
- * is left first, the guarded way, and a post-it editing one stops the move; other post-its follow.
- * Links between notes inside still reach each other; each moved note's other relative links are
- * rewritten for its new folder, as a save that only applies to the moved text. Links in other notes
- * are not rewritten, as for a note.
+ * It keeps its name, or takes the next free one there, as Move does a note (`relocateFolder`). The
+ * notice offers Undo until the panel hides, as for a note.
  */
 async function moveFolder(path: string) {
   if (moving || deleting) return;
@@ -2494,67 +2558,100 @@ async function moveFolder(path: string) {
       error = t("error.folderUndoPending");
       return;
     }
-    await renamingTask;
-    if (editing && withinFolder(selected, path) && !(await leaveEditor())) return;
-    if (folderHasFloatingEdit(path)) {
-      error = t("floating.editing");
-      return;
-    }
-    movingFolder = path;
-    if (opening && inMovingFolder(opening.path)) opening.cancelled = true;
-    if (choice.create) await notesCreateFolder(choice.folder);
-    const inside = notes.map((note) => note.path).filter((note) => withinFolder(note, path));
-    const taken = [...all];
-    let to = "";
-    for (let attempt = 0; !to; attempt++) {
-      if (attempt === 50) throw { code: "saveFailed", detail: path };
-      const target = movedFolderPath(path, choice.folder, taken);
-      if (undoWithin(target)) {
-        taken.push(target);
-        continue;
-      }
-      try {
-        await notesMoveFolder(path, target);
-        to = target;
-      } catch (e) {
-        const code = (e as { code?: string }).code;
-        // Only the pinned list stayed behind: the folder moved.
-        if (code === "pinnedNotRenamed") {
-          to = target;
-          error = errorText(e);
-        } else if (code === "renameConflict") taken.push(target);
-        else throw e;
-      }
-    }
-    const depth = path.split("/").length;
-    const renames = inside.map((from): [string, string] => [
-      from,
-      [to, ...from.split("/").slice(depth)].join("/"),
-    ]);
-    changed({ renames });
-    if (selection === `folder:${path}`) selection = `folder:${to}`;
-    let kept = false;
-    for (const [from, at] of renames) {
-      try {
-        const note = await notesOpen(at);
-        const next = movedLinks(note.text, from, at, { from: path, to });
-        // A conflict: the note changed since it was read, and that change is kept as it is.
-        if (
-          next !== note.text &&
-          (await notesRewrite(at, next, note.version)).status === "conflict"
-        )
-          kept = true;
-      } catch {
-        kept = true;
-      }
-    }
-    if (kept) error = t("moveFolder.linksKept");
+    const moved = await relocateFolder(
+      path,
+      (taken) => movedFolderPath(path, choice.folder, taken),
+      movedLinks,
+      choice.create ? choice.folder : "",
+    );
+    if (!moved) return;
+    removed = {
+      path: moved.to,
+      title: moved.to.slice(moved.to.lastIndexOf("/") + 1),
+      folder: true,
+      trash: null,
+      undo: true,
+      images: 0,
+      moved: { back: path, kind: "move", links: moved.links },
+    };
   } catch (e) {
     error = errorText(e);
   } finally {
     moving = false;
     movingFolder = "";
   }
+}
+/**
+ * Takes the folder `path` to the path `pick` chooses among the folders' paths, as Move folder does: a
+ * taken name, or one where a pending Undo would put a deleted item back, tries the next one `pick`
+ * gives. `create`: a folder to create first, the new parent. An editor on a note inside is left
+ * first, the guarded way, and a post-it editing one stops the move; other post-its follow. Links
+ * between notes inside still reach each other; each moved note's other relative links are rewritten
+ * through `relink`, as a save that only applies to the moved text. Links in other notes are not
+ * rewritten, as for a note. Answers the new path with the link rewrites made, by each note's new
+ * path, for an Undo; null when it did not move. The caller clears `movingFolder`.
+ */
+async function relocateFolder(
+  path: string,
+  pick: (taken: string[]) => string,
+  relink: Relinked,
+  create = "",
+): Promise<{ to: string; links: Record<string, LinkRewrite> } | null> {
+  await renamingTask;
+  if (editing && withinFolder(selected, path) && !(await leaveEditor())) return null;
+  if (folderHasFloatingEdit(path)) {
+    error = t("floating.editing");
+    return null;
+  }
+  movingFolder = path;
+  if (opening && inMovingFolder(opening.path)) opening.cancelled = true;
+  if (create) await notesCreateFolder(create);
+  const inside = notes.map((note) => note.path).filter((note) => withinFolder(note, path));
+  const taken = (await notesFolders()).map((folder) => folder.path);
+  let to = "";
+  for (let attempt = 0; !to; attempt++) {
+    if (attempt === 50) throw { code: "saveFailed", detail: path };
+    const target = pick(taken);
+    if (undoWithin(target)) {
+      taken.push(target);
+      continue;
+    }
+    try {
+      await notesMoveFolder(path, target);
+      to = target;
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      // Only the pinned list stayed behind: the folder moved.
+      if (code === "pinnedNotRenamed") {
+        to = target;
+        error = errorText(e);
+      } else if (code === "renameConflict") taken.push(target);
+      else throw e;
+    }
+  }
+  const depth = path.split("/").length;
+  const renames = inside.map((from): [string, string] => [
+    from,
+    [to, ...from.split("/").slice(depth)].join("/"),
+  ]);
+  changed({ renames });
+  if (selection === `folder:${path}`) selection = `folder:${to}`;
+  const links: Record<string, LinkRewrite> = {};
+  let kept = false;
+  for (const [from, at] of renames) {
+    try {
+      const note = await notesOpen(at);
+      const next = relink(note.text, from, at, { from: path, to });
+      if (next === note.text) continue;
+      // A conflict: the note changed since it was read, and that change is kept as it is.
+      if ((await notesRewrite(at, next, note.version)).status === "conflict") kept = true;
+      else links[at] = { before: note.text, after: next };
+    } catch {
+      kept = true;
+    }
+  }
+  if (kept) error = t("moveFolder.linksKept");
+  return { to, links };
 }
 
 let cardMenu: Menu;
@@ -3740,7 +3837,7 @@ onMount(() => {
         <!-- Hovering only pauses the notice timer: no interaction of its own. -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="notice-hold" onpointerenter={() => { noticeHovered = true; noticePause(); }} onpointerleave={() => { noticeHovered = false; noticeRun(); }} onfocusin={() => { noticeFocused = true; noticePause(); }} onfocusout={(event) => { if (event.currentTarget.contains(event.relatedTarget as Node | null)) return; noticeFocused = false; noticeRun(); }}>
-        <Notice icon={item.moved ? "archive" : "trash"} attention={item.trash !== null || item.undo}>
+        <Notice icon={item.moved?.kind === "move" ? "folder" : item.moved ? "archive" : "trash"} attention={item.trash !== null || item.undo}>
           {removedText(item)}
           {#snippet actions()}
             {#if item.trash || item.undo}<Button variant="neutral" onclick={undoDelete}>{t("editor.undo")}</Button>{/if}

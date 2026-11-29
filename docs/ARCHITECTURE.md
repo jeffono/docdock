@@ -394,6 +394,14 @@ actions use a fresh dry-run count before confirmation, then display the write re
   while a move runs, so none reaches the old path. A move rewrites the note's relative links for its
   new folder (`movedLinks` in `features/notes/links.ts`), as an edit in the editor or a versioned save
   that never recreates the note. Links in other notes are not rewritten.
+- **Undo of a move**, of a note or a folder, as of an archive, lives in the UI's notice until the panel
+  hides (`removed.moved`, `undoMove` in `Notes.svelte`): the same move back (`relocateNote`,
+  `relocateFolder`) to the path left, or a free name there, so pinned items, collapsed state and
+  floating windows follow as for any move; Rust keeps nothing for it. The notice also holds each link
+  rewrite the move made, the text before and after; `revertedLinks` puts the text from before back
+  while the note still holds what the move wrote, and otherwise recomputes its links, keeping a later
+  edit. Either is a versioned save, or an edit in the editor, so a change made since is never
+  overwritten. The texts are dropped with the notice, and with every note's when the folder goes away.
 - **The rename itself** (`move_patiently`) waits for the app's own reads below the notes folder
   (`READING`, taken around listing and reading notes and images): Windows refuses to rename a folder
   while any handle is open below it (`ERROR_ACCESS_DENIED`, on NTFS as on a vault mounted by WinFsp),
@@ -413,7 +421,7 @@ actions use a fresh dry-run count before confirmation, then display the write re
   post-its and floating images inside, through the floating worker, whose rename pairs may name a
   folder. The panel leaves an editor on a note inside first and refuses while a post-it edits one. Each moved note's relative links are
   rewritten with `movedLinks` given the moved folder, so links between notes inside keep reaching
-  each other; links in other notes are not rewritten, as for a note.
+  each other; links in other notes are not rewritten, as for a note. Its Undo is a folder move back.
 - **Archive** ([0016](decisions/0016-archived-notes.md)): `notes/archive.rs` moves a note into
   `_archived/` (root name compared ignoring case) keeping its folders, and back, with the file part
   of `relocate` (`relocate_file`), which creates the missing folders above the target under the save

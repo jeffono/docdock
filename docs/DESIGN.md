@@ -304,17 +304,21 @@ notes differ only in section and starting state.
   filtered as typed, with a check on the note's own folder; "Create folder “name”" with a plus icon
   ends the list when none matches, and `/` nests. Arrows and the pointer move the highlight, Enter or
   a click takes it, Esc or the scrim cancels. The note keeps its file name (or " 2"), stays selected,
-  and an edited note stays in its editor. Folders a move leaves empty stay. `_archived` and its
+  and an edited note stays in its editor. Folders a move leaves empty stay. An amber `Notice` with a
+  folder icon, a neutral Undo and a quiet close says "“title” moved to “folder”." and behaves as the
+  delete notice; Undo, until the panel hides, takes the note back to its folder (" 2" if its name was
+  taken meanwhile) with its pinned items and floating window, and its links as they were, unless it
+  was edited since: then only its links are pointed back. It selects the note. `_archived` and its
   folders are not listed, nor offered to create: Archive and Unarchive take notes there.
 - **Moving a folder:** "Move folder", or Ctrl+M on a selected folder label, opens the same picker,
   "Move “path”", without the folder itself and its subfolders. The folder goes whole with its notes,
   images and subfolders, keeps its name (or " 2"), and its label stays selected. A note inside being
   edited leaves editing first; one edited in a post-it blocks the move, as for Delete folder. So does
   a note or folder deleted from inside whose Undo is still possible: the error says to close the
-  notice and hide the panel first. Its
-  pinned items, collapsed groups and floating windows follow. Links between its notes keep working
-  and its notes' links to other places are rewritten; links in other notes to it are not. No Undo,
-  as for a note: Move it back.
+  notice and hide the panel first. Its pinned items, collapsed groups and floating windows follow.
+  Links between its notes keep working and its notes' links to other places are rewritten; links in
+  other notes to it are not. The notice, with a folder icon, says "Folder “name” moved to “parent”."
+  and Undo takes it back as a note's.
 - **Archiving** ([0016](decisions/0016-archived-notes.md)): Archive moves the note to the same folders
   under `_archived/` at the root, Unarchive back (" 2" and so on when the name is taken), as Move
   does, creating missing folders. Archiving unpins the note and closes its post-it. A note edited in a
