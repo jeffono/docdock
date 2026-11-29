@@ -327,6 +327,24 @@ would write plaintext under a vault's mount point ([0009](decisions/0009-note-pr
 
 ### Writing without losing content
 
+`notes_backfill_dates(path?, prefix?, dryRun?)` explicitly fills missing frontmatter dates from
+filesystem creation/modification times (creation falls back to modification). `notes::backfill`
+validates the trusted root and note paths, preserves BOM, existing line endings and unrelated YAML,
+and preserves every existing `created` and `updated`/`modified`/`lastmod` value, including invalid
+scalars and block YAML. Invalid values count as conflicted only when neither missing date can be
+added. The internal `_pinned.md` file is excluded. Both timestamp editors share date and edit
+fixtures, insert missing keys immediately after the opening delimiter and use the first line ending.
+It runs off the main thread and writes under `SAVING` through the normal byte-version-checked atomic
+replacement, without
+recreating disappeared notes. The edit registry stays locked during each write so panel and post-it
+leases are skipped without a race. It returns `{ updated, skipped, conflicted }`; only active edit
+leases count as skipped, and complete notes count in no fields. A dry run counts notes needing dates in `updated`, including active editors,
+without changing files. The IPC helpers are `notesBackfillDates` and `notesMissingDates`. The search
+index retains a `missingDates` flag for the card action, true only when a closed (or absent) block
+lacks a `created` or modification key, as the backfill decides, so the card never offers a write
+that can only conflict; folder and Preferences
+actions use a fresh dry-run count before confirmation, then display the write report.
+
 - **Versions:** `notes_open` returns the raw text and a version (a hash of the bytes, valid in one
   run). `notes_save` writes only if the file still has the base version and answers `conflict`
   otherwise; saves are serialized and the check is confirmed against the version actually replaced.
@@ -343,6 +361,19 @@ would write plaintext under a vault's mount point ([0009](decisions/0009-note-pr
   allow one save in flight and queue the latest edit. A conflict stops saving and keeps the text.
   A guarded leave flushes pending changes and refuses on conflict or error. For post-its it
   covers closing and lease transfers as well as folder choices, Quit and updating.
+- **Editorial dates** ([0015](decisions/0015-frontmatter-timestamps.md)): the search index exposes
+  effective creation and modification times for ordering, groups and cards, keeping filesystem mtime
+  separately for cache invalidation. The `date:` filter alone also accepts the event `date` field.
+  `frontmatter-dates.ts` edits timestamps without serializing unrelated YAML. `DateSession` compares
+  against the session's initial text and stamps at most once on guarded leave, after byte-checked
+  autosaves succeed. A same-text watcher reload preserves the session; external replacements and
+  discard reset it. Panel and post-it editors share this rule, including exit-gate flushes; blur
+  autosaves never stamp. New notes seed absent dates when `record_frontmatter_dates` is enabled
+  (default true); only valid single-line modification dates are updated, even when disabled. Invalid
+  values remain untouched; leave-edit may add `updated` only if that name is absent. Missing creation
+  dates use filesystem creation time, falling back to modification time, supplied with `OpenNote`
+  for both editors. A floating edit receives the preference in its lease grant, without extending
+  its IPC permissions. A blur flush cannot complete a later guarded leave.
 - **Scratchpad** (`features/scratchpad/Scratchpad.svelte`): backed by `.docdock/scratchpad.md`
   inside the notes folder (`scratchpad_open`, `scratchpad_save`), sharing `ReplaceFileW` conflict
   handling, vault protection (`0009`: missing files create nothing until non-empty content is

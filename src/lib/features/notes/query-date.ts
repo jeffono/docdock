@@ -63,6 +63,8 @@ export function metadataDate(value: string | null | undefined): number | null {
     )
   )
     return null;
+  // `Date.parse` rolls hour 24 over to the next day; the backfill's parser rejects it.
+  if (Number(value.slice(11, 13)) > 23) return null;
   const time = Date.parse(value);
   return Number.isFinite(time) ? time : null;
 }

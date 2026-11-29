@@ -28,7 +28,9 @@ import {
 import Button from "../../ui/Button.svelte";
 import Notice from "../../ui/Notice.svelte";
 import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
+import { DateSession } from "../notes/frontmatter-dates";
 import type MarkdownEditor from "../notes/MarkdownEditor.svelte";
+import { repairTags } from "../notes/markdown";
 import { renderNote } from "../notes/render";
 import "../notes/content.css";
 import { type EditEvent, type EditState, type Effect, reading, step } from "./edit-state";
@@ -131,6 +133,9 @@ let editorBox = $state<HTMLElement>();
 /** The text the editor opened with; `null` while no editor exists. */
 let opened = $state<string | null>(null);
 let raw = "";
+let dateSession = new DateSession(raw, new Date(0));
+let recordDates = true;
+let typed = false;
 /** The note's version the saves are based on. */
 let version = "";
 let lease = 0;
@@ -233,8 +238,11 @@ async function begin() {
     return;
   }
   lease = granted.lease;
+  recordDates = granted.record_frontmatter_dates;
   recreate = false;
   raw = granted.text;
+  dateSession = new DateSession(raw, new Date(granted.created));
+  typed = false;
   opened = granted.text;
   setupAutosave(granted.version);
   dispatch({ type: "granted", parked: false });
@@ -267,9 +275,28 @@ function setupAutosave(base: string) {
 
 async function flush() {
   const current = saving;
-  const result = current ? await current.flush() : "saved";
+  const leaving = edit.mode === "leaving";
+  if (leaving) editorCore?.setReadOnly(true);
+  let result = current ? await current.flush() : "saved";
+  if (
+    current &&
+    current === saving &&
+    leaving &&
+    edit.mode === "leaving" &&
+    result === "saved" &&
+    typed
+  ) {
+    const next = dateSession.finish(raw, recordDates, new Date(), repairTags);
+    if (next !== raw) {
+      raw = next;
+      editorCore?.reloadText(next);
+      current.edit(next);
+      result = await current.flush();
+    }
+  }
+  if (leaving) editorCore?.setReadOnly(false);
   // A save the editor no longer runs, as one before a pause in a parked folder, reports nothing.
-  if (current === saving) dispatch({ type: "flushed", result });
+  if (current === saving) dispatch({ type: "flushed", result, leaving });
 }
 
 function unmount() {
@@ -311,6 +338,10 @@ async function reload(force: boolean) {
   }
   setupAutosave(note.version);
   editorCore.reloadText(note.text);
+  if (force || note.text !== raw) {
+    dateSession = new DateSession(note.text, new Date(note.created));
+    typed = false;
+  }
   raw = note.text;
   if (force) dispatch({ type: "resolved" });
 }
@@ -609,6 +640,7 @@ onMount(() => {
             onblur={() => queueMicrotask(() => dispatch({ type: "blur" }))}
             onchange={(next) => {
               raw = next;
+              typed = true;
               edits++;
               saving?.edit(next);
             }}

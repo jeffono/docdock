@@ -6,16 +6,24 @@ import Icon, { type IconName } from "./Icon.svelte";
  * A tinted notice in the panel column: an icon, a message and its actions on one surface.
  * `attention`: something just happened that its first action undoes; the notice slides in and that
  * action pulses twice, or, with reduced motion, stays highlighted.
+ * `success`: green instead of amber, for an explicit action that finished cleanly.
  */
 let {
   icon,
   children,
   actions,
   attention = false,
-}: { icon: IconName; children: Snippet; actions?: Snippet; attention?: boolean } = $props();
+  success = false,
+}: {
+  icon: IconName;
+  children: Snippet;
+  actions?: Snippet;
+  attention?: boolean;
+  success?: boolean;
+} = $props();
 </script>
 
-<div class="notice" class:attention role="status">
+<div class="notice" class:attention class:success role="status">
   <span class="icon"><Icon name={icon} /></span>
   <p>{@render children()}</p>
   {#if actions}<div class="actions">{@render actions()}</div>{/if}
@@ -40,6 +48,15 @@ let {
     display: flex;
     flex: none;
     color: var(--color-warning);
+  }
+
+  .success {
+    border-color: var(--color-success-line);
+    background: var(--color-success-bg);
+  }
+
+  .success .icon {
+    color: var(--color-success);
   }
 
   p {

@@ -22,6 +22,7 @@ import {
   type Note,
   type NotesChanges,
   type NotesFolder,
+  notesBackfillDates,
   notesChoose,
   notesCreateFolder,
   notesCreateWithImage,
@@ -31,6 +32,7 @@ import {
   notesFolders,
   notesLeftovers,
   notesList,
+  notesMissingDates,
   notesMove,
   notesOpen,
   notesPasteImage,
@@ -78,6 +80,7 @@ import {
   webSuggestions,
 } from "../../ipc";
 import Button from "../../ui/Button.svelte";
+import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
 import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import Menu from "../../ui/Menu.svelte";
@@ -99,6 +102,7 @@ import {
   webQuery,
 } from "../web/suggestions";
 import type { AutosaveState } from "./autosave";
+import { backfillNotice } from "./backfill";
 import CardView from "./Card.svelte";
 import { dragSlot } from "./drag";
 import {
@@ -111,6 +115,7 @@ import {
 } from "./drop";
 import Editor from "./Editor.svelte";
 import { folderAction, folderNotice } from "./folder-state";
+import { seedDates } from "./frontmatter-dates";
 import { dateHeadings, folderOf } from "./grouping";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
 import { movedLinks } from "./links";
@@ -154,7 +159,7 @@ import MovePicker from "./MovePicker.svelte";
 import { repairTags, retitle } from "./markdown";
 import NoteOrder from "./NoteOrder.svelte";
 import { orderHits } from "./order";
-import { grouping, noteOrder } from "./order-store";
+import { grouping, loadNoteOrder, noteOrder, recordFrontmatterDates } from "./order-store";
 import { articleNote, pageNote } from "./page";
 import { loadNotePreviewMode, notePreviewMode } from "./preview-mode-store";
 import {
@@ -442,6 +447,7 @@ let leftPath = "";
 export async function prepareExit(): Promise<boolean> {
   if (
     choosing ||
+    datesBusy ||
     savingPage ||
     capturing ||
     creating ||
@@ -944,8 +950,8 @@ export async function choose() {
 export function isEditing(): boolean {
   return editing;
 }
-export function isMovePickerOpen(): boolean {
-  return movePicker?.isOpen() ?? false;
+export function isNoteDialogOpen(): boolean {
+  return (movePicker?.isOpen() ?? false) || (datesConfirm?.isOpen() ?? false);
 }
 export async function reloadFolderState() {
   await refresh(await notesFolder());
@@ -971,7 +977,11 @@ export async function promoteNote(
     if (!(await leaveEditor())) return { blocked: true };
     const title = noteName(content)?.title ?? "";
     const max = nameRoom(MADE_NAME, folder?.path ?? "");
-    const name = await createNamed(title, (candidate) => notesSave(candidate, content, ""), max);
+    const name = await createNamed(
+      title,
+      (candidate) => notesSave(candidate, seedDates(content, $recordFrontmatterDates), ""),
+      max,
+    );
     if (!name) return { error: error || errorText({ code: "saveFailed", detail: title }) };
     await relist();
     return { path: name };
@@ -998,6 +1008,7 @@ async function createNamed(
   save: (name: string) => Promise<SaveResult>,
   max: number,
 ): Promise<string | null> {
+  await loadNoteOrder();
   const taken = notes.map((note) => note.path);
   // Another app may have taken the name since the listing: the save then conflicts, and the next name is tried.
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -1040,7 +1051,11 @@ async function create(text: string, content = "", page = false) {
     const title = text.replace(/\s+/g, " ").trim();
     if (!page && title && !holdsTitle(noteFileName(text, [], max), title))
       content = retitle(content, title, true) ?? content;
-    const name = await createNamed(text, (name) => notesSave(name, content, ""), max);
+    const name = await createNamed(
+      text,
+      (name) => notesSave(name, seedDates(content, $recordFrontmatterDates), ""),
+      max,
+    );
     if (!name) return;
     await relist();
     await openInEditor(name);
@@ -1118,7 +1133,14 @@ async function capturePage({ full, page }: CaptureChoice) {
     // Saved whatever the panel shows now; a create meanwhile is serialized by Rust.
     const name = await createNamed(
       note.name,
-      (name) => notesCreateWithImage(shot.folder, shot.folderId, name, note.text, shot.image),
+      (name) =>
+        notesCreateWithImage(
+          shot.folder,
+          shot.folderId,
+          name,
+          seedDates(note.text, $recordFrontmatterDates),
+          shot.image,
+        ),
       nameRoom(MADE_NAME, shot.folder),
     );
     if (!name) return;
@@ -1395,7 +1417,11 @@ async function createFrom(content: Dropped, dropped: boolean) {
     let name: string | null;
     if ("text" in content) {
       const text = `${header}${content.text.replace(/\n+$/, "")}\n`;
-      name = await createNamed(title, (name) => notesSave(name, text, ""), max);
+      name = await createNamed(
+        title,
+        (name) => notesSave(name, seedDates(text, $recordFrontmatterDates), ""),
+        max,
+      );
     } else {
       // The first image goes in with the note, in one write; any others follow it.
       const [first, ...rest] = content.images;
@@ -1403,7 +1429,14 @@ async function createFrom(content: Dropped, dropped: boolean) {
       const bytes = new Uint8Array(await first.arrayBuffer());
       name = await createNamed(
         title,
-        (name) => notesCreateWithImage(target.folder, target.folderId, name, header, bytes),
+        (name) =>
+          notesCreateWithImage(
+            target.folder,
+            target.folderId,
+            name,
+            seedDates(header, $recordFrontmatterDates),
+            bytes,
+          ),
         max,
       );
       // The note exists by now: it opens even if the other images could not join it.
@@ -1440,7 +1473,7 @@ async function appendTo(path: string, content: Dropped) {
   if (editingInFloat(path)) throw { code: "dropChanged" };
   const saved = await notesRewrite(path, text, note.version);
   if (saved.status !== "saved") throw { code: "dropChanged" };
-  contents[path] = { text, version: saved.version };
+  contents[path] = { ...note, text, version: saved.version };
 }
 
 /** A drag from another app over the panel: the "New note" card shows while it lasts. */
@@ -2087,6 +2120,40 @@ async function moveNote(card: Card) {
   } finally {
     moving = false;
     movingPath = "";
+  }
+}
+
+let datesConfirm: ConfirmDialog;
+/** The `warning` text that reports a clean run, shown green; any other text is shown amber. */
+let succeeded = $state("");
+let datesBusy = $state(false);
+async function addDates(path?: string, prefix?: string) {
+  if (datesBusy || choosing) return;
+  datesBusy = true;
+  const current = generation;
+  try {
+    error = "";
+    if (!path) {
+      const count = await notesMissingDates(undefined, prefix);
+      if (current !== generation) return;
+      // Answered rather than ignored, so the click does not look broken.
+      if (count === 0) {
+        warning = succeeded = t("dates.missing", { count });
+        return;
+      }
+      if (!(await datesConfirm.ask(t("dates.add"), t("dates.confirm", { count }), t("dates.add"))))
+        return;
+    }
+    if (current !== generation || choosing) return;
+    const report = await notesBackfillDates(path, prefix);
+    if (current === generation) {
+      warning = backfillNotice(report);
+      if (!report.skipped && !report.conflicted) succeeded = warning;
+    }
+  } catch (e) {
+    if (current === generation) error = errorText(e);
+  } finally {
+    datesBusy = false;
   }
 }
 
@@ -2789,7 +2856,7 @@ function shortcut(event: KeyboardEvent) {
   if (
     inactive ||
     shortcutOpen?.() ||
-    movePicker?.isOpen() ||
+    isNoteDialogOpen() ||
     event.defaultPrevented ||
     event.isComposing
   )
@@ -3019,7 +3086,10 @@ onMount(() => {
 <svelte:window ondragenter={dragOverPanel} ondragover={dragOverPanel} ondragleave={dragLeavePanel} ondrop={dropOnPanel} onkeydown={shortcut} onpointermove={noticeBack} onfocus={noticeBack} onblur={() => { addressEditing = false; showingHistory = false; stopScrolling(); preview.selectNote(null); }} />
 
 <MovePicker bind:this={movePicker} />
+<ConfirmDialog bind:this={datesConfirm} />
 <Menu bind:this={folderMenu} label={t("deleteFolder.menu")} ontoggle={(open) => { if (!open) menuFolder = ""; }}>
+  {@const prefix = menuFolder}
+  <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => addDates(undefined, prefix)}>{t("dates.add")}</button>
   {@const blocked = folderHasFloatingEdit(menuFolder)}
   <button role="menuitem" tabindex="-1" disabled={blocked} title={blocked ? t("floating.editing") : undefined} onclick={deleteFolder}>{t("deleteFolder.menu")}</button>
 </Menu>
@@ -3051,6 +3121,9 @@ onMount(() => {
     <button role="menuitem" tabindex="-1" onclick={() => pinOrUnpin(card)}>{t(card.pinned ? "menu.unpin" : "menu.pin")}<kbd>Ctrl+D</kbd></button>
     <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => moveNote(card)}>{t("menu.move")}<kbd>Ctrl+M</kbd></button>
     <button role="menuitem" tabindex="-1" onclick={() => toggleNoteFloating(card)}>{t(noteFloats(card) ? "float.unfloat" : "float.open")}</button>
+    {#if folderIndex.index.get(card.hit.path)?.missingDates}
+      <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => addDates(card.hit.path)}>{t("dates.add")}</button>
+    {/if}
     <hr />
     <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => deleteNote(card)}>{t("menu.delete")}<kbd>Ctrl+Delete</kbd></button>
   {/if}
@@ -3252,7 +3325,8 @@ onMount(() => {
       {/key}
     {/if}
     {#if warning}
-      <Notice icon="alert">
+      {@const success = warning === succeeded}
+      <Notice icon={success ? "check" : "alert"} {success}>
         {warning}
         {#snippet actions()}<IconButton quiet icon="x" label={t("search.close")} onclick={() => { warning = ""; }} />{/snippet}
       </Notice>

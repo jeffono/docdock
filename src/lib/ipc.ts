@@ -245,6 +245,7 @@ export type Listing = { notes: Note[]; skipped: string[] };
 export const notesList = () => invoke<Listing>("notes_list");
 /** `version` is opaque: pass it back to `notesSave` as `base`. */
 export type OpenNote = {
+  created: number;
   text: string;
   version: string;
 };
@@ -258,6 +259,12 @@ export const notesSave = (path: string, content: string, base: string) =>
 /** As `notesSave`, but a note that is gone answers `conflict` instead of being recreated. */
 export const notesRewrite = (path: string, content: string, base: string) =>
   invoke<SaveResult>("notes_rewrite", { path, content, base });
+/** Complete notes count in no fields; skipped counts active edit leases only. Dry runs count missing dates. */
+export type BackfillReport = { updated: number; skipped: number; conflicted: number };
+export const notesBackfillDates = (path?: string, prefix?: string, dryRun = false) =>
+  invoke<BackfillReport>("notes_backfill_dates", { path, prefix, dryRun });
+export const notesMissingDates = async (path?: string, prefix?: string) =>
+  (await notesBackfillDates(path, prefix, true)).updated;
 /**
  * Renames a note within its folder if it still holds `base`, never over another file: fails with
  * `renameConflict` otherwise. Pinned items follow; `title` is the old and new title, for their link
@@ -600,7 +607,7 @@ export const floatNatural = (width: number, height: number) =>
 /** The note a post-it shows, read now; `null` once it is gone. */
 export const floatNote = () => invoke<OpenNote | null>("float_note");
 /** A note a post-it began editing, and the edit granted, which its saves name. */
-export type FloatGranted = OpenNote & { lease: number };
+export type FloatGranted = OpenNote & { lease: number; record_frontmatter_dates: boolean };
 /**
  * The post-it begins editing its note and takes focus: the note to edit, or `null` if it may not
  * now, as while the note is edited elsewhere (`blocked`) or clicks go through the post-it.
@@ -685,6 +692,10 @@ export const noteOrders = [
 export type NoteOrder = (typeof noteOrders)[number];
 export const notesOrder = () => invoke<NoteOrder>("notes_order");
 export const notesSetOrder = (order: NoteOrder) => invoke<void>("notes_set_order", { order });
+export const notesRecordFrontmatterDates = () => invoke<boolean>("notes_record_frontmatter_dates");
+export const notesSetRecordFrontmatterDates = (enabled: boolean) =>
+  invoke<void>("notes_set_record_frontmatter_dates", { enabled });
+
 export const notesRelativeDates = () => invoke<boolean>("notes_relative_dates");
 export const notesSetRelativeDates = (enabled: boolean) =>
   invoke<void>("notes_set_relative_dates", { enabled });

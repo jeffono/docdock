@@ -22,7 +22,8 @@ A neutral, compact system utility. Only the user changes the identity.
   Every new color starts in both themes, in `light-dark`. Fixed colors outside `tokens.css` fail
   `check:fast`.
 - Red only for errors. Amber (`--color-warning*`) only tints notices that need attention without being
-  errors, such as Undo after a delete. A light scrim (`--color-scrim`) dims the panel only behind a
+  errors, such as Undo after a delete. A discreet green (`--color-success*`) only tints a notice that
+  confirms an explicit action finished cleanly, such as adding missing dates. A light scrim (`--color-scrim`) dims the panel only behind a
   dialog, and a card while it is being deleted.
 - Code syntax uses the GitHub Light Default and GitHub Dark Default colors: red keywords and
   operators, dark-blue strings, blue constants, properties and definitions, violet functions, orange
@@ -56,7 +57,7 @@ Use `src/lib/ui/` before creating anything. Create a component only if nothing e
 | `TextField`     | Single-line input; Esc leaves the field                                                       |
 | `Menu`          | In-panel menu of items with optional check and shortcut                                       |
 | `ConfirmDialog` | In-panel question before a costly action, focus on Cancel                                     |
-| `Notice`        | Amber-tinted message with an icon and actions; `attention` for Undo                           |
+| `Notice`        | Amber-tinted message with an icon and actions; `attention` for Undo, `success` for green      |
 | `Icon`          | Lucide stroke, text color, width 2                                                            |
 
 Menus, dialogs and popups are drawn in the panel's WebView: no native popup takes the panel's focus.
@@ -158,6 +159,12 @@ notes differ only in section and starting state.
   matches stay cards. The root `_pinned.md` is hidden from list and search. A "Create “…”" item, first
   under the bar, appears when no visible title matches exactly; the first match is selected, so Enter
   expands it and Ctrl+Enter or ↑ reaches Create.
+- **Dates:** cards display the effective modification date, with its full local date and time on
+  hover. Ordering and date groups use frontmatter dates with filesystem fallback as specified in
+  [0015](decisions/0015-frontmatter-timestamps.md). Reading never changes dates. Leaving a changed
+  panel or floating editor updates its existing modification key once; "Record dates in frontmatter"
+  in General (on by default) also adds dates to new notes and edited notes lacking them. Autosave
+  while typing does not change frontmatter.
 - **States:** line (title, modified date and first tag, +N for more); preview (about eight lines,
   fading at the bottom only when clipped; the default for pinned cards); expanded (full content, no
   height limit or inner scroll, sticky header); editing. Only line versus open is remembered across
@@ -663,7 +670,15 @@ previous tab; either tab also leaves, and the global shortcut returns to Notes a
 scroll inside the panel with the same insets, tokens and neutral buttons, and no heading repeating the
 tab label.
 
-- **General:** folder path and picker, optional vault file, note order, date grouping, relative dates,
+- **Missing dates:** a note menu offers "Add missing dates" only when a valid frontmatter creation
+  or modification date is absent; it runs for that note immediately. Folder header menus offer the
+  same action for their subtree. General shows the missing-date count beside frontmatter recording
+  and, when nonzero, the action for the whole notes folder. Both bulk actions confirm a freshly read
+  count, preserving valid dates and skipping active editors. A short result reports updated notes,
+  adding skipped editors and conflicts only when nonzero (a dismissible list notice or nearby status
+  in General). The list notice is green with a check when nothing was skipped or conflicted, amber
+  with an alert otherwise.
+- **General:** folder path and picker, optional vault file, note order, date grouping, relative dates, frontmatter date recording,
   closed note preview (`Off`, `Hover or focus` default, or `Alt + hover or focus` where mouse hover
   also works unfocused),
   "Web suggestions while searching notes" (off by default, with a hint that typed searches go to the
