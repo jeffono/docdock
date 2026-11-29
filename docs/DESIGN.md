@@ -214,15 +214,18 @@ notes differ only in section and starting state.
   calendar date; ascending order puts older groups first. Arrows select date labels too.
 - **Folder groups:** off by default; unfiltered Notes in any order. Root notes first without a label,
   then each folder labeled with its breadcrumb, a subfolder after its parent. Ancestor segments and
-  separators use `--color-muted`, the leaf uses `--color-fg`, without tree indentation. A
-  `--space-3` vertical gap separates folder groups. Labels appear for folders with
+  separators use `--color-muted`, the leaf uses `--color-fg`, without tree indentation. A muted
+  Lucide `folder` icon, `folderOpen` while expanded, precedes the breadcrumb, at 1.25 times the
+  label's font size. A `--space-3` vertical gap precedes each top-level folder only, so subfolders
+  stay visually attached to their parent. Labels appear for folders with
   notes at any depth (pinned included) or completely empty ones, not for folders holding only other
   files, and never for `_archived` or its folders. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
   `--space-3` inset on hover, focus or selection, accent when selected. A label's menu (right click,
   Shift+F10, Menu key) has "Delete folder" (see "Deleting").
 - **Collapsing groups:** click, Enter or Space toggles a selected folder or date label; Right expands
-  and Left collapses. Collapsed labels keep their triangle visible and show the total hidden note
-  count muted at the right. A folder hides direct notes and all descendant folder groups; expanding
+  and Left collapses. The triangle points right when collapsed and down when expanded, at the same
+  size; collapsed labels keep it visible and show the total hidden note count muted at the right.
+  Expanding scrolls the list as needed to show the group's notes, never past its own label. A folder hides direct notes and all descendant folder groups; expanding
   it preserves each child's collapse choice. Pins remain visible. State follows the notes folder
   across restarts, and folder keys follow renames and deletes. Section jumps reach collapsed labels
   so their notes can be revealed; expanded sections still land on their first note. Search ignores

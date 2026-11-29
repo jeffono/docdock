@@ -127,6 +127,7 @@ import {
   type FolderGroup,
   folderBreadcrumb,
   folderOf,
+  insideFolder,
 } from "./grouping";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
 import { movedLinks } from "./links";
@@ -152,6 +153,7 @@ import {
   nameRoom,
   navKeys,
   noteFileName,
+  type Row,
   renamedPath,
   revealScroll,
   rows,
@@ -784,11 +786,38 @@ async function toggleGroup(key: string, collapsed = !collapsedGroups.has(key)) {
     collapsedGroups = new Set(stored);
     selection = key;
     list?.focus({ preventScroll: true });
+    if (!collapsed) await revealGroup(key);
   } catch (e) {
     error = errorText(e);
   } finally {
     togglingGroup = false;
   }
+}
+/**
+ * Scrolls a group just expanded so its notes show, as far as the list allows without hiding the
+ * group's own label: a group taller than the list shows from its label down.
+ */
+async function revealGroup(key: string) {
+  await tick();
+  const at = listRows.findIndex((row) => "group" in row && row.group.key === key);
+  const header = listRows[at];
+  if (!header || !("group" in header)) return;
+  const folder = "folder" in header.group ? header.group.folder : null;
+  // Its rows run to the next section or group, except folders nested in it, which it shows too.
+  let last: Row = header;
+  for (const row of listRows.slice(at + 1)) {
+    if ("heading" in row) break;
+    if (
+      "group" in row &&
+      !(folder && "folder" in row.group && insideFolder(row.group.folder, folder))
+    )
+      break;
+    last = row;
+  }
+  const entry = (rowKey: string) =>
+    list?.querySelector<HTMLElement>(`.list-entry[data-row="${CSS.escape(rowKey)}"]`);
+  entry(last.key)?.scrollIntoView({ block: "nearest" });
+  entry(listRows[at].key)?.scrollIntoView({ block: "nearest" });
 }
 const listRows = $derived(
   rows(
@@ -3576,13 +3605,13 @@ onMount(() => {
       {/if}
       <!-- One block for both sections, so a card that changes section moves instead of being rebuilt. -->
       {#each (intent === null ? listRows : []) as row (row.key)}
-        <div class="list-entry" data-pin={"entry" in row && previewModel.pinned.includes(row.entry) ? entryKey(row.entry) : undefined} class:drag-active={dragged !== null && !dragOutside && "entry" in row && entryKey(row.entry) === dragged.target} animate:slide>
+        <div class="list-entry" data-row={row.key} data-pin={"entry" in row && previewModel.pinned.includes(row.entry) ? entryKey(row.entry) : undefined} class:drag-active={dragged !== null && !dragOutside && "entry" in row && entryKey(row.entry) === dragged.target} animate:slide>
         {#if "heading" in row}
           <div class="section-heading"><h2>{t(row.heading === "pinned" ? "list.pinned" : "list.notes")}</h2>{#if row.heading === "notes"}<NoteOrder />{/if}</div>
         {:else if "group" in row}
           {@const group = row.group}
           {@const breadcrumb = "folder" in group ? folderBreadcrumb(group.folder) : null}
-          <h2 class:folder-heading={"folder" in group}>
+          <h2 class:folder-heading={"folder" in group && !group.folder.includes("/")}>
             <button tabindex="-1" data-folder={"folder" in group ? group.folder : undefined}
               aria-current={active === group.key || undefined} aria-expanded={!row.collapsed}
               aria-label={`${groupLabel(group)}: ${row.collapsed ? t("group.expand", { count: row.hidden ?? 0 }) : t("group.collapse")}`}
@@ -3591,7 +3620,7 @@ onMount(() => {
               onclick={() => { void toggleGroup(group.key); }}
               oncontextmenu={(event) => { if ("folder" in group) openFolderMenu(event, group.folder); }}
               onkeydown={(event) => { if ("folder" in group) openFolderMenu(event, group.folder); }}>
-              {#if breadcrumb}<span class="breadcrumb-parent">{breadcrumb.parent}</span><span class="breadcrumb-leaf">{breadcrumb.leaf}</span>
+              {#if breadcrumb}<span class="folder-icon"><Icon name={row.collapsed ? "folder" : "folderOpen"} /></span><span class="breadcrumb-parent">{breadcrumb.parent}</span><span class="breadcrumb-leaf">{breadcrumb.leaf}</span>
               {:else}{groupLabel(group)}{/if}
               {#if row.collapsed}<span class="hidden-count">{row.hidden}</span>{/if}
             </button>
@@ -3707,7 +3736,14 @@ onMount(() => {
   .breadcrumb-leaf { color: var(--color-fg); }
   .folder-label.selected :is(.breadcrumb-parent, .breadcrumb-leaf) { color: inherit; }
   .hidden-count { margin-left: auto; padding-left: var(--space-2); color: var(--color-muted); }
-  .folder-label:not(.collapsed)::before { content: "\25be"; }
+  .folder-label:not(.collapsed)::before { content: "\25bc"; }
+  .folder-icon {
+    display: flex;
+    margin-right: var(--space-1);
+    color: var(--color-muted);
+    --size-icon: calc(var(--font-size-sm) * 1.25);
+  }
+  .folder-label.selected .folder-icon { color: inherit; }
   .folder-label.collapsed::before { width: var(--space-3); opacity: 1; }
   .folder-label::before {
     content: "\25b6";
