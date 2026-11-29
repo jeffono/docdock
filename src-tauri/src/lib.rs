@@ -138,6 +138,8 @@ pub fn run() {
         commands::notes_backfill_dates,
         commands::notes_rename,
         commands::notes_move,
+        commands::notes_archive,
+        commands::notes_unarchive,
         commands::notes_folders,
         commands::notes_create_folder,
         commands::notes_delete,

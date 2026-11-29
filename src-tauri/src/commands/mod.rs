@@ -328,6 +328,21 @@ pub fn notes_rename(
 pub fn notes_move(app: AppHandle, from: String, to: String, base: String) -> Result<(), Error> {
     crate::notes::move_note(&app, &from, &to, &base)
 }
+/// Moves a note into `_archived/`, keeping its folders, and removes its pinned items (decision 0016).
+#[tauri::command(async)]
+pub fn notes_archive(app: AppHandle, from: String, to: String, base: String) -> Result<(), Error> {
+    crate::notes::archive::archive(&app, &from, &to, &base)
+}
+/// Moves an archived note back out of `_archived/`; as Undo, its pinned items return.
+#[tauri::command(async)]
+pub fn notes_unarchive(
+    app: AppHandle,
+    from: String,
+    to: String,
+    base: String,
+) -> Result<(), Error> {
+    crate::notes::archive::unarchive(&app, &from, &to, &base)
+}
 #[tauri::command(async)]
 pub fn notes_folders(app: AppHandle) -> Result<Vec<crate::notes::FolderEntry>, Error> {
     crate::notes::folders(&app)
