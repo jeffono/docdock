@@ -2218,7 +2218,10 @@ async function archiveNote(card: Card) {
     movingPath = "";
   }
 }
-/** Undo of an archive or unarchive: the note goes back to the path it left, else a free name there. */
+/**
+ * Undo of an archive or unarchive: the note goes back to the path it left, else a free name there.
+ * Undoing an unarchive is a plain move, so pinned items follow rather than being removed again.
+ */
 async function undoMove(path: string, back: string, archived: boolean) {
   if (moving || blockFloatingChange(path)) return;
   moving = true;
@@ -2227,7 +2230,7 @@ async function undoMove(path: string, back: string, archived: boolean) {
     const to = await relocateNote(
       path,
       (taken) => movedPath(back, folderOf(back), taken),
-      archived ? notesUnarchive : notesArchive,
+      archived ? notesUnarchive : notesMove,
     );
     if (to === null) return;
     removed = null;

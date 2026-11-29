@@ -286,9 +286,9 @@ export const notesMove = (from: string, to: string, base: string) =>
 export const notesArchive = (from: string, to: string, base: string) =>
   invoke<void>("notes_archive", { from, to, base });
 /**
- * Moves an archived note back out of `_archived/` as `to`, its folders without `_archived/`. Back to
- * where an archive in this panel session took it from, it gets its pinned items again
- * (`pinnedNotRestored` if not).
+ * Moves an archived note back out of `_archived/` as `to`, its folders without `_archived/`. After an
+ * archive in this panel session, it gets its pinned items again under `to` (`pinnedNotRestored` if
+ * not).
  */
 export const notesUnarchive = (from: string, to: string, base: string) =>
   invoke<void>("notes_unarchive", { from, to, base });

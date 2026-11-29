@@ -395,8 +395,10 @@ actions use a fresh dry-run count before confirmation, then display the write re
   of `relocate` (`relocate_file`), which creates the missing folders above the target under the save
   lock once the base version matched; Rust refuses any other folder. The UI picks the path
   (`features/notes/archive.ts`) and rewrites links as for a move. Archiving removes the note's pinned
-  items and remembers the list's change until the panel hides (`forget_deleted`); unarchiving back to
-  that path, as Undo does, puts them back with `repin`. The UI closes the note's post-it.
+  items and remembers the list's change until the panel hides (`forget_deleted`, checked under its
+  lock so a late archive keeps no record); unarchiving it, as Undo does, puts them back with `repin`
+  under the name it took. Undo of an unarchive is a plain move back, so its pinned items follow. The
+  UI closes the note's post-it.
 - **Delete** goes to the Recycle Bin (`platform/recycle.rs`), whose copy is read back and kept in
   memory for Undo until the panel hides; meanwhile the path is reserved, so a late save cannot
   recreate it. Where the bin would delete for good (a vault, a network share, a full bin), the item

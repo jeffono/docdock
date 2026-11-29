@@ -50,6 +50,8 @@ fn archive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error
     {
         return Err(Error::InvalidPath);
     }
+    // A record taken after the panel hid (`forget`) would outlive the session that could undo it.
+    let session = deleted().session;
     relocate_file(root, from, to, base, true)?;
     let change = std::cell::RefCell::new(None);
     edit_pinned(root, |text| {
@@ -64,6 +66,11 @@ fn archive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error
         }
     })?;
     if let Some(pinned) = change.into_inner() {
+        // Held while inserting, so `forget_deleted` cannot clear in between.
+        let trash = deleted();
+        if trash.session != session {
+            return Ok(());
+        }
         let mut records = unpinned();
         records.retain(|r| r.root != root || !same_name(Path::new(&r.archived), Path::new(to)));
         records.push(Unpinned {
@@ -76,9 +83,9 @@ fn archive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error
     Ok(())
 }
 /// Moves the archived note `from` back as `to`, its path without `_archived/` (or a free name
-/// there), recreating missing folders, as `archive_in` moves it. Undo, back to the path an archive in
-/// this panel session took it from, puts its pinned items back (`PinnedNotRestored` if they cannot
-/// be); otherwise any pinned items of the archived note follow it.
+/// there), recreating missing folders, as `archive_in` moves it. After an archive in this panel
+/// session, as Undo, its pinned items come back under `to` (`PinnedNotRestored` if they cannot be);
+/// otherwise any pinned items of the archived note follow it.
 fn unarchive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error> {
     let Some((_, inside)) = from.split_once('/').filter(|_| archived(from)) else {
         return Err(Error::InvalidPath);
@@ -98,9 +105,12 @@ fn unarchive_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Err
             .map(|at| records.remove(at))
     };
     match record {
-        Some(record) if same_name(Path::new(&record.original), Path::new(to)) => {
+        // Back where it came from, or a free name beside it if that was taken meanwhile: its items
+        // return in place, under the name it took, without pinning the note that took the name.
+        Some(record) => {
             let (before, after) = record.pinned;
-            repin(root, to, false, &before, &after)
+            let at = |text: &str| pinned::rename(text, &record.original, to, ("", ""));
+            repin(root, to, false, &at(&before), &at(&after))
         }
         _ => edit_pinned(root, |text| pinned::rename(text, from, to, ("", ""))).map_err(|_| {
             eprintln!("[unarchive] pinned items not moved");
@@ -227,6 +237,29 @@ mod tests {
         );
         assert_eq!(unarchive(&root, "_archived/a.md", "a.md"), Ok(()));
         assert_eq!(fs::read_to_string(root.join(PINNED)).unwrap(), list);
+    }
+    #[test]
+    fn undoing_an_archive_to_a_free_name_pins_that_name_not_the_note_that_took_the_old_one() {
+        let _serial = deleting();
+        let t = Temp::new();
+        let (root, _) = pinned_setup(&t);
+        fs::write(root.join("a.md"), "body").unwrap();
+        fs::write(
+            root.join(PINNED),
+            "- [A](a.md)
+- [C](c.md)
+",
+        )
+        .unwrap();
+        assert_eq!(archive(&root, "a.md", "_archived/a.md"), Ok(()));
+        fs::write(root.join("a.md"), "newer").unwrap();
+        assert_eq!(unarchive(&root, "_archived/a.md", "a 2.md"), Ok(()));
+        assert_eq!(
+            fs::read_to_string(root.join(PINNED)).unwrap(),
+            "- [A](a%202.md)
+- [C](c.md)
+"
+        );
     }
     #[test]
     fn unarchiving_after_the_panel_hid_leaves_the_pinned_list_as_it_is() {
