@@ -832,13 +832,19 @@ pub fn float_set_text_scale(window: tauri::WebviewWindow, scale: f64) -> Result<
 pub fn float_set_collapsed(window: tauri::WebviewWindow, collapsed: bool) -> Result<(), Error> {
     crate::floating::set_collapsed(window.label(), collapsed)
 }
-/// Opens the post-it's note in the panel for editing.
+/// Asks the panel to act on the post-it's note: edit it, or an item of its card menu.
 #[tauri::command(async)]
-pub fn float_edit(
+pub fn float_note_action(
     window: tauri::WebviewWindow,
+    action: crate::dock::NoteAction,
     requests: State<'_, Sender<Request>>,
 ) -> Result<(), Error> {
-    crate::floating::edit(window.label(), &requests)
+    crate::floating::note_action(window.label(), action, &requests)
+}
+/// Whether the post-it's note is pinned, for its card menu.
+#[tauri::command(async)]
+pub fn float_pinned(app: AppHandle, window: tauri::WebviewWindow) -> Result<bool, Error> {
+    crate::floating::pinned(&app, window.label())
 }
 #[tauri::command(async)]
 pub fn float_drag(window: tauri::WebviewWindow) -> Result<(), Error> {

@@ -3018,6 +3018,20 @@ fn pinned_in(root: &Path) -> Result<Pinned, Error> {
 pub fn pinned(app: &AppHandle) -> Result<Pinned, Error> {
     pinned_in(&root(app)?)
 }
+/// Whether `_pinned.md` of the notes folder `identity`, while it is still the configured one, pins
+/// the note at `path`: by its exact target, as the panel's list matches its items.
+pub fn floating_pinned(
+    app: &AppHandle,
+    identity: &FolderIdentity,
+    path: &str,
+) -> Result<bool, Error> {
+    let root = root_matching(&config(app)?, identity)?;
+    Ok(read_pinned(&root)?.is_some_and(|(text, _)| {
+        pinned::parse(&text)
+            .iter()
+            .any(|item| item.kind == Kind::Note && item.target == path)
+    }))
+}
 /// `target` is a note's path (it must exist) or an http(s) URL. `title` is the link text.
 pub fn pin(app: &AppHandle, target: &str, title: &str) -> Result<Pinned, Error> {
     let root = root(app)?;

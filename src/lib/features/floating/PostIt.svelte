@@ -15,10 +15,10 @@ import {
   floatClipboardWrite,
   floatClose,
   floatDrag,
-  floatEdit,
   floatEndEdit,
   floatFinished,
   floatNote,
+  floatNoteAction,
   floatReady,
   floatSaveNote,
   floatSetCollapsed,
@@ -199,7 +199,7 @@ function run(effect: Effect) {
       call(floatClose);
       break;
     case "panel":
-      call(floatEdit);
+      call(() => floatNoteAction("edit"));
       break;
     case "render":
       void read();

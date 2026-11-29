@@ -26,7 +26,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::dock::{EditNoteRequest, Request};
+use crate::dock::{NoteAction, NoteRequest, Request};
 use crate::error::Error;
 use crate::floats::{self, Entry, Kind, MAX_FLOATING};
 use crate::i18n::Locale;
@@ -1897,20 +1897,41 @@ pub fn set_collapsed(label: &str, collapsed: bool) -> Result<(), Error> {
     Ok(())
 }
 
-/// Opens the post-it's note in the panel for editing, while the notes folder it opened on lasts.
-pub fn edit(label: &str, requests: &Sender<Request>) -> Result<(), Error> {
+/// Asks the panel to run `action` on the post-it's note, as for its card, while the notes folder it
+/// opened on lasts: "Open in panel" or an item of the post-it's card menu.
+pub fn note_action(
+    label: &str,
+    action: NoteAction,
+    requests: &Sender<Request>,
+) -> Result<(), Error> {
     let (kind, path, epoch) = with_live(label, |live| (live.kind, live.path.clone(), live.epoch))?;
     if kind != Kind::Note {
         return Err(Error::unexpected("command restricted to post-its"));
     }
     requests
-        .send(Request::EditNote(EditNoteRequest { path, epoch }))
+        .send(Request::Note(NoteRequest {
+            path,
+            epoch,
+            action,
+            summoned: false,
+        }))
         .map_err(Error::unexpected)
 }
 
-/// A post-it's request to edit, made on `epoch`, still names a note of the configured folder: no
-/// folder change came since, nor is one under way. The panel asks before opening it, since the
-/// request may reach it after another folder was chosen.
+/// Whether `_pinned.md` of the folder the post-it opened on pins its note, for its card menu.
+pub fn pinned(app: &AppHandle, label: &str) -> Result<bool, Error> {
+    let (kind, path, folder) = with_live(label, |live| {
+        (live.kind, live.path.clone(), live.folder.clone())
+    })?;
+    if kind != Kind::Note {
+        return Err(Error::unexpected("command restricted to post-its"));
+    }
+    crate::notes::floating_pinned(app, &folder, &path)
+}
+
+/// A post-it's request about its note (`note_action`), made on `epoch`, still names a note of the
+/// configured folder: no folder change came since, nor is one under way. The panel asks before
+/// acting on it, since the request may reach it after another folder was chosen.
 pub fn edit_current(epoch: u64) -> bool {
     registry().current(epoch)
 }

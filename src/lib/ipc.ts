@@ -421,14 +421,24 @@ export type NotesChanges = { renames: [string, string][] };
 export const onNotesChanged = (handler: (changes: NotesChanges) => void): Promise<UnlistenFn> =>
   listen<NotesChanges>("notes-changed", (event) => handler(event.payload));
 
-/** A post-it asked to edit its note: the panel took focus and opens it in the editor. */
+/** What a post-it asks the panel to do with its note: "Open in panel" (`edit`) or a card menu item. */
+export type NoteAction =
+  | "edit"
+  | "rename"
+  | "pin"
+  | "unpin"
+  | "move"
+  | "archive"
+  | "addDates"
+  | "delete";
 /**
- * A post-it asks to edit its note `path`, from the notes folder of floating windows' `epoch`:
- * `floatingEditCurrent` tells whether that folder is still the configured one.
+ * A post-it asks the panel to run `action` on its note `path`, from the notes folder of floating
+ * windows' `epoch`: `floatingEditCurrent` tells whether that folder is still the configured one.
+ * `summoned`: the panel took focus for it (all but `pin` and `unpin`), so the UI shows the notes.
  */
-export type EditNoteRequest = { path: string; epoch: number };
-export const onPanelEditNote = (handler: (request: EditNoteRequest) => void): Promise<UnlistenFn> =>
-  listen<EditNoteRequest>("panel-edit-note", (event) => handler(event.payload));
+export type NoteRequest = { path: string; epoch: number; action: NoteAction; summoned: boolean };
+export const onPanelNote = (handler: (request: NoteRequest) => void): Promise<UnlistenFn> =>
+  listen<NoteRequest>("panel-note", (event) => handler(event.payload));
 
 /** The panel finished sliding out of sight, ending the panel session it carries. */
 export const onPanelHidden = (handler: (session: number) => void): Promise<UnlistenFn> =>
@@ -652,8 +662,11 @@ export const floatSetTextScale = (scale: number) => invoke<void>("float_set_text
 /** Collapses a post-it to its title bar, keeping its top, or expands it back. */
 export const floatSetCollapsed = (collapsed: boolean) =>
   invoke<void>("float_set_collapsed", { collapsed });
-/** Opens a post-it's note in the panel for editing. */
-export const floatEdit = () => invoke<void>("float_edit");
+/** Asks the panel to run `action` on a post-it's note, as for its card ("Open in panel": `edit`). */
+export const floatNoteAction = (action: NoteAction) =>
+  invoke<void>("float_note_action", { action });
+/** Whether a post-it's note is pinned, for its card menu. */
+export const floatPinned = () => invoke<boolean>("float_pinned");
 /** Moves the window with the pointer; call while the primary button is down. */
 export const floatDrag = () => invoke<void>("float_drag");
 /** Signals that a newly created post-it painted its first frame so its drag ghost can hide. */

@@ -21,9 +21,9 @@ import {
   floatingReleaseEdits,
   onExitCancelled,
   onExitRequested,
-  onPanelEditNote,
   onPanelFocus,
   onPanelHidden,
+  onPanelNote,
   onPanelPinned,
   onPanelSearch,
   onPanelTabShape,
@@ -214,16 +214,17 @@ onMount(() => {
     }
   });
   const toggle = onToggleMode((step) => stepCurrentTab(step, true));
-  // A post-it asked to edit its note; the panel already took focus. One from a folder no longer
-  // chosen leaves the panel as it is.
-  const editNote = onPanelEditNote((request) => {
+  // A post-it asked to act on its note, as its card menu does, or to edit it; the panel already
+  // took focus unless the action needs none. One from a folder no longer chosen leaves the panel
+  // as it is.
+  const noteAction = onPanelNote((request) => {
     void action(
       floatingEditCurrent(request.epoch).then(async (current) => {
         if (!current) return;
-        if (activeTab !== "notes" || preferences || article)
+        if (request.summoned && (activeTab !== "notes" || preferences || article))
           await switchTab("notes", { shouldFocus: true });
         await tick();
-        await notes.editNote(request);
+        await notes.noteAction(request);
       }),
     );
   });
@@ -323,7 +324,7 @@ onMount(() => {
       toggle,
       hidden,
       search,
-      editNote,
+      noteAction,
       exit,
       cancelled,
       activationChanged,

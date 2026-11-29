@@ -5,7 +5,6 @@ import { dateTime, errorText, t } from "../../i18n";
 import {
   type CaptureChoice,
   clipboardWrite,
-  type EditNoteRequest,
   floatingClosePath,
   floatingDragEnd,
   floatingDragStart,
@@ -20,6 +19,7 @@ import {
   type Leftover,
   type Listing,
   type Note,
+  type NoteRequest,
   type NotesChanges,
   type NotesFolder,
   notesArchive,
@@ -168,6 +168,7 @@ import {
 } from "./listing";
 import MovePicker from "./MovePicker.svelte";
 import { repairTags, retitle } from "./markdown";
+import NoteMenu, { type NoteMenuAction } from "./NoteMenu.svelte";
 import NoteOrder from "./NoteOrder.svelte";
 import { orderHits } from "./order";
 import { grouping, loadNoteOrder, noteOrder, recordFrontmatterDates } from "./order-store";
@@ -1643,6 +1644,9 @@ async function editTitle(path: string) {
     await edit(path);
   }
   if (!editing || selected !== path) return;
+  await focusTitle();
+}
+async function focusTitle() {
   await tick();
   const input = list?.querySelector<HTMLInputElement>(".card.editing .rename input");
   input?.focus();
@@ -2711,23 +2715,88 @@ function toggleNoteFloating(card: Card) {
     error = errorText(e);
   });
 }
+/** Runs a card menu item on `card`, from its menu or its post-it's. */
+function cardAction(card: Card, action: NoteMenuAction) {
+  switch (action) {
+    case "rename":
+      return void editTitle(card.hit.path);
+    case "pin":
+    case "unpin":
+      return void pinOrUnpin(card);
+    case "move":
+      return void moveNote(card);
+    case "archive":
+      return void archiveNote(card);
+    case "float":
+      return toggleNoteFloating(card);
+    case "addDates":
+      return void addDates(card.hit.path);
+    case "delete":
+      return void deleteNote(card);
+  }
+}
 /**
- * A post-it asked to edit its note: the panel, already focused, shows it expanded in the editor,
- * leaving the page, the reader view and any other note being edited. A request that reaches the
- * panel after another folder was chosen, or while one is, names a note of the folder before: it is
- * dropped. Checked after leaving the editor, which may wait for the user, against the generation
- * taken before asking: a folder chosen after the answer bumps it, and `edit` drops the note.
+ * The card of the note at `path`, as Rust spells it, whether the list shows it or not (a search, a
+ * collapsed group or the archive may hide it): a post-it acts on its note as on its card.
  */
-export async function editNote({ path, epoch }: EditNoteRequest) {
-  if (editing && normalizePath(selected) === normalizePath(path)) {
+function noteCard(path: string): Card | undefined {
+  const key = normalizePath(path);
+  const note = notes.find((entry) => normalizePath(entry.path) === key);
+  if (!note) return;
+  const shown = cardFor(note.path);
+  if (shown) return shown;
+  const entry = folderIndex.index.get(note.path);
+  return {
+    hit: {
+      path: note.path,
+      title: entry?.title ?? note.name,
+      tags: entry?.tags ?? [],
+      url: entry?.url,
+      modified: entry?.modified ?? note.modified,
+      snippet: null,
+    },
+    pinned: pinned.items.some((item) => item.kind === "note" && item.target === note.path),
+    level: "line",
+    gone: false,
+  };
+}
+/**
+ * A post-it asked to act on its note: to edit it ("Open in panel"), or an item of its card menu,
+ * run as from the note's card. A request that reaches the panel after another folder was chosen,
+ * or while one is, names a note of the folder before: the caller drops it. Pin and Unpin say which
+ * one the post-it showed, so a panel that has not heard of a change yet does not undo it.
+ */
+export async function noteAction({ path, epoch, action }: NoteRequest) {
+  if (action === "edit" || action === "rename")
+    return editFromFloat(path, epoch, action === "rename");
+  const card = noteCard(path);
+  if (!card) return;
+  if (action === "pin" || action === "unpin")
+    return cardAction({ ...card, pinned: action === "unpin" }, action);
+  cardAction(card, action);
+}
+/**
+ * Shows the post-it's note expanded in the editor, leaving the page, the reader view and any other
+ * note being edited; with `title`, in its title field, as F2 does. The folder is checked again after
+ * leaving the editor, which may wait for the user, against the generation taken before asking: a
+ * folder chosen after the answer bumps it, and `edit` drops the note.
+ */
+async function editFromFloat(path: string, epoch: number, title: boolean) {
+  if (title && blockFloatingChange(path)) return;
+  const current = () => editing && normalizePath(selected) === normalizePath(path);
+  if (current() && !title) {
     editor?.focus();
     return;
   }
-  if (!(await leaveEditor())) return;
-  const since = generation;
-  if (!(await floatingEditCurrent(epoch))) return;
-  await openInEditor(path, since);
-  if (since === generation) reveal(path);
+  if (!current()) {
+    if (!(await leaveEditor())) return;
+    if (title && blockFloatingChange(path)) return;
+    const since = generation;
+    if (!(await floatingEditCurrent(epoch))) return;
+    await openInEditor(path, since);
+    if (since === generation) reveal(path);
+  }
+  if (title && current()) await focusTitle();
 }
 
 let tools = $state<HTMLElement>();
@@ -3308,18 +3377,15 @@ onMount(() => {
 <Menu bind:this={cardMenu} label={t("menu.label")} ontoggle={(open) => { if (!open) menuCard = null; }}>
   {#if menuCard}
     {@const card = menuCard}
-    {@const blocked = editingInFloat(card.hit.path)}
-    {#if blocked}<p>{t("floating.editing")}</p>{/if}
-    <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => editTitle(card.hit.path)}>{t("menu.rename")}<kbd>F2</kbd></button>
-    <button role="menuitem" tabindex="-1" onclick={() => pinOrUnpin(card)}>{t(card.pinned ? "menu.unpin" : "menu.pin")}<kbd>Ctrl+D</kbd></button>
-    <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => moveNote(card)}>{t("menu.move")}<kbd>Ctrl+M</kbd></button>
-    <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => archiveNote(card)}>{t(isArchived(card.hit.path) ? "menu.unarchive" : "menu.archive")}</button>
-    <button role="menuitem" tabindex="-1" onclick={() => toggleNoteFloating(card)}>{t(noteFloats(card) ? "float.unfloat" : "float.open")}</button>
-    {#if folderIndex.index.get(card.hit.path)?.missingDates}
-      <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => addDates(card.hit.path)}>{t("dates.add")}</button>
-    {/if}
-    <hr />
-    <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => deleteNote(card)}>{t("menu.delete")}<kbd>Ctrl+Delete</kbd></button>
+    <NoteMenu
+      pinned={card.pinned}
+      archived={isArchived(card.hit.path)}
+      floating={noteFloats(card)}
+      missingDates={!!folderIndex.index.get(card.hit.path)?.missingDates}
+      blocked={editingInFloat(card.hit.path)}
+      {datesBusy}
+      onaction={(action) => cardAction(card, action)}
+    />
   {/if}
 </Menu>
 
