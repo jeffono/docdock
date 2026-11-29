@@ -395,11 +395,13 @@ actions use a fresh dry-run count before confirmation, then display the write re
   new folder (`movedLinks` in `features/notes/links.ts`), as an edit in the editor or a versioned save
   that never recreates the note. Links in other notes are not rewritten.
 - **Folder move** (`notes/folder_move.rs`): one directory rename under the save lock into an existing
-  folder, never over a taken name (the UI then tries " 2" and so on), into itself or below (also
-  through a short-name alias), into or out of `_archived`, or onto a path a deleted note keeps for
-  Undo. Pinned items, collapsed card and group keys follow; so do post-its and floating images inside,
-  through the floating worker, whose rename pairs may name a folder. The panel leaves an editor on a
-  note inside first and refuses while a post-it edits one. Each moved note's relative links are
+  folder, never over a taken name (the UI then tries " 2" and so on), into itself or below, into or
+  out of `_archived` (source and target parent must not be short-name aliases), while it holds or
+  would take a path a deleted note keeps for Undo, or while any editor holds a note inside: the
+  move runs holding the editors' registry (`floating::with_folder_unedited`), so no edit lease starts
+  meanwhile, and answers `folderEditing`. Pinned items, collapsed card and group keys follow; so do
+  post-its and floating images inside, through the floating worker, whose rename pairs may name a
+  folder. The panel leaves an editor on a note inside first and refuses while a post-it edits one. Each moved note's relative links are
   rewritten with `movedLinks` given the moved folder, so links between notes inside keep reaching
   each other; links in other notes are not rewritten, as for a note.
 - **Archive** ([0016](decisions/0016-archived-notes.md)): `notes/archive.rs` moves a note into

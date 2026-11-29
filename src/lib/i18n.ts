@@ -529,6 +529,7 @@ const en = {
     "This item is no longer in the trash: it was restored or deleted, perhaps on another computer.",
   "error.pinnedNotRestored":
     "The note was restored, but the pinned list could not follow; pin it again.",
+  "error.folderEditing": "A note in this folder is being edited; finish editing and try again.",
   "error.invalidUrl": "Invalid address: {detail}",
   "error.searchPathInvalid": "These search terms would change the path of your custom search URL.",
   "error.urlNotAllowed": "Address not allowed: {url}",
@@ -1085,6 +1086,7 @@ const ptBR: Record<MessageKey, string> = {
     "Este item não está mais na lixeira: foi restaurado ou excluído, talvez em outro computador.",
   "error.pinnedNotRestored":
     "A nota foi restaurada, mas a lista de fixados não acompanhou; fixe-a de novo.",
+  "error.folderEditing": "Uma nota desta pasta está em edição; termine a edição e tente de novo.",
   "error.invalidUrl": "Endereço inválido: {detail}",
   "error.searchPathInvalid":
     "Esses termos de busca alterariam o caminho da sua URL de busca personalizada.",

@@ -37,11 +37,13 @@ fn move_folder_in(root: &Path, from: &str, to: &str) -> Result<(), Error> {
     let (source, target) = (checked(from, |_| true)?, checked(to, |_| true)?);
     {
         let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-        // Undo of a deleted note writes it back at its path, which the folder would then hold.
-        let reserved = deleted()
-            .notes
-            .iter()
-            .any(|d| d.root == root && moved_into(&d.path, to, to).is_some());
+        // Undo of a deleted note writes it back at its path: one the folder would then hold, or one
+        // inside the folder, whose old place would be gone.
+        let reserved = deleted().notes.iter().any(|d| {
+            d.root == root
+                && (moved_into(&d.path, to, to).is_some()
+                    || moved_into(&d.path, from, from).is_some())
+        });
         if reserved {
             return Err(Error::RenameConflict);
         }
@@ -53,20 +55,28 @@ fn move_folder_in(root: &Path, from: &str, to: &str) -> Result<(), Error> {
         }
         // Keep its parents held; the folder itself must be free to move.
         held.pop();
-        let (folder, _held_target) = hold_folder(root, target.parent().unwrap_or(Path::new("")))?;
-        // An alias could still name a folder below the one moved.
-        if folder.canonicalize()?.starts_with(&real) {
+        let parent = target.parent().unwrap_or(Path::new(""));
+        let (folder, _held_target) = hold_folder(root, parent)?;
+        // As for the source: a short-name alias could name `.docdock`, `_archived`, a folder below
+        // the one moved or one a deleted note reserves, past the checks on the name as written.
+        // The root itself is held as its canonical form already.
+        if !parent.as_os_str().is_empty() && !same_name(&folder, &folder.canonicalize()?) {
             return Err(Error::InvalidPath);
         }
         let target = folder.join(target.file_name().ok_or(Error::InvalidPath)?);
-        // Without replacing, `MoveFileExW` refuses a taken name.
-        if let Err(error) = platform::move_new(&source, &target) {
-            return Err(if exists(&target) {
-                Error::RenameConflict
-            } else {
-                error.into()
-            });
-        }
+        // Holding the editors' registry through the move: no editor holds a note inside, and none
+        // can start one until it ends.
+        crate::floating::with_folder_unedited(from, || {
+            // Without replacing, `MoveFileExW` refuses a taken name.
+            platform::move_new(&source, &target).map_err(|error| {
+                if exists(&target) {
+                    Error::RenameConflict
+                } else {
+                    error.into()
+                }
+            })
+        })
+        .ok_or(Error::FolderEditing)??;
     }
     // Best effort: a lost collapsed state only shows a card open or a group expanded.
     let _ = update_collapsed(root, |collapsed| {
@@ -207,6 +217,21 @@ mod tests {
         fs::write(t.0.join("x/b/n.md"), "deleted").unwrap();
         assert_eq!(delete(&t.0, &t.0.join("bin"), "x/b/n.md"), Ok(true));
         fs::remove_dir(t.0.join("x/b")).unwrap();
+        assert_eq!(
+            move_folder_in(&t.0, "a/b", "x/b"),
+            Err(Error::RenameConflict)
+        );
+        assert!(t.0.join("a/b").is_dir());
+        forget_deleted();
+    }
+    #[test]
+    fn a_folder_holding_a_deleted_note_kept_for_undo_stays_for_its_undo() {
+        let _serial = deleting();
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("a/b")).unwrap();
+        fs::create_dir(t.0.join("x")).unwrap();
+        fs::write(t.0.join("a/b/n.md"), "deleted").unwrap();
+        assert_eq!(delete(&t.0, &t.0.join("bin"), "a/b/n.md"), Ok(true));
         assert_eq!(
             move_folder_in(&t.0, "a/b", "x/b"),
             Err(Error::RenameConflict)

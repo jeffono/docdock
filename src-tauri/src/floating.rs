@@ -571,11 +571,26 @@ impl Registry {
     }
 
     fn with_unedited<T>(&self, path: &str, write: impl FnOnce() -> T) -> Option<T> {
-        if self.panel_editing.as_deref().is_some_and(|p| same(p, path))
+        self.with_unedited_where(|edited| same(edited, path), write)
+    }
+    /// As `with_unedited`, for every note below `folder`.
+    fn with_folder_unedited<T>(&self, folder: &str, write: impl FnOnce() -> T) -> Option<T> {
+        self.with_unedited_where(
+            |path| crate::notes::moved_into(path, folder, folder).is_some(),
+            write,
+        )
+    }
+    /// As `with_unedited`, for every note `edited` that `covers` accepts.
+    fn with_unedited_where<T>(
+        &self,
+        covers: impl Fn(&str) -> bool,
+        write: impl FnOnce() -> T,
+    ) -> Option<T> {
+        if self.panel_editing.as_deref().is_some_and(&covers)
             || self
                 .live
                 .iter()
-                .any(|live| live.editing && same(&live.path, path))
+                .any(|live| live.editing && covers(&live.path))
         {
             None
         } else {
@@ -1103,6 +1118,10 @@ pub fn editing_paths() -> Vec<String> {
 /// Called under `SAVING`; holding the registry through the write prevents a new edit lease.
 pub(crate) fn with_unedited<T>(path: &str, write: impl FnOnce() -> T) -> Option<T> {
     registry().with_unedited(path, write)
+}
+/// As `with_unedited`, for every note below `folder`: no editor holds one while the folder moves.
+pub(crate) fn with_folder_unedited<T>(folder: &str, write: impl FnOnce() -> T) -> Option<T> {
+    registry().with_folder_unedited(folder, write)
 }
 
 fn unlock(app: &AppHandle) {
@@ -3070,6 +3089,17 @@ mod tests {
             None::<()>
         );
         assert_eq!(registry.with_unedited("other.md", || true), Some(true));
+    }
+
+    #[test]
+    fn a_folder_with_a_note_a_post_it_edits_does_not_move() {
+        let mut registry = post_its(&["Inbox/sub/a.md"]);
+        assert!(begins(&mut registry, "float-1"));
+        assert_eq!(
+            registry.with_folder_unedited("inbox", || panic!("edited folder moved")),
+            None::<()>
+        );
+        assert_eq!(registry.with_folder_unedited("Inbox2", || true), Some(true));
     }
 
     #[test]
