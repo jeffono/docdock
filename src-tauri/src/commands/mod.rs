@@ -323,10 +323,17 @@ pub fn notes_rename(
 ) -> Result<(), Error> {
     crate::notes::rename_note(&app, &from, &to, &base, (&title.0, &title.1))
 }
-/// Moves a note to `to`, in another folder, as `notes_rename` does.
+/// Moves a note to `to`, in another folder, as `notes_rename` does; `create`, for an Undo, creates
+/// that folder again if it is gone.
 #[tauri::command(async)]
-pub fn notes_move(app: AppHandle, from: String, to: String, base: String) -> Result<(), Error> {
-    crate::notes::move_note(&app, &from, &to, &base)
+pub fn notes_move(
+    app: AppHandle,
+    from: String,
+    to: String,
+    base: String,
+    create: bool,
+) -> Result<(), Error> {
+    crate::notes::move_note(&app, &from, &to, &base, create)
 }
 /// Moves a note into `_archived/`, keeping its folders, and removes its pinned items (decision 0016).
 #[tauri::command(async)]
@@ -352,10 +359,16 @@ pub fn notes_create_folder(app: AppHandle, path: String) -> Result<(), Error> {
     crate::notes::create_folder(&app, &path)
 }
 /// Moves the folder `from` with everything in it to `to`, a new name in another existing folder, as
-/// `notes_move` does a note.
+/// `notes_move` does a note; `undo`, the identity answered by the move this takes back. Answers the
+/// folder's identity, for its Undo.
 #[tauri::command(async)]
-pub fn notes_move_folder(app: AppHandle, from: String, to: String) -> Result<(), Error> {
-    crate::notes::folder_move::move_folder(&app, &from, &to)
+pub fn notes_move_folder(
+    app: AppHandle,
+    from: String,
+    to: String,
+    undo: Option<String>,
+) -> Result<Option<String>, Error> {
+    crate::notes::folder_move::move_folder(&app, &from, &to, undo.as_deref())
 }
 /// Deletes a folder and everything in it at once, as `notes_delete` does a note.
 #[tauri::command(async)]

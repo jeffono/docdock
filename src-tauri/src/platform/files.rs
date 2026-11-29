@@ -161,6 +161,22 @@ pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     unsafe { MoveFileExW(&from, &to, MOVEFILE_WRITE_THROUGH) }.map_err(os_error)
 }
 
+/// The volume and file index of an open file or folder: they follow it through renames and moves on
+/// its volume, and another item that takes its path later has others.
+pub fn file_id(file: &File) -> io::Result<String> {
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle lives as long as `file`, and `info` is a valid out parameter.
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+        .map_err(os_error)?;
+    Ok(format!(
+        "{:08x}-{:08x}{:08x}",
+        info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow
+    ))
+}
+
 /// The failure of a rename while another handle is open on the file, or below the folder, renamed.
 pub fn in_use(error: &io::Error) -> bool {
     use windows::Win32::Foundation::ERROR_ACCESS_DENIED;

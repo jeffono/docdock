@@ -395,13 +395,22 @@ actions use a fresh dry-run count before confirmation, then display the write re
   new folder (`movedLinks` in `features/notes/links.ts`), as an edit in the editor or a versioned save
   that never recreates the note. Links in other notes are not rewritten.
 - **Undo of a move**, of a note or a folder, as of an archive, lives in the UI's notice until the panel
-  hides (`removed.moved`, `undoMove` in `Notes.svelte`): the same move back (`relocateNote`,
-  `relocateFolder`) to the path left, or a free name there, so pinned items, collapsed state and
-  floating windows follow as for any move; Rust keeps nothing for it. The notice also holds each link
-  rewrite the move made, the text before and after; `revertedLinks` puts the text from before back
-  while the note still holds what the move wrote, and otherwise recomputes its links, keeping a later
-  edit. Either is a versioned save, or an edit in the editor, so a change made since is never
-  overwritten. The texts are dropped with the notice, and with every note's when the folder goes away.
+  hides (`removed.moved`, `undoMove` in `Notes.svelte`), and a move that ends after the panel hid or
+  the folder changed shows none: the same move back (`relocateNote`, `relocateFolder`) to the path
+  left, or a free name there, so pinned items, collapsed state and floating windows follow as for any
+  move; Rust keeps nothing for it. The folders above that path are created again if removed since,
+  as Unarchive does (`create` of `relocate_file`, `undo` of `move_folder_in`). The notice holds what
+  tells the item moved from another that took its path since, and Undo refuses that one
+  (`movedSince`): for a folder, its file identity (volume and file index, which a move keeps), checked
+  by Rust under the save lock; for a note, its creation time, checked by the UI before the versioned
+  move, since a save replaces the file (`ReplaceFileW`) and keeps only that. Windows gives a note
+  created within 15 s where another left the same creation time (tunneling), so such a note passes.
+  The notice also holds each link rewrite the move made, the text before and after with the note's
+  path and folder before; `revertedLinks` puts the text from before back, pointed from the free name
+  if Undo took one, while the note still holds what the move wrote, and otherwise recomputes its
+  links, keeping a later edit. Either is a versioned save, or an edit in the editor, so a change made
+  since is never overwritten. The texts are dropped with the notice, and with every note's when the
+  folder goes away.
 - **The rename itself** (`move_patiently`) waits for the app's own reads below the notes folder
   (`READING`, taken around listing and reading notes and images): Windows refuses to rename a folder
   while any handle is open below it (`ERROR_ACCESS_DENIED`, on NTFS as on a vault mounted by WinFsp),

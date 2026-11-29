@@ -274,10 +274,11 @@ export const notesRename = (from: string, to: string, base: string, title: [stri
   invoke<void>("notes_rename", { from, to, base, title });
 /**
  * Moves a note to `to` in another existing folder, as `notesRename` does, keeping the link text of its
- * pinned items. Hidden folders and the note's own folder are refused.
+ * pinned items. Hidden folders and the note's own folder are refused. `create`, for the Undo of a
+ * move: the folder is created again if it was removed since.
  */
-export const notesMove = (from: string, to: string, base: string) =>
-  invoke<void>("notes_move", { from, to, base });
+export const notesMove = (from: string, to: string, base: string, create = false) =>
+  invoke<void>("notes_move", { from, to, base, create });
 /**
  * Moves a note into `_archived/` as `to`, keeping its folders (`a/n.md` to `_archived/a/n.md`, or a
  * free name there), as `notesMove` does, and removes its pinned items (decision 0016).
@@ -300,10 +301,12 @@ export const notesCreateFolder = (path: string) => invoke<void>("notes_create_fo
  * Moves the folder `from` with everything in it to `to`, a new name in another existing folder: a
  * taken name answers `renameConflict`; itself, a folder below it and `_archived` are refused. Pinned
  * items and collapsed state follow, as do post-its and floating images. `pinnedNotRenamed`: the folder
- * moved but its pinned items did not.
+ * moved but its pinned items did not. Answers the folder's identity where it went, null if unknown.
+ * `undo`, that identity, makes it the Undo of that move: `movedSince` unless the same folder is still
+ * at `from`, and the folders above `to` are created again if removed since.
  */
-export const notesMoveFolder = (from: string, to: string) =>
-  invoke<void>("notes_move_folder", { from, to });
+export const notesMoveFolder = (from: string, to: string, undo: string | null = null) =>
+  invoke<string | null>("notes_move_folder", { from, to, undo });
 /**
  * Where a deleted note or folder went. `undo`: `notesUndoDelete` can bring the note back from the
  * Recycle Bin until the panel closes. `trash`: the Recycle Bin could not take it, as on an encrypted

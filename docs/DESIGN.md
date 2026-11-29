@@ -307,8 +307,10 @@ notes differ only in section and starting state.
   and an edited note stays in its editor. Folders a move leaves empty stay. An amber `Notice` with a
   folder icon, a neutral Undo and a quiet close says "“title” moved to “folder”." and behaves as the
   delete notice; Undo, until the panel hides, takes the note back to its folder (" 2" if its name was
-  taken meanwhile) with its pinned items and floating window, and its links as they were, unless it
-  was edited since: then only its links are pointed back. It selects the note. `_archived` and its
+  taken meanwhile, the folder created again if removed) with its pinned items and floating window,
+  and its links as they were, unless it was edited since: then only its links are pointed back. It
+  selects the note. A note moved away or replaced by another since is not taken: an error says Undo
+  can no longer take it back, and the notice closes. `_archived` and its
   folders are not listed, nor offered to create: Archive and Unarchive take notes there.
 - **Moving a folder:** "Move folder", or Ctrl+M on a selected folder label, opens the same picker,
   "Move “path”", without the folder itself and its subfolders. The folder goes whole with its notes,

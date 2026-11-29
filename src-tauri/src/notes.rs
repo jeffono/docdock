@@ -1360,11 +1360,12 @@ fn rename_note_in(
     if Path::new(from).parent() != Path::new(to).parent() {
         return Err(Error::InvalidPath);
     }
-    relocate(root, from, to, base, title)
+    relocate(root, from, to, base, title, false)
 }
-/// Moves the note `from` to `to`, in another folder that exists and is not hidden, keeping the link
-/// text of its pinned items. See `relocate`.
-fn move_note_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error> {
+/// Moves the note `from` to `to`, in another folder that is not hidden, keeping the link text of its
+/// pinned items. See `relocate`. The folder must exist, unless `create`, for the Undo of a move: then
+/// the missing folders are created inside `root`, as Unarchive does.
+fn move_note_in(root: &Path, from: &str, to: &str, base: &str, create: bool) -> Result<(), Error> {
     let folder = Path::new(to).parent().unwrap_or(Path::new(""));
     let hidden = folder
         .components()
@@ -1374,20 +1375,22 @@ fn move_note_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Err
         return Err(Error::InvalidPath);
     }
     // An empty new title never replaces a link text.
-    relocate(root, from, to, base, ("", ""))
+    relocate(root, from, to, base, ("", ""), create)
 }
 /// Moves the note `from` to `to`, never over another file: a taken name answers `RenameConflict`, as
 /// do a note that no longer holds `base` and a path a deleted note reserves. A case-only change renames
 /// the same file. Pinned items of `from` follow it; `title` is the old and new title for their link
-/// text. If they cannot, the answer is `PinnedNotRenamed`: the note is moved all the same.
+/// text. If they cannot, the answer is `PinnedNotRenamed`: the note is moved all the same. `create`
+/// as for `relocate_file`.
 fn relocate(
     root: &Path,
     from: &str,
     to: &str,
     base: &str,
     title: (&str, &str),
+    create: bool,
 ) -> Result<(), Error> {
-    relocate_file(root, from, to, base, false)?;
+    relocate_file(root, from, to, base, create)?;
     // The move happened: a failure here must say so, since `from` no longer exists to retry.
     edit_pinned(root, |text| pinned::rename(text, from, to, title)).map_err(|_| {
         eprintln!("[move] pinned items not moved");
@@ -1458,9 +1461,15 @@ pub fn rename_note(
     follow(&root, from, to, &renamed);
     renamed
 }
-pub fn move_note(app: &AppHandle, from: &str, to: &str, base: &str) -> Result<(), Error> {
+pub fn move_note(
+    app: &AppHandle,
+    from: &str,
+    to: &str,
+    base: &str,
+    create: bool,
+) -> Result<(), Error> {
     let root = root(app)?;
-    let moved = move_note_in(&root, from, to, base);
+    let moved = move_note_in(&root, from, to, base, create);
     follow(&root, from, to, &moved);
     moved
 }
@@ -6283,7 +6292,7 @@ mod tests {
     }
     fn moving(root: &Path, from: &str, to: &str) -> Result<(), Error> {
         let base = version(&fs::read(root.join(from)).unwrap());
-        move_note_in(root, from, to, &base)
+        move_note_in(root, from, to, &base, false)
     }
     #[test]
     fn moving_never_takes_a_name_in_the_target_folder() {
@@ -6294,6 +6303,18 @@ mod tests {
         assert_eq!(moving(&t.0, "a.md", "sub/a.md"), Err(Error::RenameConflict));
         assert_eq!(fs::read_to_string(t.0.join("a.md")).unwrap(), "a");
         assert_eq!(fs::read_to_string(t.0.join("sub/A.md")).unwrap(), "b");
+    }
+    #[test]
+    fn moving_back_as_undo_creates_again_the_folder_the_note_left() {
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("a")).unwrap();
+        fs::create_dir(t.0.join("x")).unwrap();
+        fs::write(t.0.join("a/n.md"), "body").unwrap();
+        assert_eq!(moving(&t.0, "a/n.md", "x/n.md"), Ok(()));
+        fs::remove_dir(t.0.join("a")).unwrap();
+        let base = version(b"body");
+        assert_eq!(move_note_in(&t.0, "x/n.md", "a/n.md", &base, true), Ok(()));
+        assert_eq!(fs::read_to_string(t.0.join("a/n.md")).unwrap(), "body");
     }
     #[test]
     fn moving_waits_a_moment_for_another_process_to_close_the_note() {
@@ -6312,7 +6333,7 @@ mod tests {
             thread::sleep(Duration::from_millis(150));
             drop(open);
         });
-        assert_eq!(move_note_in(&t.0, "a.md", "sub/a.md", &base), Ok(()));
+        assert_eq!(move_note_in(&t.0, "a.md", "sub/a.md", &base, false), Ok(()));
         held.join().unwrap();
         assert_eq!(
             fs::read_to_string(t.0.join("sub/a.md")).unwrap(),
@@ -7014,7 +7035,7 @@ mod tests {
             assert!(restore_pinned_in(&root, &store).is_err());
             assert!(paste_image_in(&root, "a.md", png).is_err());
             assert!(restore_in(&root, "a.md.1-1.docdock-bak", "r").is_err());
-            assert!(move_note_in(&root, "a.md", "sub/a.md", "v").is_err());
+            assert!(move_note_in(&root, "a.md", "sub/a.md", "v", false).is_err());
             assert!(rename_note_in(&root, "a.md", "b.md", "v", ("", "")).is_err());
             let created: Vec<_> = fs::read_dir(&t.0)
                 .unwrap()
