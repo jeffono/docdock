@@ -161,6 +161,14 @@ pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     unsafe { MoveFileExW(&from, &to, MOVEFILE_WRITE_THROUGH) }.map_err(os_error)
 }
 
+/// The failure of a rename while another handle is open on the file, or below the folder, renamed.
+pub fn in_use(error: &io::Error) -> bool {
+    use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
+    [ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION]
+        .map(|code| Some(code.0 as i32))
+        .contains(&error.raw_os_error())
+}
+
 /// Opens `path` for reading and deletion without sharing: no other handle was open, and none can be
 /// opened while the file lives. `None` when another handle is open.
 pub fn open_exclusive(path: &Path) -> io::Result<Option<File>> {

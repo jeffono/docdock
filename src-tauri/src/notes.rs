@@ -18,7 +18,7 @@ use std::{
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
     sync::{
-        Mutex,
+        Mutex, RwLock, RwLockReadGuard,
         atomic::{AtomicU64, Ordering},
         mpsc::Sender,
     },
@@ -892,6 +892,7 @@ pub fn shown_change(root: &Path, path: &Path) -> bool {
 /// permission or `System Volume Information` at a drive root, hides only what it holds: it is
 /// answered instead of failing the walk. `dir` itself failing is an error.
 fn walk(dir: &Path, visit: &mut impl FnMut(&fs::DirEntry, bool)) -> Result<Vec<PathBuf>, Error> {
+    let _reading = reading();
     let mut skipped = Vec::new();
     walk_entries(fs::read_dir(dir)?, visit, &mut skipped)?;
     Ok(skipped)
@@ -1053,6 +1054,7 @@ fn read_resolved(
     limit: fn(u64) -> Result<(), Error>,
 ) -> Result<(PathBuf, Vec<u8>), Error> {
     let target = resolve_below(real, relative, allowed)?;
+    let _reading = reading();
     let mut file = platform::open_plain_file(&target)?;
     if platform::final_path(&file)? != target {
         return Err(Error::OutsideFolder);
@@ -1097,6 +1099,7 @@ fn read_many(root: &Path, paths: &[String]) -> Vec<NoteText> {
     let Ok(root) = root.canonicalize() else {
         return Vec::new();
     };
+    let _reading = reading();
     paths
         .iter()
         .filter_map(|relative| {
@@ -1115,6 +1118,39 @@ pub fn texts(app: &AppHandle, paths: &[String]) -> Result<Vec<NoteText>, Error> 
 }
 /// Serializes saves so the conflict check and the write are not interleaved within the app.
 static SAVING: Mutex<()> = Mutex::new(());
+/// The app's own reads below the notes folder: listing, notes and images. Windows refuses to rename a
+/// folder while a handle is open below it (`ERROR_ACCESS_DENIED`, on NTFS as on a vault mounted by
+/// WinFsp), and reads that a save sets off, such as the listing and texts reread on its change event
+/// or the images of the card it leaves, overlap a move started right after. A move takes this for
+/// writing once it holds `SAVING`, so it waits for those reads and holds new ones back. Readers take
+/// it only around the disk access, without taking any other lock meanwhile, and never twice.
+static READING: RwLock<()> = RwLock::new(());
+fn reading() -> RwLockReadGuard<'static, ()> {
+    READING.read().unwrap_or_else(|e| e.into_inner())
+}
+/// The longest pause between the attempts of `move_patiently`; they add up to about 1.5 s.
+const MOVE_PATIENCE: Duration = Duration::from_millis(800);
+/// `platform::move_new` for a note or folder the app moves, while no read of its own is open
+/// (`READING`). Retried for a moment while another process still has a file below `from` open, such
+/// as a scanner or indexer opening the note just saved, or a vault's file system still closing it: a
+/// taken name is never retried.
+fn move_patiently(from: &Path, to: &Path) -> io::Result<()> {
+    let _reads = READING.write().unwrap_or_else(|e| e.into_inner());
+    let mut pause = Duration::from_millis(50);
+    loop {
+        match platform::move_new(from, to) {
+            Err(error)
+                if pause <= MOVE_PATIENCE
+                    && platform::in_use(&error)
+                    && (!exists(to) || same_name(from, to)) =>
+            {
+                thread::sleep(pause);
+                pause *= 2;
+            }
+            moved => return moved,
+        }
+    }
+}
 /// Counts the folders chosen, under `SAVING`, so work that started on the folder before a choice
 /// can tell once it holds the lock.
 static CHOSEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1386,7 +1422,7 @@ fn relocate_file(root: &Path, from: &str, to: &str, base: &str, create: bool) ->
         let target = folder.join(target.file_name().ok_or(Error::InvalidPath)?);
         // Without replacing, `MoveFileExW` refuses a taken name and allows a case-only change.
         if target != source
-            && let Err(error) = platform::move_new(&source, &target)
+            && let Err(error) = move_patiently(&source, &target)
         {
             return Err(if exists(&target) && !same_name(&source, &target) {
                 Error::RenameConflict
@@ -6212,6 +6248,30 @@ mod tests {
         assert_eq!(moving(&t.0, "a.md", "sub/a.md"), Err(Error::RenameConflict));
         assert_eq!(fs::read_to_string(t.0.join("a.md")).unwrap(), "a");
         assert_eq!(fs::read_to_string(t.0.join("sub/A.md")).unwrap(), "b");
+    }
+    #[test]
+    fn moving_waits_a_moment_for_another_process_to_close_the_note() {
+        let t = Temp::new();
+        fs::create_dir(t.0.join("sub")).unwrap();
+        fs::write(t.0.join("a.md"), "just saved").unwrap();
+        let base = version(b"just saved");
+        // As a scanner opening the note just saved without sharing its deletion.
+        let open = std::os::windows::fs::OpenOptionsExt::share_mode(
+            fs::OpenOptions::new().read(true),
+            1, // FILE_SHARE_READ
+        )
+        .open(t.0.join("a.md"))
+        .unwrap();
+        let held = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            drop(open);
+        });
+        assert_eq!(move_note_in(&t.0, "a.md", "sub/a.md", &base), Ok(()));
+        held.join().unwrap();
+        assert_eq!(
+            fs::read_to_string(t.0.join("sub/a.md")).unwrap(),
+            "just saved"
+        );
     }
     #[test]
     fn moving_takes_the_pinned_items_along_and_keeps_their_text() {

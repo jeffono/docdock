@@ -394,6 +394,13 @@ actions use a fresh dry-run count before confirmation, then display the write re
   while a move runs, so none reaches the old path. A move rewrites the note's relative links for its
   new folder (`movedLinks` in `features/notes/links.ts`), as an edit in the editor or a versioned save
   that never recreates the note. Links in other notes are not rewritten.
+- **The rename itself** (`move_patiently`) waits for the app's own reads below the notes folder
+  (`READING`, taken around listing and reading notes and images): Windows refuses to rename a folder
+  while any handle is open below it (`ERROR_ACCESS_DENIED`, on NTFS as on a vault mounted by WinFsp),
+  and a save sets off such reads, the listing and texts reread on its change event and the images of
+  the card it leaves, which would overlap a move started right after leaving the editor. Another
+  process opening the file just saved, such as a scanner, is waited for about 1.5 s; a taken name
+  never is.
 - **Folder move** (`notes/folder_move.rs`): one directory rename under the save lock into an existing
   folder, never over a taken name (the UI then tries " 2" and so on), into itself or below, into or
   out of `_archived` (source and target parent must not be short-name aliases), while it holds or

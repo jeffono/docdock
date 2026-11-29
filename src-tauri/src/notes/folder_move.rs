@@ -67,8 +67,9 @@ fn move_folder_in(root: &Path, from: &str, to: &str) -> Result<(), Error> {
         // Holding the editors' registry through the move: no editor holds a note inside, and none
         // can start one until it ends.
         crate::floating::with_folder_unedited(from, || {
-            // Without replacing, `MoveFileExW` refuses a taken name.
-            platform::move_new(&source, &target).map_err(|error| {
+            // Without replacing, `MoveFileExW` refuses a taken name. Waiting for a file inside to close
+            // holds the registry for at most `MOVE_PATIENCE`'s sum.
+            move_patiently(&source, &target).map_err(|error| {
                 if exists(&target) {
                     Error::RenameConflict
                 } else {
@@ -238,6 +239,25 @@ mod tests {
         );
         assert!(t.0.join("a/b").is_dir());
         forget_deleted();
+    }
+    #[test]
+    fn a_folder_moves_once_a_file_another_process_held_open_inside_closes() {
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("a/b")).unwrap();
+        fs::create_dir(t.0.join("x")).unwrap();
+        fs::write(t.0.join("a/b/n.md"), "just saved").unwrap();
+        // As a scanner opening the note just saved; Windows refuses the folder's rename meanwhile.
+        let open = fs::File::open(t.0.join("a/b/n.md")).unwrap();
+        let held = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(open);
+        });
+        assert_eq!(move_folder_in(&t.0, "a/b", "x/b"), Ok(()));
+        held.join().unwrap();
+        assert_eq!(
+            fs::read_to_string(t.0.join("x/b/n.md")).unwrap(),
+            "just saved"
+        );
     }
     #[test]
     fn pinned_items_and_collapsed_state_inside_follow_the_folder() {
