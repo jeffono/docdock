@@ -54,14 +54,18 @@ export function movedLinks(
   return out;
 }
 
-/** A note's text before a move rewrote its links, and the text the move wrote. */
-export type LinkRewrite = { before: string; after: string };
+/**
+ * A note's text before a move rewrote its links, at `path`, and the text the move wrote; `folder`, the
+ * folder's path before, when the note moved with it.
+ */
+export type LinkRewrite = { before: string; after: string; path: string; folder?: string };
 
 /**
  * The text that takes back a move's link rewrite, for a note holding `text` moved back from `from` to
- * `to` (and `folder` as for `movedLinks`): its exact text from before the move while it still holds
- * what the move wrote, so nothing the move changed is spelled differently; otherwise its links
- * recomputed for where it is back, keeping any later edit.
+ * `to` (and `folder` as for `movedLinks`). While it still holds what the move wrote: its exact text
+ * from before the move, so nothing the move changed is spelled differently, pointed from `to` when
+ * that is a free name rather than the path it left. Otherwise its links recomputed for where it is
+ * back, keeping any later edit.
  */
 export function revertedLinks(
   text: string,
@@ -70,8 +74,10 @@ export function revertedLinks(
   to: string,
   folder?: { from: string; to: string },
 ): string {
-  if (rewrite && text === rewrite.after) return rewrite.before;
-  return movedLinks(text, from, to, folder);
+  if (!rewrite || text !== rewrite.after) return movedLinks(text, from, to, folder);
+  // Back at its own path, this is `before` itself.
+  const back = folder && rewrite.folder !== undefined && { from: rewrite.folder, to: folder.to };
+  return movedLinks(rewrite.before, rewrite.path, to, back || undefined);
 }
 
 /** A segment as the reader gets it: Markdown escapes and entities, then percent-encoding. */

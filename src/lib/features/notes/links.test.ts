@@ -98,16 +98,27 @@ describe("revertedLinks", () => {
   // Moving back recomputes "./a.png" as "a.png": only the text kept from before spells it as written.
   const before = "![](./a.png) [o](../o.md)";
   const moved = movedLinks(before, "x/n.md", "y/z/n.md");
+  const rewrite = { before, after: moved, path: "x/n.md" };
 
   it("restores the exact text from before the move while the note holds what the move wrote", () => {
     expect(movedLinks(moved, "y/z/n.md", "x/n.md")).not.toBe(before);
-    expect(revertedLinks(moved, { before, after: moved }, "y/z/n.md", "x/n.md")).toBe(before);
+    expect(revertedLinks(moved, rewrite, "y/z/n.md", "x/n.md")).toBe(before);
   });
 
   it("recomputes the links of a note edited since, keeping the edit", () => {
     const edited = `${moved}\nAdded later.`;
-    expect(revertedLinks(edited, { before, after: moved }, "y/z/n.md", "x/n.md")).toBe(
+    expect(revertedLinks(edited, rewrite, "y/z/n.md", "x/n.md")).toBe(
       "![](a.png) [o](../o.md)\nAdded later.",
+    );
+  });
+
+  it("points the text from before at the folder's free name when its own was taken", () => {
+    const before = "[c](../b/c.md) [o](../o.md)";
+    const moved = movedLinks(before, "a/b/n.md", "x/b/n.md", { from: "a/b", to: "x/b" });
+    const rewrite = { before, after: moved, path: "a/b/n.md", folder: "a/b" };
+    const back = { from: "x/b", to: "a/b 2" };
+    expect(revertedLinks(moved, rewrite, "x/b/n.md", "a/b 2/n.md", back)).toBe(
+      "[c](c.md) [o](../o.md)",
     );
   });
 });

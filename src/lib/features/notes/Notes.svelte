@@ -2295,7 +2295,7 @@ async function relocateNote(
             const applied = rewrite((text) => {
               const next = relink(text, from, to);
               if (next === text) return null;
-              links[to] = { before: text, after: next };
+              links[to] = { before: text, after: next, path: from };
               return next;
             });
             if (!applied) delete links[to];
@@ -2323,7 +2323,7 @@ async function relocateNote(
     // A conflict: the note changed since it was read, and that change is kept as it is.
     if ((await notesRewrite(to, next, note.version)).status === "conflict")
       error = t("move.linksKept");
-    else links[to] = { before: note.text, after: next };
+    else links[to] = { before: note.text, after: next, path: from };
   }
   return { to, links };
 }
@@ -2645,7 +2645,7 @@ async function relocateFolder(
       if (next === note.text) continue;
       // A conflict: the note changed since it was read, and that change is kept as it is.
       if ((await notesRewrite(at, next, note.version)).status === "conflict") kept = true;
-      else links[at] = { before: note.text, after: next };
+      else links[at] = { before: note.text, after: next, path: from, folder: path };
     } catch {
       kept = true;
     }
