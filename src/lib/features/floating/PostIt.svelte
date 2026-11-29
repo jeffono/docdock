@@ -108,6 +108,8 @@ function apply(update: FloatUpdate) {
   ) {
     opacityOpen = false;
   }
+  // Esc reaches a reading post-it only through Rust: it closes the menu too.
+  if (update.escapeRevision !== escapeRevision) closeMenu();
   escapeRevision = update.escapeRevision;
   // A window that starts or stops letting clicks through waits for the pointer to come back.
   if (update.clickThrough !== clickThrough) hovered = false;

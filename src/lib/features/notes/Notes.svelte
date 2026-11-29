@@ -2765,8 +2765,15 @@ function noteCard(path: string): Card | undefined {
  * run as from the note's card. A request that reaches the panel after another folder was chosen,
  * or while one is, names a note of the folder before: the caller drops it. Pin and Unpin say which
  * one the post-it showed, so a panel that has not heard of a change yet does not undo it.
+ * Menu items are checked again here, after the waits on the way: the folder must still be the
+ * post-it's, and a post-it must still show `path`, so a note renamed meanwhile, or another note that
+ * took its old name, is never acted on.
  */
 export async function noteAction({ path, epoch, action }: NoteRequest) {
+  if (action !== "edit") {
+    if (!(await floatingEditCurrent(epoch))) return;
+    if (!floatingPaths.has(normalizePath(path))) return;
+  }
   if (action === "edit" || action === "rename")
     return editFromFloat(path, epoch, action === "rename");
   const card = noteCard(path);
