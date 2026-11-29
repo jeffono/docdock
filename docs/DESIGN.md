@@ -210,13 +210,22 @@ notes differ only in section and starting state.
 - **Date groups:** off by default; only unfiltered Notes ordered by date. Name order keeps the choice
   but disables the item with a hint. Quiet, regular-weight sentence-case labels: Today, Yesterday,
   Previous 7 days, Previous 30 days, earlier months of this year, then earlier years, by local
-  calendar date; ascending order puts older groups first. Not selectable.
+  calendar date; ascending order puts older groups first. Arrows select date labels too.
 - **Folder groups:** off by default; unfiltered Notes in any order. Root notes first without a label,
-  then each folder labeled with its path, a subfolder after its parent. Labels appear for folders with
+  then each folder labeled with its breadcrumb, a subfolder after its parent. Ancestor segments and
+  separators use `--color-muted`, the leaf uses `--color-fg`, without tree indentation. A
+  `--space-3` vertical gap separates folder groups. Labels appear for folders with
   notes at any depth (pinned included) or completely empty ones, not for folders holding only other
   files. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
   `--space-3` inset on hover, focus or selection, accent when selected. A label's menu (right click,
   Shift+F10, Menu key) has "Delete folder" (see "Deleting").
+- **Collapsing groups:** click, Enter or Space toggles a selected folder or date label; Right expands
+  and Left collapses. Collapsed labels keep their triangle visible and show the total hidden note
+  count muted at the right. A folder hides direct notes and all descendant folder groups; expanding
+  it preserves each child's collapse choice. Pins remain visible. State follows the notes folder
+  across restarts, and folder keys follow renames and deletes. Section jumps reach collapsed labels
+  so their notes can be revealed; expanded sections still land on their first note. Search ignores
+  collapse choices. Collapsing first saves any active editor and aborts if saving fails.
 - **Unreadable folders:** an amber `Notice` under the search bar says "Some folders could not be
   opened, so their notes may be missing or out of date.", with the paths muted below; notes known from
   them stay. Its close button folds it into a quiet alert icon at the end of the bar, after "+", which
@@ -331,31 +340,31 @@ notes differ only in section and starting state.
 - **Esc** leaves one layer at a time: the image preview, editing, then back to the bar with its text
   selected, then from the bar it closes the panel.
 
-| Shortcut                  | Action                                                                                                 |
-| ------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Ctrl+Tab / Ctrl+Shift+Tab | Cycle Notes / Scratchpad / Browser                                                                     |
-| ↑ / ↓                     | Select a card, folder label or row; on a long expanded card, first scroll about three lines to its end |
-| Alt+↑ / Alt+↓             | Select the previous / next item directly                                                               |
-| Alt+Shift+↑ / Alt+Shift+↓ | Move the selected pinned item up / down                                                                |
-| Ctrl+↑ / Ctrl+↓           | Jump to the first note of the previous / next section (Pinned, Notes, each group); list focus only     |
-| PgUp / PgDn               | Scroll the list by about one screen                                                                    |
-| → / ←                     | Open / close one level: line, preview, expanded                                                        |
-| Enter                     | Expand the selected item, run "Create", or remove a selected missing pinned item                       |
-| Delete                    | Remove the selected missing pinned item                                                                |
-| Ctrl+Delete               | Delete the selected note; outside text fields                                                          |
-| Ctrl+M                    | Move the selected note to a folder; from the search bar or the list                                    |
-| Shift+F10 / Menu          | Open the selected note or folder menu                                                                  |
-| Space                     | On a focused grid thumbnail, show or hide it beside the panel                                          |
-| Ctrl+Enter                | Create a note with the exact typed text                                                                |
-| Ctrl+D                    | Toggle pin on the selected card from search or the list; in the editor, see below                      |
-| Ctrl+Shift+D              | Toggle the panel pin                                                                                   |
-| Ctrl+,                    | Open / close Preferences                                                                               |
-| Ctrl+/                    | Open / close the shortcut sheet                                                                        |
-| Ctrl+E                    | Toggle editing on the selected card                                                                    |
-| F2                        | Rename the selected card                                                                               |
-| Ctrl+F                    | Focus the search bar and select its text; the editor finds in the note first                           |
-| Esc                       | Leave editing; next, return to the bar and select its text; from the bar, close                        |
-| Ctrl+Alt+Space (default)  | Open and go to the search bar with its text selected; from the search bar, close                       |
+| Shortcut                  | Action                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Ctrl+Tab / Ctrl+Shift+Tab | Cycle Notes / Scratchpad / Browser                                                                          |
+| ↑ / ↓                     | Select a card, folder/date label or row; on a long expanded card, first scroll about three lines to its end |
+| Alt+↑ / Alt+↓             | Select the previous / next item directly                                                                    |
+| Alt+Shift+↑ / Alt+Shift+↓ | Move the selected pinned item up / down                                                                     |
+| Ctrl+↑ / Ctrl+↓           | Jump to the previous / next section (first note, or collapsed label); list focus only                       |
+| PgUp / PgDn               | Scroll the list by about one screen                                                                         |
+| → / ←                     | Expand / collapse a group, or open / close one card level: line, preview, expanded                          |
+| Enter                     | Toggle a group, expand the selected item, run "Create", or remove a missing pinned item                     |
+| Delete                    | Remove the selected missing pinned item                                                                     |
+| Ctrl+Delete               | Delete the selected note; outside text fields                                                               |
+| Ctrl+M                    | Move the selected note to a folder; from the search bar or the list                                         |
+| Shift+F10 / Menu          | Open the selected note or folder menu                                                                       |
+| Space                     | Toggle a selected group; on a focused grid thumbnail, show or hide it beside the panel                      |
+| Ctrl+Enter                | Create a note with the exact typed text                                                                     |
+| Ctrl+D                    | Toggle pin on the selected card from search or the list; in the editor, see below                           |
+| Ctrl+Shift+D              | Toggle the panel pin                                                                                        |
+| Ctrl+,                    | Open / close Preferences                                                                                    |
+| Ctrl+/                    | Open / close the shortcut sheet                                                                             |
+| Ctrl+E                    | Toggle editing on the selected card                                                                         |
+| F2                        | Rename the selected card                                                                                    |
+| Ctrl+F                    | Focus the search bar and select its text; the editor finds in the note first                                |
+| Esc                       | Leave editing; next, return to the bar and select its text; from the bar, close                             |
+| Ctrl+Alt+Space (default)  | Open and go to the search bar with its text selected; from the search bar, close                            |
 
 ### Search filters
 

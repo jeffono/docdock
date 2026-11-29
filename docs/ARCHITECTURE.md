@@ -458,7 +458,13 @@ times and `notes_texts`; it tracks `hasGallery` using `markdown.ts`'s `hasImageG
 about tags or text is persisted. `query.ts` parses free text, `#tag`, `date:`, `is:link` and
 `has:gallery` tokens (rules in "Search filters" in `docs/DESIGN.md`). `features/notes/list.ts` is
 the pure
-model of cards, sections and keyboard actions; `Notes.svelte` runs the effects. The edited card keeps a
+model of cards, sections and keyboard actions; `Notes.svelte` runs the effects. `grouping.ts` splits
+folder breadcrumbs and defines segment-boundary ancestry. `list.ts` filters collapsed groups, counts
+hidden unpinned notes across descendants, and keeps an active editor mounted. Folder and date labels
+are navigation keys; section jumps include collapsed groups. `notes.rs` atomically stores the set of
+collapse keys in `.docdock/collapsed-groups.json`, beside pinned `collapsed.json`, under a dedicated
+mutex and the trusted root guard (0009). Folder deletion drops descendant keys; watcher folder rename
+pairs remap them, including empty folders. Global settings hold no folder names. The edited card keeps a
 fixed key, so pinning, a `_pinned.md` change or a rename moves it instead of rebuilding the editor.
 `tauri.conf.json` disables native file-drop interception so HTML drag and drop works.
 

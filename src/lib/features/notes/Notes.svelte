@@ -24,6 +24,7 @@ import {
   type NotesFolder,
   notesBackfillDates,
   notesChoose,
+  notesCollapsedGroups,
   notesCreateFolder,
   notesCreateWithImage,
   notesDelete,
@@ -42,6 +43,7 @@ import {
   notesRewrite,
   notesSave,
   notesSendPending,
+  notesSetGroupCollapsed,
   notesTexts,
   notesTrashRestore,
   notesTrust,
@@ -116,7 +118,13 @@ import {
 import Editor from "./Editor.svelte";
 import { folderAction, folderNotice } from "./folder-state";
 import { seedDates } from "./frontmatter-dates";
-import { dateHeadings, folderOf } from "./grouping";
+import {
+  type DateGroup,
+  dateHeadings,
+  type FolderGroup,
+  folderBreadcrumb,
+  folderOf,
+} from "./grouping";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
 import { movedLinks } from "./links";
 import {
@@ -728,12 +736,42 @@ const previewModel = $derived.by(() => {
   entries.splice(to, 0, ...entries.splice(from, 1));
   return { ...model, pinned: entries };
 });
+function groupLabel(group: DateGroup | FolderGroup): string {
+  if ("folder" in group) return group.folder;
+  return group.kind === "calendarMonth"
+    ? new Intl.DateTimeFormat(undefined, { month: "long" }).format(group.date)
+    : group.kind === "year"
+      ? String(new Date(group.date).getFullYear())
+      : t(`group.${group.kind}`);
+}
+let collapsedGroups = $state<Set<string>>(new Set());
+let togglingGroup = false;
+let collapseRevision = 0;
+async function toggleGroup(key: string, collapsed = !collapsedGroups.has(key)) {
+  if (togglingGroup) return;
+  togglingGroup = true;
+  const current = generation;
+  try {
+    if (!(await leaveEditor()) || current !== generation) return;
+    const stored = await notesSetGroupCollapsed(key, collapsed);
+    if (current !== generation) return;
+    collapseRevision++;
+    collapsedGroups = new Set(stored);
+    selection = key;
+    list?.focus({ preventScroll: true });
+  } catch (e) {
+    error = errorText(e);
+  } finally {
+    togglingGroup = false;
+  }
+}
 const listRows = $derived(
   rows(
     previewModel,
     editing ? selected : "",
     headings,
     $grouping === "folder" && !query.trim() ? folders : undefined,
+    collapsedGroups,
   ),
 );
 const noteKeys = $derived(browser || intent !== null || !ready ? [] : navKeys(model, listRows));
@@ -747,12 +785,15 @@ const active = $derived(
     : barDefault(inputQuery, browser, ready ? defaultKey(model, query) : "", shownWebItems),
 );
 
+const selectedGroup = $derived(listRows.find((row) => "group" in row && row.group.key === active));
+
 /** What a screen reader hears when the selection changes. */
 const announced = $derived.by(() => {
   const webEntry = shownWebItems.find((entry) => entry.key === active);
   if (webEntry) return webLabel(webEntry);
   if (active === "create" && model.create !== null) return t("list.create", { text: model.create });
-  if (active.startsWith("folder:")) return active.slice(7);
+  const groupRow = listRows.find((row) => "group" in row && row.group.key === active);
+  if (groupRow && "group" in groupRow) return groupLabel(groupRow.group);
   const entry = [...model.pinned, ...model.notes].find((e) => entryKey(e) === active);
   if (!entry) return "";
   return isMissing(entry) ? `${entry.title}, ${t("card.missing")}` : entry.hit.title;
@@ -825,6 +866,7 @@ async function reloadContents(current: number) {
  * what menus, selection and drags still point at.
  */
 function forget() {
+  collapsedGroups = new Set();
   notes = [];
   listing = { notes: [], skipped: [] };
   folders = [];
@@ -870,12 +912,22 @@ async function refresh(value: NotesFolder | null) {
  * secondary: a failure must not hide readable notes.
  */
 async function relist(stale = () => false) {
-  const [found, directories] = await settledRead(
-    () => Promise.all([notesList(), notesFolders().catch(() => [])]),
+  const revision = collapseRevision;
+  const [found, directories, collapsed] = await settledRead(
+    () =>
+      Promise.all([
+        notesList(),
+        notesFolders().catch(() => []),
+        notesCollapsedGroups().catch((e) => {
+          if (!stale()) error = errorText(e);
+          return [];
+        }),
+      ]),
     () => knownChanges,
   );
   if (stale()) return;
   const retained = unreadKnown(notes, found);
+  if (revision === collapseRevision) collapsedGroups = new Set(collapsed);
   listing = found;
   notes = [...found.notes, ...retained];
   folders = folderLabels(notes, directories);
@@ -2715,6 +2767,11 @@ function listKey(event: KeyboardEvent, inBar: boolean) {
       if (modified || event.altKey) return;
       // In the bar the arrows move the caret; they open and close only from its natural place, the end.
       if (inBar && !caretAtEnd(event)) return;
+      if (selectedGroup && "group" in selectedGroup) {
+        event.preventDefault();
+        void toggleGroup(selectedGroup.group.key, event.key === "ArrowLeft");
+        return;
+      }
       const card = cardFor(active);
       const level = card && (event.key === "ArrowRight" ? deeper(card) : shallower(card));
       if (!card || !level) return;
@@ -2722,8 +2779,18 @@ function listKey(event: KeyboardEvent, inBar: boolean) {
       void setLevel(card, level);
       return;
     }
+    case " ":
+      if (inBar || modified || event.altKey || !selectedGroup || !("group" in selectedGroup))
+        return;
+      event.preventDefault();
+      void toggleGroup(selectedGroup.group.key);
+      return;
     case "Enter": {
       event.preventDefault();
+      if (!modified && !event.altKey && selectedGroup && "group" in selectedGroup) {
+        void toggleGroup(selectedGroup.group.key);
+        return;
+      }
       if (event.ctrlKey) {
         if (!browser && intent === null && ready && query.trim()) void create(creationText(query));
         return;
@@ -3384,14 +3451,21 @@ onMount(() => {
           <div class="section-heading"><h2>{t(row.heading === "pinned" ? "list.pinned" : "list.notes")}</h2>{#if row.heading === "notes"}<NoteOrder />{/if}</div>
         {:else if "group" in row}
           {@const group = row.group}
-          {#if "folder" in group}
-            <h2><button tabindex="-1" data-folder={group.folder} aria-current={active === group.key || undefined} class="folder-label" class:selected={active === group.key} {@attach (element) => { if (active === group.key) element.scrollIntoView({ block: "nearest" }); }} onclick={() => { selection = group.key; }} oncontextmenu={(event) => openFolderMenu(event, group.folder)} onkeydown={(event) => openFolderMenu(event, group.folder)}>{group.folder}</button></h2>
-          {:else}
-          <h2>{group.kind === "calendarMonth"
-            ? new Intl.DateTimeFormat(undefined, { month: "long" }).format(group.date)
-            : group.kind === "year" ? new Date(group.date).getFullYear()
-            : t(`group.${group.kind}`)}</h2>
-          {/if}
+          {@const breadcrumb = "folder" in group ? folderBreadcrumb(group.folder) : null}
+          <h2 class:folder-heading={"folder" in group}>
+            <button tabindex="-1" data-folder={"folder" in group ? group.folder : undefined}
+              aria-current={active === group.key || undefined} aria-expanded={!row.collapsed}
+              aria-label={`${groupLabel(group)}: ${row.collapsed ? t("group.expand", { count: row.hidden ?? 0 }) : t("group.collapse")}`}
+              class="folder-label" class:selected={active === group.key} class:collapsed={row.collapsed}
+              {@attach (element) => { if (active === group.key) element.scrollIntoView({ block: "nearest" }); }}
+              onclick={() => { void toggleGroup(group.key); }}
+              oncontextmenu={(event) => { if ("folder" in group) openFolderMenu(event, group.folder); }}
+              onkeydown={(event) => { if ("folder" in group) openFolderMenu(event, group.folder); }}>
+              {#if breadcrumb}<span class="breadcrumb-parent">{breadcrumb.parent}</span><span class="breadcrumb-leaf">{breadcrumb.leaf}</span>
+              {:else}{groupLabel(group)}{/if}
+              {#if row.collapsed}<span class="hidden-count">{row.hidden}</span>{/if}
+            </button>
+          </h2>
         {:else if isMissing(row.entry)}
           {@const entry = row.entry}
           {@const current = active === entry.target}
@@ -3480,7 +3554,8 @@ onMount(() => {
 
 <style>
   .folder-label {
-    display: inline-flex;
+    display: flex;
+    width: 100%;
     align-items: center;
     border: 0;
     border-radius: var(--radius-sm);
@@ -3492,6 +3567,12 @@ onMount(() => {
     cursor: default;
     transition: color var(--duration);
   }
+  .folder-heading { margin-top: var(--space-3); }
+  .breadcrumb-parent { color: var(--color-muted); white-space: pre-wrap; }
+  .breadcrumb-leaf { color: var(--color-fg); }
+  .hidden-count { margin-left: auto; padding-left: var(--space-2); color: var(--color-muted); }
+  .folder-label:not(.collapsed)::before { content: "\25be"; }
+  .folder-label.collapsed::before { width: var(--space-3); opacity: 1; }
   .folder-label::before {
     content: "\25b6";
     width: 0;

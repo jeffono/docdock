@@ -416,7 +416,7 @@ describe("section jumps", () => {
     expect(jumpSection(folders, "folder:Projects", 1)).toBe("Projects/a.md");
     expect(jumpSection(folders, "folder:Projects", -1)).toBe("root.md");
   });
-  it("selects the first note of a non-selectable date group", () => {
+  it("selects the first note of an expanded date group", () => {
     const dated = rows(
       model,
       "",
@@ -509,14 +509,14 @@ describe("kept expanded note", () => {
   });
 });
 
-it("date headings stay out of keyboard navigation while the edited note keeps its path", () => {
+it("date headings join keyboard navigation while the edited note keeps its path", () => {
   const model = buildList({ ...base, pinned: [item("a.md")], expanded: "c.md", editing: true });
   const visible = rows(
     model,
     "c.md",
     new Map([["b.md", { key: "today", kind: "today", date: 1 }]]),
   );
-  expect(navKeys(model, visible)).toEqual(["a.md", "b.md", "c.md"]);
+  expect(navKeys(model, visible)).toEqual(["a.md", "today", "b.md", "c.md"]);
 });
 
 it("pinned web links match is:link and free text, and are excluded by gallery, tag or date filters", () => {
@@ -559,4 +559,60 @@ it("pinned web links stay visible for invalid or still-completing filter tokens"
       }).pinned,
     ),
   ).toEqual([url]);
+});
+
+// A collapsed parent must hide descendants once, without hiding a similarly prefixed sibling.
+it("folder collapse cascades and counts all unpinned descendants", () => {
+  const model = buildList({
+    ...base,
+    hits: ["a/direct.md", "a/b/nested.md", "a-x/other.md", "a/pin.md"].map(hit),
+    pinned: [item("a/pin.md")],
+  });
+  const visible = rows(
+    model,
+    "",
+    new Map(),
+    ["a", "a/b", "a-x"],
+    new Set(["folder:a", "folder:a/b"]),
+  );
+  expect(navKeys(model, visible)).toEqual(["a/pin.md", "folder:a", "folder:a-x", "a-x/other.md"]);
+  expect(visible.find((row) => "group" in row && row.group.key === "folder:a")).toMatchObject({
+    hidden: 2,
+    collapsed: true,
+  });
+});
+it("expanding a parent preserves its child's collapsed state", () => {
+  const model = buildList({ ...base, hits: [hit("a/direct.md"), hit("a/b/nested.md")] });
+  const visible = rows(model, "", new Map(), ["a", "a/b"], new Set(["folder:a/b"]));
+  expect(navKeys(model, visible)).toEqual(["folder:a", "a/direct.md", "folder:a/b"]);
+});
+it("date collapse hides only that date and remains a section jump destination", () => {
+  const model = buildList(base);
+  const visible = rows(
+    model,
+    "",
+    new Map([
+      ["a.md", { key: "today", kind: "today", date: 0 }],
+      ["c.md", { key: "yesterday", kind: "yesterday", date: 0 }],
+    ]),
+    undefined,
+    new Set(["today"]),
+  );
+  expect(navKeys(model, visible)).toEqual(["today", "yesterday", "c.md"]);
+  expect(visible.find((row) => "group" in row && row.group.key === "today")).toMatchObject({
+    hidden: 2,
+  });
+  expect(jumpSection(visible, "c.md", -1)).toBe("today");
+  expect(jumpSection(visible, "today", 1)).toBe("c.md");
+});
+it("search rows ignore stored folder collapse and keep an active editor mounted", () => {
+  const model = buildList({ ...base, hits: [hit("a/note.md")] });
+  expect(navKeys(model, rows(model, "", new Map(), undefined, new Set(["folder:a"])))).toEqual([
+    "a/note.md",
+  ]);
+  expect(
+    rows(model, "a/note.md", new Map(), ["a"], new Set(["folder:a"])).some(
+      (row) => row.key === "editing",
+    ),
+  ).toBe(true);
 });

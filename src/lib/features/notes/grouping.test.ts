@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Note, NoteOrder } from "../../ipc";
-import { dateHeadings } from "./grouping";
+import { dateHeadings, folderBreadcrumb } from "./grouping";
 import { buildList, rows } from "./list";
 import { orderHits } from "./order";
 import type { Hit } from "./search";
@@ -182,4 +182,12 @@ test("creation grouping uses effective creation before filesystem creation", () 
   expect(dateHeadings([note], listed, "created-desc", true, "", now).get(note.path)?.key).toBe(
     "year:2020",
   );
+});
+
+test("breadcrumbs split at the last segment without losing ancestor names", () => {
+  expect(folderBreadcrumb("Finance/Tax/2026")).toEqual({
+    parent: "Finance / Tax / ",
+    leaf: "2026",
+  });
+  expect(folderBreadcrumb("Finance")).toEqual({ parent: "", leaf: "Finance" });
 });
