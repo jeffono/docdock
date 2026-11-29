@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import Icon from "../../ui/Icon.svelte";
 import { placeNear } from "../../ui/place";
 import TextField from "../../ui/TextField.svelte";
+import { isArchiveFolder } from "./archive";
 
 /** A folder to move to ("" is the root), and whether it has to be created first. */
 type MoveChoice = { folder: string; create: boolean };
@@ -13,6 +14,7 @@ type MoveChoice = { folder: string; create: boolean };
  * The field filters the folders, the root first, and offers to create the typed one when no folder has
  * that name. ↑ / ↓ choose, Enter takes the choice, Esc or a click outside cancels; focus then goes to
  * `returnTo`, whatever had it before. The note's own folder is checked, and taking it answers nothing.
+ * `_archived` and its folders are left to Archive and Unarchive (decision 0016).
  */
 const id = $props.id();
 let dialog: HTMLDialogElement;
@@ -42,7 +44,7 @@ const options = $derived.by((): MoveChoice[] => {
   const exists = folders.some((folder) => folder.toLowerCase() === needle);
   return [
     ...shown.map((folder) => ({ folder, create: false })),
-    ...(typed && !exists ? [{ folder: typed, create: true }] : []),
+    ...(typed && !exists && !isArchiveFolder(typed) ? [{ folder: typed, create: true }] : []),
   ];
 });
 
@@ -63,7 +65,7 @@ export function ask(
 ): Promise<MoveChoice | null> {
   answer?.(null);
   title = noteTitle;
-  folders = ["", ...all];
+  folders = ["", ...all.filter((folder) => !isArchiveFolder(folder))];
   current = from;
   query = "";
   active = 0;
