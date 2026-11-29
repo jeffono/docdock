@@ -351,6 +351,12 @@ pub fn notes_folders(app: AppHandle) -> Result<Vec<crate::notes::FolderEntry>, E
 pub fn notes_create_folder(app: AppHandle, path: String) -> Result<(), Error> {
     crate::notes::create_folder(&app, &path)
 }
+/// Moves the folder `from` with everything in it to `to`, a new name in another existing folder, as
+/// `notes_move` does a note.
+#[tauri::command(async)]
+pub fn notes_move_folder(app: AppHandle, from: String, to: String) -> Result<(), Error> {
+    crate::notes::folder_move::move_folder(&app, &from, &to)
+}
 /// Deletes a folder and everything in it at once, as `notes_delete` does a note.
 #[tauri::command(async)]
 pub fn notes_delete_folder(app: AppHandle, path: String) -> Result<crate::notes::Removal, Error> {

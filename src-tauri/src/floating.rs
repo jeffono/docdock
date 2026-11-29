@@ -674,17 +674,17 @@ impl Registry {
         gone
     }
 
-    /// Post-its of a note renamed in `root` follow it, and every post-it reads its note again;
-    /// answers the new paths by folder, to save by id. The panel's claim follows only `in_panel`:
-    /// `root` is the configured folder the panel edits in, not one a watcher still flushing after
-    /// a folder change saw.
+    /// Post-its of a note renamed in `root` follow it, as do images in a moved folder, and every
+    /// post-it reads its note again; answers the new paths by folder, to save by id. The panel's
+    /// claim follows only `in_panel`: `root` is the configured folder the panel edits in, not one a
+    /// watcher still flushing after a folder change saw.
     fn follow_renames(
         &mut self,
         root: Option<&std::path::Path>,
         in_panel: bool,
         renames: &[(String, String)],
-    ) -> Vec<(FolderIdentity, Vec<(String, String)>)> {
-        let mut moved: Vec<(FolderIdentity, Vec<(String, String)>)> = Vec::new();
+    ) -> Vec<(FolderIdentity, Vec<(String, Kind, String)>)> {
+        let mut moved: Vec<(FolderIdentity, Vec<(String, Kind, String)>)> = Vec::new();
         if root.is_some()
             && in_panel
             && let Some(to) = self
@@ -694,15 +694,21 @@ impl Registry {
         {
             self.panel_editing = Some(to);
         }
-        for live in self.live.iter_mut().filter(|live| live.kind == Kind::Note) {
+        for live in self.live.iter_mut() {
             // Renames another folder's watcher saw, as one still flushing after a folder change,
             // name other notes.
             let here = root.is_some_and(|root| live.folder.is_at(root));
-            if let Some(to) = here.then(|| renamed(&live.path, renames)).flatten() {
+            let to = here.then(|| renamed(&live.path, renames)).flatten();
+            // An image changes only when its folder moved; its window then shows the new path.
+            if live.kind == Kind::Image && to.is_none() {
+                continue;
+            }
+            if let Some(to) = to {
                 live.path = to.clone();
+                let entry = (live.id.clone(), live.kind, to);
                 match moved.iter_mut().find(|(folder, _)| *folder == live.folder) {
-                    Some((_, ids)) => ids.push((live.id.clone(), to)),
-                    None => moved.push((live.folder.clone(), vec![(live.id.clone(), to)])),
+                    Some((_, ids)) => ids.push(entry),
+                    None => moved.push((live.folder.clone(), vec![entry])),
                 }
             }
             live.revision += 1;
@@ -2361,13 +2367,16 @@ pub fn notes_changed_requested(root: Option<std::path::PathBuf>, renames: Vec<(S
     send(Message::NotesChanged(root, renames));
 }
 
-/// The path a note at `path` ends at after `renames`, in the order they happened: a chain such as
-/// `a` to `b` then `b` to `c` ends at `c`.
+/// The path a note or image at `path` ends at after `renames`, in the order they happened: a chain
+/// such as `a` to `b` then `b` to `c` ends at `c`. A renamed folder takes what is below it along.
 fn renamed(path: &str, renames: &[(String, String)]) -> Option<String> {
     let mut current: Option<String> = None;
     for (from, to) in renames {
-        if same(current.as_deref().unwrap_or(path), from) {
+        let at = current.as_deref().unwrap_or(path);
+        if same(at, from) {
             current = Some(to.clone());
+        } else if let Some(moved) = crate::notes::moved_into(at, from, to) {
+            current = Some(moved);
         }
     }
     current
@@ -2381,8 +2390,8 @@ fn notes_changed(app: &AppHandle, root: Option<&std::path::Path>, renames: &[(St
     let moved = registry().follow_renames(root, in_panel, renames);
     for (folder, paths) in moved {
         let saved = crate::notes::update_floating(app, &folder, |store| {
-            for (id, path) in &paths {
-                store.set_note_path(id, path);
+            for (id, kind, path) in &paths {
+                store.set_path(id, *kind, path);
             }
             Ok(())
         });
@@ -2988,6 +2997,20 @@ mod tests {
             ("b.md".to_owned(), "c.md".to_owned()),
         ];
         assert_eq!(renamed("a.md", &chain), Some("c.md".into()));
+    }
+
+    // Catches a post-it or image left on the old path when its folder moved, or one beside it taken
+    // along.
+    #[test]
+    fn what_a_moved_folder_holds_follows_it() {
+        let moved = [("a/b".to_owned(), "x/b 2".to_owned())];
+        assert_eq!(renamed("A/B/n.md", &moved), Some("x/b 2/n.md".into()));
+        assert_eq!(
+            renamed("a/b/attachments/i.png", &moved),
+            Some("x/b 2/attachments/i.png".into())
+        );
+        assert_eq!(renamed("a/bb/n.md", &moved), None);
+        assert_eq!(renamed("a/n.md", &moved), None);
     }
 
     // Catches one floating window's command changing another's opacity or click-through.

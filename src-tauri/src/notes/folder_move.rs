@@ -1,0 +1,272 @@
+//! Move on a folder label: the folder goes whole into another folder in one rename under the save
+//! lock, and its pinned items and collapsed state follow. The UI rewrites the moved notes' links.
+use super::*;
+
+/// A folder name listing shows and Windows keeps as written, at every level.
+fn shown_folder(path: &str) -> bool {
+    path.split('/')
+        .all(|name| !name.starts_with('.') && windows_name(name))
+}
+/// The folder of `path`, "" at the root.
+fn parent_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+/// `_archived` and its folders, which only Archive and Unarchive reach (decision 0016).
+fn archive(path: &str) -> bool {
+    path.split('/')
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case(archive::ARCHIVE))
+}
+
+/// Moves the folder `from` with everything in it to `to`, a new name in another existing folder, never
+/// over anything: a taken name, or one a deleted note inside it reserves, answers `RenameConflict`.
+/// Never into itself or a folder below it, and never into or out of `_archived`. Pinned items and the
+/// collapsed state of what it holds follow; if the pinned items cannot, the answer is
+/// `PinnedNotRenamed`: the folder is moved all the same.
+fn move_folder_in(root: &Path, from: &str, to: &str) -> Result<(), Error> {
+    if !shown_folder(from)
+        || !shown_folder(to)
+        || archive(from)
+        || archive(to)
+        || to.eq_ignore_ascii_case(PINNED)
+        || moved_into(to, from, "").is_some()
+        || same_name(Path::new(parent_of(from)), Path::new(parent_of(to)))
+    {
+        return Err(Error::InvalidPath);
+    }
+    let (source, target) = (checked(from, |_| true)?, checked(to, |_| true)?);
+    {
+        let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        // Undo of a deleted note writes it back at its path, which the folder would then hold.
+        let reserved = deleted()
+            .notes
+            .iter()
+            .any(|d| d.root == root && moved_into(&d.path, to, to).is_some());
+        if reserved {
+            return Err(Error::RenameConflict);
+        }
+        let (source, mut held) = hold_folder(root, source)?;
+        // Refuse short-name aliases: pinned items and collapsed keys must name the folder moved.
+        let real = source.canonicalize()?;
+        if !same_name(&source, &real) {
+            return Err(Error::InvalidPath);
+        }
+        // Keep its parents held; the folder itself must be free to move.
+        held.pop();
+        let (folder, _held_target) = hold_folder(root, target.parent().unwrap_or(Path::new("")))?;
+        // An alias could still name a folder below the one moved.
+        if folder.canonicalize()?.starts_with(&real) {
+            return Err(Error::InvalidPath);
+        }
+        let target = folder.join(target.file_name().ok_or(Error::InvalidPath)?);
+        // Without replacing, `MoveFileExW` refuses a taken name.
+        if let Err(error) = platform::move_new(&source, &target) {
+            return Err(if exists(&target) {
+                Error::RenameConflict
+            } else {
+                error.into()
+            });
+        }
+    }
+    // Best effort: a lost collapsed state only shows a card open or a group expanded.
+    let _ = update_collapsed(root, |collapsed| {
+        *collapsed = collapsed
+            .iter()
+            .map(|path| moved_into(path, from, to).unwrap_or_else(|| path.clone()))
+            .collect();
+    });
+    rename_collapsed_folder(root, from, to);
+    edit_pinned(root, |text| {
+        pinned::parse(text)
+            .iter()
+            .filter(|item| item.kind == Kind::Note)
+            .filter_map(|item| Some((&item.target, moved_into(&item.target, from, to)?)))
+            .fold(text.to_owned(), |text, (target, moved)| {
+                pinned::rename(&text, target, &moved, ("", ""))
+            })
+    })
+    .map_err(|_| {
+        eprintln!("[move] pinned items of a folder not moved");
+        Error::PinnedNotRenamed {
+            path: to.to_owned(),
+        }
+    })
+}
+/// Moves the folder `from` to `to`; post-its and images open from inside it follow.
+pub fn move_folder(app: &AppHandle, from: &str, to: &str) -> Result<(), Error> {
+    let root = root(app)?;
+    let moved = move_folder_in(&root, from, to);
+    if matches!(moved, Ok(()) | Err(Error::PinnedNotRenamed { .. })) {
+        crate::floating::notes_changed_requested(
+            Some(root.to_path_buf()),
+            vec![(from.to_owned(), to.to_owned())],
+        );
+    }
+    moved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{Temp, delete, deleting, mklink, pinned_setup};
+    use super::*;
+
+    #[test]
+    fn a_folder_moves_whole_with_its_notes_and_images() {
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("a/b/attachments")).unwrap();
+        fs::create_dir(t.0.join("x")).unwrap();
+        fs::write(t.0.join("a/b/n.md"), "body").unwrap();
+        fs::write(t.0.join("a/b/attachments/i.png"), b"png").unwrap();
+        assert_eq!(move_folder_in(&t.0, "a/b", "x/b"), Ok(()));
+        assert!(!exists(&t.0.join("a/b")));
+        assert!(t.0.join("a").is_dir());
+        assert_eq!(fs::read_to_string(t.0.join("x/b/n.md")).unwrap(), "body");
+        assert_eq!(fs::read(t.0.join("x/b/attachments/i.png")).unwrap(), b"png");
+    }
+    #[test]
+    fn a_folder_never_moves_over_a_taken_name() {
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("a/b")).unwrap();
+        fs::create_dir_all(t.0.join("x/B")).unwrap();
+        fs::write(t.0.join("a/b/n.md"), "mine").unwrap();
+        fs::write(t.0.join("x/B/n.md"), "theirs").unwrap();
+        fs::write(t.0.join("x/file"), "a file").unwrap();
+        assert_eq!(
+            move_folder_in(&t.0, "a/b", "x/b"),
+            Err(Error::RenameConflict)
+        );
+        fs::rename(t.0.join("a/b"), t.0.join("a/file")).unwrap();
+        assert_eq!(
+            move_folder_in(&t.0, "a/file", "x/file"),
+            Err(Error::RenameConflict)
+        );
+        assert_eq!(fs::read_to_string(t.0.join("a/file/n.md")).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(t.0.join("x/B/n.md")).unwrap(), "theirs");
+        assert_eq!(fs::read_to_string(t.0.join("x/file")).unwrap(), "a file");
+    }
+    #[test]
+    fn a_folder_never_moves_into_itself_or_below_ignoring_case() {
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("a/b/c")).unwrap();
+        for to in ["A/b", "a/b/b", "A/B/c/b", "a/x"] {
+            assert_eq!(
+                move_folder_in(&t.0, "a/b", to),
+                Err(Error::InvalidPath),
+                "{to}"
+            );
+        }
+        assert!(t.0.join("a/b/c").is_dir());
+    }
+    #[test]
+    fn a_folder_never_moves_into_or_out_of_the_archive_or_hidden_folders() {
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("_Archived/old")).unwrap();
+        fs::create_dir_all(t.0.join("a/.hidden")).unwrap();
+        fs::create_dir(t.0.join("b")).unwrap();
+        for (from, to) in [
+            ("b", "_archived/b"),
+            ("b", "_ARCHIVED/old/b"),
+            ("_Archived/old", "old"),
+            ("_Archived", "a/_Archived"),
+            ("b", "a/.hidden/b"),
+            ("a/.hidden", ".hidden"),
+            ("b", "../b"),
+            ("b", "_pinned.md"),
+            ("b", "a/con"),
+        ] {
+            assert_eq!(
+                move_folder_in(&t.0, from, to),
+                Err(Error::InvalidPath),
+                "{from} -> {to}"
+            );
+        }
+        assert!(t.0.join("b").is_dir());
+        assert!(t.0.join("_Archived/old").is_dir());
+    }
+    #[test]
+    fn a_folder_moves_only_into_folders_that_exist_inside_the_notes_folder() {
+        let t = Temp::new();
+        let root = t.0.join("notes");
+        let outside = t.0.join("outside");
+        fs::create_dir_all(root.join("b")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        assert!(mklink(&["/J"], &root.join("link"), &outside));
+        for to in ["missing/b", "link/b"] {
+            assert!(move_folder_in(&root, "b", to).is_err(), "{to}");
+        }
+        assert!(move_folder_in(&root, "link", "b/link").is_err());
+        assert!(root.join("b").is_dir());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    }
+    #[test]
+    fn a_folder_never_takes_the_path_of_a_deleted_note_kept_for_undo() {
+        let _serial = deleting();
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("x/b")).unwrap();
+        fs::create_dir_all(t.0.join("a/b")).unwrap();
+        fs::write(t.0.join("x/b/n.md"), "deleted").unwrap();
+        assert_eq!(delete(&t.0, &t.0.join("bin"), "x/b/n.md"), Ok(true));
+        fs::remove_dir(t.0.join("x/b")).unwrap();
+        assert_eq!(
+            move_folder_in(&t.0, "a/b", "x/b"),
+            Err(Error::RenameConflict)
+        );
+        assert!(t.0.join("a/b").is_dir());
+        forget_deleted();
+    }
+    #[test]
+    fn pinned_items_and_collapsed_state_inside_follow_the_folder() {
+        let t = Temp::new();
+        let (root, _) = pinned_setup(&t);
+        fs::create_dir_all(root.join("a/b/c")).unwrap();
+        fs::create_dir(root.join("x")).unwrap();
+        fs::write(root.join("a/b/c/n.md"), "body").unwrap();
+        fs::write(
+            root.join(PINNED),
+            "- [N](A/b/c/n.md)\n- [O](a/bb/o.md)\n- [W](https://e.com/a/b/w.md)\n",
+        )
+        .unwrap();
+        update_collapsed(&root, |set| {
+            set.extend(["a/B/c/n.md".to_owned(), "a/bb/o.md".to_owned()]);
+        })
+        .unwrap();
+        update_collapsed_groups(&root, |keys| {
+            keys.extend([
+                "folder:a/b".into(),
+                "folder:A/b/c".into(),
+                "folder:a/bb".into(),
+            ]);
+        })
+        .unwrap();
+        assert_eq!(move_folder_in(&root, "a/b", "x/b"), Ok(()));
+        assert_eq!(
+            fs::read_to_string(root.join(PINNED)).unwrap(),
+            "- [N](x/b/c/n.md)\n- [O](a/bb/o.md)\n- [W](https://e.com/a/b/w.md)\n"
+        );
+        let (dir, _held) = held_derived_dir(&root).unwrap();
+        assert_eq!(
+            read_collapsed(&dir).unwrap(),
+            BTreeSet::from(["x/b/c/n.md".to_owned(), "a/bb/o.md".to_owned()])
+        );
+        assert_eq!(
+            read_collapsed_groups(&root).unwrap(),
+            BTreeSet::from([
+                "folder:x/b".to_owned(),
+                "folder:x/b/c".to_owned(),
+                "folder:a/bb".to_owned()
+            ])
+        );
+    }
+    #[test]
+    fn a_folder_moved_to_the_root_reports_pinned_items_that_cannot_follow() {
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("a/b")).unwrap();
+        // A folder under the pinned name cannot be read or written as the list.
+        fs::create_dir(t.0.join(PINNED)).unwrap();
+        assert_eq!(
+            move_folder_in(&t.0, "a/b", "b"),
+            Err(Error::PinnedNotRenamed { path: "b".into() })
+        );
+        assert!(t.0.join("b").is_dir());
+    }
+}

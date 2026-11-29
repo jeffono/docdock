@@ -297,6 +297,14 @@ export const notesFolders = () => invoke<{ path: string; empty: boolean }[]>("no
 /** Creates a folder, nested with `/`, keeping one that exists; `invalidFolderName` otherwise. */
 export const notesCreateFolder = (path: string) => invoke<void>("notes_create_folder", { path });
 /**
+ * Moves the folder `from` with everything in it to `to`, a new name in another existing folder: a
+ * taken name answers `renameConflict`; itself, a folder below it and `_archived` are refused. Pinned
+ * items and collapsed state follow, as do post-its and floating images. `pinnedNotRenamed`: the folder
+ * moved but its pinned items did not.
+ */
+export const notesMoveFolder = (from: string, to: string) =>
+  invoke<void>("notes_move_folder", { from, to });
+/**
  * Where a deleted note or folder went. `undo`: `notesUndoDelete` can bring the note back from the
  * Recycle Bin until the panel closes. `trash`: the Recycle Bin could not take it, as on an encrypted
  * vault or a network folder, so it went to the trash inside the notes folder for 30 days, as this

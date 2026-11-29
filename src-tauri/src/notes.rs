@@ -1,6 +1,7 @@
 //! Local note storage and validation.
 pub mod archive;
 pub mod backfill;
+pub mod folder_move;
 use crate::attachments;
 use crate::dock::{Request, Side};
 use crate::error::Error;
@@ -1535,6 +1536,22 @@ fn inside_folder(path: &str, folder: &str) -> bool {
     path.to_lowercase()
         .starts_with(&(folder.to_lowercase() + "/"))
 }
+/// Where `path` is once the folder `from` became `to`: `to` itself, or below it as it was below `from`;
+/// `None` for a path outside `from`. Names compare ignoring case, as Windows does.
+pub(crate) fn moved_into(path: &str, from: &str, to: &str) -> Option<String> {
+    if path.to_lowercase() == from.to_lowercase() {
+        return Some(to.to_owned());
+    }
+    if !inside_folder(path, from) {
+        return None;
+    }
+    let rest: Vec<&str> = path.split('/').skip(from.split('/').count()).collect();
+    Some(if to.is_empty() {
+        rest.join("/")
+    } else {
+        format!("{to}/{}", rest.join("/"))
+    })
+}
 /// Where a deleted note or folder went.
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Removal {
@@ -2460,21 +2477,10 @@ fn remap_collapsed_folders(keys: &mut BTreeSet<String>, from: &str, to: Option<&
             let Some(folder) = key.strip_prefix("folder:") else {
                 return Some(key.clone());
             };
-            if !inside_folder(folder, from) && !folder.eq_ignore_ascii_case(from) {
-                return Some(key.clone());
+            match moved_into(folder, from, to.unwrap_or_default()) {
+                None => Some(key.clone()),
+                Some(moved) => to.map(|_| format!("folder:{moved}")),
             }
-            to.map(|to| {
-                let suffix = folder
-                    .split('/')
-                    .skip(from.split('/').count())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                if suffix.is_empty() {
-                    format!("folder:{to}")
-                } else {
-                    format!("folder:{to}/{suffix}")
-                }
-            })
         })
         .collect();
 }
@@ -3800,7 +3806,7 @@ mod tests {
             .output()
             .is_ok_and(|out| out.status.success())
     }
-    fn mklink(flags: &[&str], link: &Path, target: &Path) -> bool {
+    pub(super) fn mklink(flags: &[&str], link: &Path, target: &Path) -> bool {
         std::process::Command::new("cmd")
             .args(["/C", "mklink"])
             .args(flags)
@@ -4843,7 +4849,7 @@ mod tests {
         Ok(Some(landed))
     }
     /// Whether Undo can bring the note back.
-    fn delete(root: &Path, bin: &Path, path: &str) -> Result<bool, Error> {
+    pub(super) fn delete(root: &Path, bin: &Path, path: &str) -> Result<bool, Error> {
         delete_note_bin(root, path, |file| to_bin(file, bin)).map(|removal| removal.undo)
     }
     /// Delete tests share the deleted notes, which hiding the panel clears for every folder.

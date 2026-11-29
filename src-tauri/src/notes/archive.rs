@@ -3,7 +3,7 @@
 use super::*;
 
 /// The root folder of archived notes, compared ignoring case as Windows does.
-const ARCHIVE: &str = "_archived";
+pub(super) const ARCHIVE: &str = "_archived";
 
 /// The note lies below the archive folder at the root.
 fn archived(path: &str) -> bool {

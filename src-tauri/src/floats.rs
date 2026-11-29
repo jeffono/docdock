@@ -261,11 +261,11 @@ impl Store {
         }
     }
 
-    /// The post-it `id` now shows the note at `path`, as after its note was renamed; images and
-    /// windows closed meanwhile stay as they are.
-    pub fn set_note_path(&mut self, id: &str, path: &str) {
+    /// The window `id` of `kind` now shows `path`, as after its note was renamed or its folder moved;
+    /// windows of another kind and windows closed meanwhile stay as they are.
+    pub fn set_path(&mut self, id: &str, kind: Kind, path: &str) {
         if let Some(entry) = self.entry_mut(id)
-            && entry.kind == Kind::Note
+            && entry.kind == kind
         {
             entry.path = path.to_owned();
         }
@@ -961,8 +961,8 @@ mod tests {
         store.add(note(ID, "Inbox/Todo.md"));
         store.add(note(&"b".repeat(32), "other.md"));
         store.add(entry(&"c".repeat(32), "a.png"));
-        store.set_note_path(ID, "Done/Todo.md");
-        store.set_note_path(&"c".repeat(32), "x.md");
+        store.set_path(ID, Kind::Note, "Done/Todo.md");
+        store.set_path(&"c".repeat(32), Kind::Note, "x.md");
         let paths: Vec<_> = store.entries().map(|entry| entry.path.as_str()).collect();
         assert_eq!(paths, ["Done/Todo.md", "other.md", "a.png"]);
     }
