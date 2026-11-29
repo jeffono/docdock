@@ -79,6 +79,27 @@ function words(query: string): string[] {
   return fold(query).split(/\s+/).filter(Boolean);
 }
 
+/**
+ * The frontmatter `meta` of the note's `lines` lacks a creation or a modification key, which "Add
+ * dates" adds. Mirrors the backfill: only absent keys can be added; invalid values stay the user's.
+ */
+function datesMissing(lines: string[], meta: ReturnType<typeof frontmatter>): boolean {
+  // An unclosed block is not frontmatter here, but the backfill refuses to write around it.
+  if (!meta) return lines[0].replace(/^﻿/, "") !== "---";
+  const keys = lines
+    .slice(1, meta.end - 1)
+    .map((line) => /^["']?(created|updated|modified|lastmod)["']?\s*:/.exec(line)?.[1]);
+  return !keys.includes("created") || !keys.some((key) => key && key !== "created");
+}
+/** The note `text` lacks frontmatter dates that "Add dates" would add, as the index says. */
+export function missesDates(text: string): boolean {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  return datesMissing(
+    lines,
+    frontmatter((n) => lines[n - 1], lines.length),
+  );
+}
+
 function build(listed: Listed, read: Read | null): Entry {
   let title = listed.name,
     titled = false,
@@ -88,23 +109,17 @@ function build(listed: Listed, read: Read | null): Entry {
     modified = read?.modified ?? listed.modified,
     created = listed.created || modified,
     filterDate = modified,
-    missingDates = !!read;
+    missingDates = false;
   if (read) {
     const lines = read.text.replace(/\r\n?/g, "\n").split("\n");
     const meta = frontmatter((n) => lines[n - 1], lines.length);
-    // An unclosed block is not frontmatter here, but the backfill refuses to write around it.
-    if (!meta && lines[0].replace(/^﻿/, "") === "---") missingDates = false;
+    missingDates = datesMissing(lines, meta);
     body = (meta ? lines.slice(meta.end) : lines).join("\n");
     if (meta) {
       titled = !!meta.title;
       title = meta.title ?? title;
       tags = meta.tags;
       url = meta.url;
-      // Mirrors the backfill: only absent keys can be added; invalid values stay the user's.
-      const keys = lines
-        .slice(1, meta.end - 1)
-        .map((line) => /^["']?(created|updated|modified|lastmod)["']?\s*:/.exec(line)?.[1]);
-      missingDates = !keys.includes("created") || !keys.some((key) => key && key !== "created");
       created = metadataDate(meta.created) ?? created;
       modified =
         metadataDate(meta.updated) ??
