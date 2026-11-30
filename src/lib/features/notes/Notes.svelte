@@ -1083,6 +1083,8 @@ function forget() {
 }
 
 async function refresh(value: ActiveFolder | null) {
+  // An answer read before a later choice, as the first read arriving after a switch, is dropped.
+  if (value && staleNotice(value.choices, latestChoices)) return;
   if (value) latestChoices = value.choices;
   const current = ++generation;
   // Matched against the spaces other than the one before.
@@ -1161,6 +1163,8 @@ async function trust() {
   switching = true;
   try {
     error = "";
+    // A drag still held ends here, cancelled: its drop would land in the folder after.
+    void finishPointerDrag(false);
     await work.drain();
     // As choosing: the folder's identity may change, so post-its editing save first.
     if (!(await floatingFinishEdits(false))) {
@@ -1177,6 +1181,23 @@ async function trust() {
     void floatingReleaseEdits(false).catch(() => {});
   }
 }
+/**
+ * Runs `run`, such as the Scratchpad's trust of the primary space, as a choice: nothing new starts in
+ * the list and what runs ends first. `undefined` when a choice is already under way.
+ */
+export async function exclusive<T>(run: () => Promise<T>): Promise<T | undefined> {
+  if (choosing) return undefined;
+  choosing = true;
+  switching = true;
+  try {
+    void finishPointerDrag(false);
+    await work.drain();
+    return await run();
+  } finally {
+    switching = false;
+    choosing = false;
+  }
+}
 /** The editor's "Use this folder", for the text it waits to save. */
 async function trustForEditor(): Promise<boolean> {
   await work.drain();
@@ -1189,7 +1210,8 @@ export function choose() {
 }
 /** Switches to the space `id` as choosing its folder would: editors save and leave first. */
 export async function switchSpace(id: string) {
-  if (id === $spaces.active) return;
+  // Not before the folder shown was first read, which a late answer would otherwise replace.
+  if (id === $spaces.active || latestChoices < 0) return;
   const problem = await changeFolder(() => spacesSwitch(id));
   if (!problem) await loadVault().catch(() => {});
   return problem;
@@ -1211,6 +1233,8 @@ async function changeFolder(change: () => Promise<ActiveFolder | null>) {
   let held = false;
   try {
     error = "";
+    // A drag still held ends here, cancelled: its drop would land in the folder after.
+    void finishPointerDrag(false);
     await work.drain();
     if (!(await leaveEditor())) return;
     // Post-its editing save first, and none begins until the choice ends: their notes belong to
@@ -1976,9 +2000,8 @@ onMount(() => {
   media.addEventListener("change", update);
   return () => media.removeEventListener("change", update);
 });
-async function reorder(target: string, to: string, base = pinned.version) {
+async function reorder(target: string, to: string, base = pinned.version, issued = issue()) {
   return work.run(async () => {
-    const issued = issue();
     if (reordering || editing || target === to) return;
     reordering = true;
     try {
@@ -2172,7 +2195,7 @@ async function finishPointerDrag(commit: boolean, point?: [number, number]) {
     if (wasDragged) {
       if (commit && !wasOutside && wasOver && wasOver !== wasDragged.target) {
         dropping = true;
-        await reorder(wasDragged.target, wasOver, wasDragged.base);
+        await reorder(wasDragged.target, wasOver, wasDragged.base, { chosen: current.chosen });
         dropping = false;
       }
       dragEnd();
@@ -2587,6 +2610,8 @@ function removedText(item: NonNullable<typeof removed>): string {
 async function deleteNote(card: Card) {
   return work.run(async () => {
     const issued = issue();
+    // The folder may leave while the delete runs; its answer must not bring the title back.
+    const still = sameFolder();
     if (deleting || card.url || blockFloatingChange(card.hit.path)) return;
     deleting = true;
     try {
@@ -2608,6 +2633,7 @@ async function deleteNote(card: Card) {
       const { undo, trash, images, problem } = await removal(
         showDeleting(path, notesDelete(issued.chosen, path)),
       );
+      if (!still()) return;
       // Deleted in the space before: nothing of it reaches the next one's list.
       removed = {
         path,
@@ -2686,7 +2712,8 @@ let movingPath = "";
 async function moveNote(card: Card) {
   return work.run(async () => {
     const issued = issue();
-    if (moving || card.url || blockFloatingChange(card.hit.path)) return;
+    // Its picker sits outside the inert list: none opens once a switch began.
+    if (switching || moving || card.url || blockFloatingChange(card.hit.path)) return;
     moving = true;
     const from = card.hit.path;
     const current = sameSession();
@@ -2984,7 +3011,7 @@ let succeeded = $state("");
 let datesBusy = $state(false);
 async function addDates(path?: string, prefix?: string) {
   return work.run(async () => {
-    if (datesBusy || choosing) return;
+    if (datesBusy || choosing || switching) return;
     datesBusy = true;
     const current = generation;
     const issued = issue();
@@ -3053,6 +3080,7 @@ function openFolderMenu(
 async function deleteFolder() {
   return work.run(async () => {
     const issued = issue();
+    const still = sameFolder();
     if (deleting) return;
     deleting = true;
     deletingFolder = menuFolder;
@@ -3070,6 +3098,7 @@ async function deleteFolder() {
       // Only a folder with notes says where it went; an empty one is just gone.
       const hadNotes = notes.some((note) => inDeletingFolder(note.path));
       const { trash, problem } = await removal(notesDeleteFolder(issued.chosen, path));
+      if (!still()) return;
       if (trash || hadNotes)
         removed = { path, title: path, folder: true, trash, undo: false, images: 0 };
       else if (removed && withinFolder(removed.path, path)) removed = null;
@@ -3109,7 +3138,7 @@ const inMovingFolder = (path: string) => movingFolder !== "" && withinFolder(pat
 async function moveFolder(path: string) {
   return work.run(async () => {
     const issued = issue();
-    if (moving || deleting) return;
+    if (switching || moving || deleting) return;
     moving = true;
     const current = sameSession();
     const still = sameFolder();

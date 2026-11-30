@@ -557,6 +557,8 @@ pub fn notes_recycle_images(
     folder_id: String,
     paths: Vec<String>,
 ) -> Result<(), Error> {
+    // Asked before `issued`, as for deletes: a slow shell must not hold a switch.
+    crate::notes::warm_bin(&app);
     let _issued = crate::notes::issued(chosen)?;
     let result = crate::notes::recycle_images(&app, &folder_id, &paths);
     // A batch can move some images before a later move fails.

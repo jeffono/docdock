@@ -1033,16 +1033,24 @@ fn switch_folder(
 /// would, without leaving an editor whose text waits for it.
 /// `space`: the space the user confirmed, refused (`FolderChanged`) if it is no longer the active one.
 pub fn trust(app: &AppHandle, space: &str) -> Result<Option<Folder>, Error> {
+    trust_active(app, space, false)?;
+    folder(app)
+}
+/// `primary`: the space must also still be the primary one, as for the Scratchpad's trust.
+fn trust_active(app: &AppHandle, space: &str, primary: bool) -> Result<(), Error> {
     // A choice: another folder may be accepted at the path, so what was issued on the one before
     // is refused, and floating windows close first. Decided under the choice's locks.
     switch_folder(app, |config| {
-        if load(config).active_space_id.as_deref() != Some(space) {
+        let settings = load(config);
+        if settings.active_space_id.as_deref() != Some(space)
+            || (primary && settings.primary_space_id.as_deref() != Some(space))
+        {
             return Err(Error::FolderChanged);
         }
         trust_in(config, Which::Id(space))
     })?;
     rewatch(app);
-    folder(app)
+    Ok(())
 }
 /// Watches the active folder again after a trust, which stopped its watch, as a listing would.
 fn rewatch(app: &AppHandle) {
@@ -1279,6 +1287,8 @@ fn remove_space_in(settings: &mut Settings, id: &str) -> Result<(), Error> {
 /// Makes the space `id` the one whose folder holds the Scratchpad. Each space keeps its own
 /// `.docdock/scratchpad.md`; none is moved or overwritten.
 pub fn set_primary_space(app: &AppHandle, id: &str) -> Result<Spaces, Error> {
+    // As a choice for the Scratchpad: never between a trust's check and its marker write.
+    let _issued = ISSUED.write().unwrap_or_else(|e| e.into_inner());
     edit(&config(app)?, |settings| {
         settings.space(Which::Id(id)).ok_or(Error::UnknownSpace)?;
         settings.primary_space_id = Some(id.to_owned());
@@ -3427,7 +3437,7 @@ pub fn scratchpad_folder(app: &AppHandle) -> Result<Option<ScratchpadFolder>, Er
 pub fn scratchpad_trust(app: &AppHandle, space: &str) -> Result<Option<ScratchpadFolder>, Error> {
     let settings = load(&config(app)?);
     if settings.active_space_id.as_deref() == Some(space) {
-        trust(app, space)?;
+        trust_active(app, space, true)?;
     } else {
         accept_in(&config(app)?, space, &CHOSEN)?;
         // The active folder's watch speaks for the count before.
@@ -4281,7 +4291,7 @@ pub fn recycle_images(app: &AppHandle, folder_id: &str, paths: &[String]) -> Res
         paths,
         None,
         (folder_id, chosen),
-        recycler(bin_reachable(&root)),
+        recycler(cached_reach(&root)),
     )
 }
 

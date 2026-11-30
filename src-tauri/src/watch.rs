@@ -63,7 +63,11 @@ pub fn notify(app: &AppHandle) {
 /// `root` is the folder the watcher saw `changes` in; the app's own notices carry no renames.
 fn emit(app: &AppHandle, changes: Changes, root: Option<&Path>) {
     // Post-its show notes too: they follow renames in their own folder and read their notes again.
-    crate::floating::notes_changed_requested(root.map(Path::to_owned), changes.renames.clone());
+    crate::floating::notes_changed_requested(
+        root.map(Path::to_owned),
+        changes.renames.clone(),
+        changes.chosen,
+    );
     if let Err(error) = app.emit_to("main", EVENT, changes) {
         eprintln!("[watch] failed to notify the UI: {error}");
     }

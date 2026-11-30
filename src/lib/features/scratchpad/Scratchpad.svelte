@@ -29,12 +29,15 @@ import { scratchpadSyncAction } from "./folder-sync";
 let {
   active = false,
   choose,
+  exclusive,
   onfoldertrusted,
   onpromote,
   onopenpage,
 }: {
   active?: boolean;
   choose: () => Promise<string | undefined>;
+  /** Runs a trust of the primary space as Notes runs a choice, after its work under way. */
+  exclusive: <T>(run: () => Promise<T>) => Promise<T | undefined>;
   onfoldertrusted: () => Promise<void>;
   onpromote: (content: string, afterCreate: () => Promise<void>) => Promise<string | undefined>;
   onopenpage: (url: string) => Promise<void>;
@@ -297,7 +300,12 @@ async function discardChanges() {
 async function trustFolder() {
   try {
     error = "";
-    const next = await scratchpadTrust(folder?.space ?? "");
+    const space = folder?.space ?? "";
+    const next = await exclusive(() => scratchpadTrust(space));
+    if (next === undefined) {
+      error = t("notes.exitBusy");
+      return;
+    }
     if (opened && dirty()) {
       folder = next;
       folderGone = null;

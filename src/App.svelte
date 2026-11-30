@@ -570,6 +570,7 @@ function togglePin() {
     bind:this={scratchpad}
     active={!preferences && activeTab === "scratchpad"}
     choose={() => notes.choose()}
+    exclusive={(run) => notes.exclusive(run)}
     onfoldertrusted={() => notes.reloadFolderState()}
     onpromote={promoteFromScratchpad}
     onopenpage={(url) => notes.openUrl(url)}

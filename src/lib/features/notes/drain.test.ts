@@ -25,8 +25,8 @@ describe("createWork", () => {
       drained = true;
     });
     first.settle(undefined);
-    await Promise.resolve();
-    await Promise.resolve();
+    // A whole task later: a drain of the first batch only would have ended by now.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(drained).toBe(false);
     second.fail(new Error("refused"));
     await draining;

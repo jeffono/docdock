@@ -347,20 +347,24 @@ at the first or the active space.
   windows on a new epoch.
 - A switch drains first: Notes runs every async action that writes files or what is shown from an
   answer through `work` (`features/notes/drain.ts`). `changeFolder` and trust make the list inert,
-  so nothing new starts, wait for everything running, continuations included, then leave the editor
-  and call Rust; the list is read again after. A slow action delays the switch.
+  so nothing new starts, cancel a drag still held, wait for everything running, continuations
+  included, then leave the editor and call Rust; the list is read again after. A slow action delays
+  the switch. The Scratchpad's trust runs the same way (`exclusive`). No space switch before the
+  folder shown was first read, and a folder read answered before a later choice is dropped. Deletes
+  also drop their answer once the folder left (`sameFolder`), which no drain covers.
 - Every change of the folder or marker accepted (choosing, switching, trusting, also the primary
   space's) is a choice: it takes `ISSUED` for writing, then `SAVING`, decides under them with the
   space id the user confirmed (`FolderChanged` if it is no longer that one), and counts in
-  `CHOSEN`. As a backstop for anything not drained, every panel command that writes in the active
+  `CHOSEN`. A primary change takes `ISSUED` for writing too, and the Scratchpad's trust checks
+  under the locks that its space is still the primary one. As a backstop for anything not drained, every panel command that writes in the active
   folder carries the count read with the folder shown (`Folder.choices`); `notes::issued` refuses it
   once another choice came and holds `ISSUED` for reading through the command. Reads are not bound:
   the UI drops their late answers by `generation`. Link rewrites carry their folder token, captures
   their marker id, post-its their folder identity and epoch, and the Scratchpad its folder path.
 - `watch::monitor` applies a leave or return only under `issued` with the count read before it
   looked, so a choice in between is never undone; trusting restarts the watch. `notes-changed`
-  carries the count its watcher started under, and the UI drops a notice older than the folder it
-  shows (`staleNotice`). A late listing restarts the watch only if no choice came since. The shell's
+  carries the count its watcher started under: the UI drops a notice older than the folder it shows
+  (`staleNotice`), and the floating worker follows its renames only under `issued` with that count. A late listing restarts the watch only if no choice came since. The shell's
   Recycle Bin answer is remembered only if no choice came while it was asked, and a delete only
   reads it, asked before (`warm_bin`), never under `ISSUED`.
 - The Scratchpad lives in the primary space (`scratchpad_root`), opened and checked by its marker
