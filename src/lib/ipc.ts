@@ -275,6 +275,23 @@ export const notesOpen = (path: string) => invoke<OpenNote>("notes_open", { path
 /** Raw texts of many notes in one call, for the search index. Unreadable notes are left out. */
 type NoteText = { path: string; text: string; modified: number };
 export const notesTexts = (paths: string[]) => invoke<NoteText[]>("notes_texts", { paths });
+/** A note of another space; `text` is null when the active space's search could not read it either. */
+export type OtherNote = Note & { text: string | null };
+/** Why a space was not searched; it was never read. */
+export type SkippedSpace = {
+  spaceId: string;
+  spaceName: string;
+  reason: "unavailable" | "missing" | "unrecognized";
+};
+export type OtherSpaces = {
+  spaces: { spaceId: string; spaceName: string; notes: OtherNote[] }[];
+  skipped: SkippedSpace[];
+};
+/**
+ * Every note of each space but the active one, for one cross-space search (decision 0017): match at
+ * once and drop the texts. Locked, missing and unrecognized spaces are only named in `skipped`.
+ */
+export const notesSearchOtherSpaces = () => invoke<OtherSpaces>("notes_search_other_spaces");
 /**
  * The notes folder now, as a token that names it only while it stays chosen: taken before a move, it
  * keeps every later step of the move's link rewrites in other notes in that folder. Each of

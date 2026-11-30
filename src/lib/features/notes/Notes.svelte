@@ -48,6 +48,7 @@ import {
   notesRewrite,
   notesRewriteLinks,
   notesSave,
+  notesSearchOtherSpaces,
   notesSendPending,
   notesSetGroupCollapsed,
   notesTexts,
@@ -137,6 +138,7 @@ import {
   folderOf,
   insideFolder,
 } from "./grouping";
+import Highlight from "./Highlight.svelte";
 import { type InboundRewrite, inboundChanges, movedName, revertedInbound } from "./inbound";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
 import { type LinkMove, type LinkRewrite, movedLinks, notePath, revertedLinks } from "./links";
@@ -185,6 +187,13 @@ import NoteMenu, { type NoteMenuAction } from "./NoteMenu.svelte";
 import NoteOrder from "./NoteOrder.svelte";
 import { orderHits } from "./order";
 import { grouping, loadNoteOrder, noteOrder, recordFrontmatterDates } from "./order-store";
+import {
+  matchOtherSpaces,
+  type OtherMatch,
+  type OtherResults,
+  openOtherMatch,
+  otherKey,
+} from "./other-spaces";
 import { articleNote, pageNote } from "./page";
 import { loadNotePreviewMode, notePreviewMode } from "./preview-mode-store";
 import {
@@ -734,6 +743,79 @@ function showArchived() {
   archivedShownFor = query;
   selection = archivedHidden[0]?.path ?? selection;
 }
+
+/** Cross-space search (decision 0017): offered under a search once another space exists. */
+const otherFooter = $derived(
+  !browser && ready && intent === null && query.trim() !== "" && switcherShown($spaces),
+);
+/** The query being searched in the other spaces, while their notes are read. */
+let otherSearching = $state<string | null>(null);
+/** Matches of the last cross-space search; stale, and dropped, once the query changes. */
+let otherResults = $state.raw<OtherResults | null>(null);
+$effect(() => {
+  if (otherResults && otherResults.query !== query) otherResults = null;
+});
+const otherMatches = $derived(otherResults?.groups.flatMap((group) => group.matches) ?? []);
+const otherKeys = $derived(
+  !otherFooter ? [] : otherResults ? otherMatches.map(otherKey) : ["other-spaces"],
+);
+const reasonText = {
+  unavailable: "otherSpaces.unavailable",
+  missing: "otherSpaces.missing",
+  unrecognized: "otherSpaces.unrecognized",
+} as const;
+const skippedText = (results: OtherResults) =>
+  t("otherSpaces.skipped", {
+    spaces: results.skipped
+      .map((space) => t(reasonText[space.reason], { name: space.spaceName }))
+      .join(", "),
+  });
+async function searchOtherSpaces() {
+  const searched = query;
+  const since = generation;
+  if (otherSearching === searched) return;
+  otherSearching = searched;
+  try {
+    error = "";
+    // The answer holds every note of the other spaces: matched here, then let go.
+    const found = await matchOtherSpaces(
+      await notesSearchOtherSpaces(),
+      searched,
+      new Date(groupingDay),
+    );
+    if (since !== generation || searched !== query) return;
+    otherResults = found;
+    selection = found.groups[0] ? otherKey(found.groups[0].matches[0]) : selection;
+  } catch (e) {
+    error = errorText(e);
+  } finally {
+    if (otherSearching === searched) otherSearching = null;
+  }
+}
+/** Switches to the match's space through the guarded switch, then opens the note there. */
+function openOther(match: OtherMatch) {
+  return openOtherMatch(
+    match,
+    async (id) => {
+      await switchSpace(id);
+      return $spaces.active === id && ready;
+    },
+    async (path) => {
+      const card = noteCard(path);
+      if (!card) {
+        warning = t("link.noteMissing");
+        return;
+      }
+      followed = { path: card.hit.path, query };
+      await setLevel(card, "expanded");
+      await tick();
+      if (expanded === card.hit.path) {
+        list?.focus({ preventScroll: true });
+        reveal(card.hit.path);
+      }
+    },
+  );
+}
 const kept = $derived.by(() => {
   void indexVersion;
   return keptNote({
@@ -859,6 +941,7 @@ const shownWebItems = $derived(
 const keys = $derived([
   ...noteKeys,
   ...(archivedFooter && !browser ? ["archived"] : []),
+  ...otherKeys,
   ...shownWebItems.map((item) => item.key),
 ]);
 const active = $derived(
@@ -878,6 +961,9 @@ const announced = $derived.by(() => {
   if (groupRow && "group" in groupRow)
     return `${groupLabel(groupRow.group)}: ${groupRow.collapsed ? t("group.expand", { count: groupRow.hidden ?? 0 }) : t("group.collapse")}`;
   if (active === "archived") return archivedLabel(archivedHidden.length);
+  if (active === "other-spaces") return t("otherSpaces.search");
+  const other = otherMatches.find((match) => otherKey(match) === active);
+  if (other) return `${other.title}, ${other.spaceName}`;
   const entry = [...model.pinned, ...model.notes].find((e) => entryKey(e) === active);
   if (!entry) return "";
   return isMissing(entry) ? `${entry.title}, ${t("card.missing")}` : entry.hit.title;
@@ -975,6 +1061,8 @@ function forget() {
 
 async function refresh(value: NotesFolder | null) {
   const current = ++generation;
+  // Matched against the spaces other than the one before.
+  otherResults = null;
   if (editing) return;
   folder = value;
   forget();
@@ -3647,6 +3735,15 @@ function listKey(event: KeyboardEvent, inBar: boolean) {
         showArchived();
         return;
       }
+      if (active === "other-spaces") {
+        void searchOtherSpaces();
+        return;
+      }
+      const other = otherMatches.find((match) => otherKey(match) === active);
+      if (other) {
+        void openOther(other);
+        return;
+      }
       const action = enter(model, active);
       if (action?.action === "create") void create(action.text);
       else if (action?.action === "remove") void removeMissing(action.target);
@@ -4410,6 +4507,27 @@ onMount(() => {
           {archivedLabel(archivedHidden.length)}
         </button>
       {/if}
+      {#if otherFooter}
+        {#if otherResults}
+          {#each otherResults.groups as group (group.spaceId)}
+            <div class="section-heading"><h2>{group.spaceName}</h2></div>
+            {#each group.matches as match (otherKey(match))}
+              {@const key = otherKey(match)}
+              {@const parent = match.path.includes("/") ? match.path.slice(0, match.path.lastIndexOf("/") + 1) : ""}
+              <button class="suggestion in-list other-match" class:selected={active === key} tabindex="-1" aria-current={active === key || undefined} title={t("otherSpaces.open", { name: match.spaceName })} onclick={() => openOther(match)} {@attach (element) => { if (active === key) element.scrollIntoView({ block: "nearest" }); }}>
+                <span class="other-title">{#if parent}<span class="other-folder">{parent}</span>{/if}{match.title}</span>
+                {#if match.snippet}<Highlight snippet={match.snippet} />{/if}
+              </button>
+            {/each}
+          {/each}
+          {#if !otherResults.groups.length}<p class="message">{t("otherSpaces.none")}</p>{/if}
+          {#if otherResults.skipped.length}<p class="message">{skippedText(otherResults)}</p>{/if}
+        {:else}
+          <button tabindex="-1" aria-current={active === "other-spaces" || undefined} class="archived" class:selected={active === "other-spaces"} disabled={otherSearching === query} {@attach (element) => { if (active === "other-spaces") element.scrollIntoView({ block: "nearest" }); }} onclick={searchOtherSpaces}>
+            {otherSearching === query ? t("otherSpaces.searching") : t("otherSpaces.search")}
+          </button>
+        {/if}
+      {/if}
       {#if shownWebItems.length}<div class="section-heading"><h2>{t("list.web")}</h2></div>{/if}
       {#each shownWebItems as entry (entry.key)}
         {@render webSuggestion(entry, true, true)}
@@ -4611,6 +4729,11 @@ onMount(() => {
   .suggestion.in-list:hover { background: var(--color-surface); }
   .suggestion.in-list.selected { border-color: var(--color-accent); background: var(--color-selected); }
   .suggestion span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .other-match { flex-direction: column; align-items: stretch; gap: 0; }
+  .other-match > span, .other-match :global(.snippet) { display: block; }
+  .other-match :global(.snippet) { color: var(--color-muted); }
+  .other-title { font-weight: 600; }
+  .other-folder { color: var(--color-muted); font-weight: 400; }
   .suggestion .hint { margin-left: auto; color: var(--color-muted); font-size: var(--font-size-sm); }
 
   .missing {
