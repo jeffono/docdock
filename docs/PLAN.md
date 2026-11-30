@@ -8,29 +8,6 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Next
 
-### M24 — Named spaces, primary-space Scratchpad and cross-space search (`standard` to `advanced`, M–L)
-
-Decision in [0017](decisions/0017-named-spaces.md). Support an arbitrary number of user-named spaces
-backed by independent folders (each with an optional Cryptomator vault file) while keeping
-Preferences, Clipboard and a single primary-space Scratchpad unified. Named spaces, the switcher and
-the primary-space Scratchpad are done (see "Spaces" in `docs/ARCHITECTURE.md`); what remains:
-
-1. **On-demand stateless cross-space search (`advanced`, M–L):**
-   - Add Rust command `notes_search_other_spaces` running off the main thread: for each non-active
-     space whose folder is available and passes `folder_id` verification (`identity`), read its
-     notes with `read_resolved` and `MAX_NOTE_BYTES` and answer `{ spaces, skipped }` (texts per
-     space; skipped spaces with `unavailable` / `missing` / `unrecognized`), holding nothing after.
-     The UI evaluates the current query with the existing rules (`query.ts`, `search.ts`), keeps
-     only `spaceId`, `spaceName`, `path`, `title`, `snippet`, `modified` per match and drops the
-     texts (see [0017](decisions/0017-named-spaces.md)).
-   - UI: show a quiet footer action ("Search other spaces") below active search results when 2+
-     spaces exist; display grouped or space-badged matches plus an explicit quiet notice naming any
-     locked/unavailable spaces that were not searched; activating a cross-space match switches to
-     that space through the normal guarded switch and opens the note there.
-2. **Verification and docs:** Rust tests for stateless cross-space search skipping
-   locked/unrecognized spaces without creating folders; frontend tests for cross-space match
-   activation; update `docs/ARCHITECTURE.md`, `docs/DESIGN.md` and `src/lib/i18n.ts`.
-
 ## Later
 
 In this order:

@@ -248,6 +248,14 @@ notes differ only in section and starting state.
   stays as the only card, with a notice that the text is saved when the folder is back, and Discard my
   changes; Preferences shows the same sentence under the path. With a vault file configured, these
   places also offer Unlock.
+- **Other spaces:** with two or more spaces, a search ends with the quiet text button "Search other
+  spaces" (after the archived results button, reached with the arrows), which reads "Searching other
+  spaces…" meanwhile. Matches then follow under one section heading per space, named after it, in
+  the spaces' order: one-line rows with the folder muted before the title and the snippet below,
+  muted with highlights; "No matches in other spaces." when none. A muted line names the spaces not
+  searched and why (unavailable or locked, folder not found, not the folder chosen). Changing the
+  query drops them. Click or Enter switches to the match's space as the switcher does, then expands
+  the note there.
 - **Web pins:** one-line cards in Pinned: link label as title, host as secondary text, no chevron or
   preview. Click or Enter opens the page in the panel; the bookmark removes it. New pages are saved as
   notes instead.

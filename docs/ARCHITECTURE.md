@@ -354,6 +354,15 @@ at the first or the active space.
   when either space may hold one (`spaces_has_scratchpad`, true when it cannot tell).
 - Removing a space only forgets it; the active and primary spaces are refused (`spaceInUse`), as is
   adding a folder that is already a space (`spaceExists`).
+- Cross-space search is stateless: `notes_search_other_spaces` (off the main thread) opens each
+  space but the active one with `open_chosen`, lists it as `list` does and reads each note with
+  `read_resolved` (a note it cannot read, such as one over `MAX_NOTE_BYTES`, answers its name only);
+  a space that is unavailable, missing or unrecognized is only named in `skipped`, never read or
+  created. Nothing is kept once it answers. The UI matches the texts with the active search's
+  rules (`matchOtherSpaces` in `features/notes/other-spaces.ts`, through `syncIndex` and `search`),
+  keeps only `spaceId`, `spaceName`, `path`, `title`, `snippet` and `modified`, and drops them when
+  the query or the folder changes. Opening a match goes through `switchSpace` and opens the note only
+  once its space is active and available.
 
 ### Writing without losing content
 
