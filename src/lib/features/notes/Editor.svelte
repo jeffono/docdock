@@ -287,6 +287,19 @@ export async function rename(
   }
 }
 
+/**
+ * Applies `change` to the text being edited, saved as any edit and undone as one step, answering the
+ * text before and after it. Null, with nothing changed, when the editor cannot take an edit now:
+ * leaving, pasting an image, or its note gone.
+ */
+export function edit(change: (text: string) => string): { before: string; after: string } | null {
+  if (resolving || pasting || deleted || !core?.getView()) return null;
+  const before = raw;
+  const after = change(before);
+  if (after !== before) core.applyEdit(after);
+  return { before, after };
+}
+
 export async function finish(change?: (text: string) => string): Promise<OpenNote | null> {
   if (resolving) return null;
   resolving = true;

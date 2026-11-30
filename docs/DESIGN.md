@@ -291,7 +291,8 @@ notes differ only in section and starting state.
   turns accent. F2 on the selected card or in its editor enters it with the title selected; Enter, ↓
   or Esc (which restores the title) go on to the text, and leaving the field renames. The file name
   follows the title in the same folder, with " 2" and so on when taken; when it cannot hold the title,
-  the title is also written to the frontmatter. A note still named `Untitled` or `Untitled N` is named
+  the title is also written to the frontmatter. Links other notes hold to it follow, as for a move
+  (see "Moving"); a rename has no Undo, so the list notice reports them, green when none was skipped. A note still named `Untitled` or `Untitled N` is named
   on leaving the editor from the frontmatter title, else a first heading, else its first words.
 - **Card menu:** right click on a note card, Shift+F10 or the Menu key opens Rename (F2), Pin or Unpin
   (Ctrl+D), Move (Ctrl+M), Archive (Unarchive for an archived note), "Open as floating window" (or
@@ -309,7 +310,10 @@ notes differ only in section and starting state.
   delete notice; Undo, until the panel hides, takes the note back to its folder (" 2" if its name was
   taken meanwhile, the folder created again if removed) with its pinned items and floating window,
   and its links as they were, unless it was edited since: then only its links are pointed back. It
-  selects the note. A note moved away or replaced by another since is not taken: an error says Undo
+  selects the note. Links in other notes to it follow the move without asking, in the panel editor as
+  an edit; once done the notice adds "Updated links in N notes." and, when some note was edited in a
+  post-it or changed meanwhile, how many kept their old links. Undo points them back the same way, and
+  an amber list notice counts the notes it could not restore. A note moved away or replaced by another since is not taken: an error says Undo
   can no longer take it back, and the notice closes. `_archived` and its
   folders are not listed, nor offered to create: Archive and Unarchive take notes there.
 - **Moving a folder:** "Move folder", or Ctrl+M on a selected folder label, opens the same picker,
@@ -318,14 +322,15 @@ notes differ only in section and starting state.
   edited leaves editing first; one edited in a post-it blocks the move, as for Delete folder. So does
   a note or folder deleted from inside whose Undo is still possible: the error says to close the
   notice and hide the panel first. Its pinned items, collapsed groups and floating windows follow.
-  Links between its notes keep working and its notes' links to other places are rewritten; links in
-  other notes to it are not. The notice, with a folder icon, says "Folder “name” moved to “parent”."
+  Links between its notes keep working, its notes' links to other places are rewritten, and links in
+  other notes to anything inside follow as for a note. The notice, with a folder icon, says "Folder “name” moved to “parent”."
   and Undo takes it back as a note's.
 - **Archiving** ([0016](decisions/0016-archived-notes.md)): Archive moves the note to the same folders
   under `_archived/` at the root, Unarchive back (" 2" and so on when the name is taken), as Move
   does, creating missing folders. Archiving unpins the note and closes its post-it. A note edited in a
   post-it cannot be archived. An amber `Notice` with an archive icon, a neutral Undo and a quiet close
-  says "“title” archived." or "“title” unarchived."; it behaves as the delete notice, and Undo, until
+  says "“title” archived." or "“title” unarchived.", with the links updated in other notes as for a
+  move; it behaves as the delete notice, and Undo, until
   the panel hides, takes the note back with its pinned items and selects it. Otherwise the selection
   moves to the next item. A search with archived matches ends with a quiet muted row, "Show N archived
   results", selectable with the arrows and Enter like a note; it adds them below the others until the

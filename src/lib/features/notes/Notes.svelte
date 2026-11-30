@@ -40,6 +40,7 @@ import {
   notesOpen,
   notesPasteImage,
   notesPasteTarget,
+  notesReferrers,
   notesRename,
   notesRestore,
   notesRewrite,
@@ -130,8 +131,16 @@ import {
   folderOf,
   insideFolder,
 } from "./grouping";
+import { type InboundRewrite, inboundChanges, movedName, revertedInbound } from "./inbound";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
-import { type LinkRewrite, movedLinks, notePath, revertedLinks } from "./links";
+import {
+  inboundLinks,
+  type LinkMove,
+  type LinkRewrite,
+  movedLinks,
+  notePath,
+  revertedLinks,
+} from "./links";
 import {
   arrowScroll,
   buildList,
@@ -1451,6 +1460,8 @@ function rename(
       folder?.path ?? "",
       folderOf(from),
     );
+    const still = sameFolder();
+    let to = "";
     try {
       error = "";
       await current.rename(
@@ -1469,27 +1480,29 @@ function rename(
           const taken = notes.map((note) => note.path);
           let titled = retitled;
           for (let attempt = 0; attempt < 50; attempt++) {
-            const to = renamedPath(from, typed, taken, room);
-            if (to === from) return;
-            const stem = to.slice(to.lastIndexOf("/") + 1, -3);
+            const next = renamedPath(from, typed, taken, room);
+            if (next === from) return;
+            const stem = next.slice(next.lastIndexOf("/") + 1, -3);
             // A name found taken only now still keeps the typed title, saved after the move.
             if (source === "field" && !titled && stem !== typed)
               titled = rewrite((text) => retitle(text, typed, true));
             const shown = source === "frontmatter" || titled ? typed : stem;
             try {
-              await notesRename(from, to, version, [old, shown]);
+              await notesRename(from, next, version, [old, shown]);
+              to = next;
               changed({ renames: [[from, to]] });
               return;
             } catch (e) {
               const code = (e as { code?: string }).code;
               if (code === "pinnedNotRenamed") {
+                to = next;
                 changed({ renames: [[from, to]] });
                 error = errorText(e);
                 return;
               }
               if (code !== "renameConflict") throw e;
             }
-            taken.push(to);
+            taken.push(next);
           }
           throw { code: "saveFailed", detail: typed };
         },
@@ -1497,6 +1510,15 @@ function rename(
     } catch (e) {
       error = errorText(e);
     }
+    // A rename offers no Undo: the links it rewrote in other notes are only reported.
+    if (!to || !still()) return;
+    const inbound = rewriteInbound({ from, to }, samePath(to), still);
+    void inbound.done.then(() => {
+      const said = inboundText(inbound);
+      if (!said || !still()) return;
+      warning = said;
+      succeeded = inbound.skipped ? "" : said;
+    });
   })();
   renamingTask = task;
   void task.finally(() => {
@@ -1985,6 +2007,8 @@ let removed = $state<{
     kind: "move" | "archive" | "unarchive";
     links: Record<string, LinkRewrite>;
     identity: string | null;
+    /** The links the move rewrote in other notes, which Undo takes back. */
+    inbound?: Inbound;
   };
 } | null>(null);
 let deleting = false;
@@ -2025,6 +2049,106 @@ function sameSession(): () => boolean {
   const session = panelSession;
   const shown = forgotten;
   return () => session === panelSession && shown === forgotten;
+}
+/** Whether the notes shown are still those of when it was called: no other folder chosen or left. */
+function sameFolder(): () => boolean {
+  const shown = forgotten;
+  return () => shown === forgotten;
+}
+
+/**
+ * The links a move rewrote in other notes (decision 0018), shown in its notice: `done` ends once every
+ * note found was tried, each rewrite made in `rewrites`, which Undo takes back, each note left as it
+ * was counted in `skipped`. Its texts go with the notice.
+ */
+type Inbound = { move: LinkMove; done: Promise<void>; rewrites: InboundRewrite[]; skipped: number };
+const samePath = (to: string) => (path: string) => normalizePath(path) === normalizePath(to);
+const plural = (count: number) => (count === 1 ? "one" : "other");
+/** What the notice adds for `inbound`: the notes updated, then those skipped. */
+function inboundText(inbound: Inbound): string {
+  const updated = inbound.rewrites.length;
+  const parts = [];
+  if (updated) parts.push(t(`links.updated.${plural(updated)}`, { count: updated }));
+  if (inbound.skipped)
+    parts.push(t(`links.skipped.${plural(inbound.skipped)}`, { count: inbound.skipped }));
+  return parts.join(" ");
+}
+/**
+ * Points the links other notes hold to the item of `move`, which just moved, at where it is now, after
+ * the move and without holding it up. Notes `moved` names, which the move itself took, keep their own
+ * rewrite (`movedLinks`). Rust only preselects the notes that mention its name; a text not rewritten
+ * is dropped at once. Nothing is read or written once `still` says the folder changed.
+ */
+function rewriteInbound(
+  move: LinkMove,
+  moved: (path: string) => boolean,
+  still: () => boolean,
+): Inbound {
+  const inbound: Inbound = $state({ move, done: Promise.resolve(), rewrites: [], skipped: 0 });
+  inbound.done = (async () => {
+    let found;
+    try {
+      found = await notesReferrers([movedName(move)]);
+    } catch (e) {
+      if (still()) error = errorText(e);
+      return;
+    }
+    if (!still()) return;
+    for (const { path, text, version } of inboundChanges(found, move, moved)) {
+      const change = (current: string) => inboundLinks(current, path, [move]);
+      const written = await writeInbound(path, change, still, { text, version });
+      if (!written) inbound.skipped++;
+      else if (written.before !== written.after) inbound.rewrites.push({ path, ...written });
+    }
+  })();
+  return inbound;
+}
+/**
+ * Takes back the links `inbound` rewrote, once Undo put the item it moved at `back`, with the same
+ * checks as the rewrite (`revertedInbound`); the notes left as they were are reported.
+ */
+async function revertInbound(inbound: Inbound, back: string, still: () => boolean) {
+  let skipped = 0;
+  for (const rewrite of inbound.rewrites) {
+    const change = (text: string) => revertedInbound(text, rewrite, inbound.move, back);
+    if (!(await writeInbound(rewrite.path, change, still))) skipped++;
+  }
+  if (skipped && still()) {
+    warning = t(`links.notRestored.${plural(skipped)}`, { count: skipped });
+    succeeded = "";
+  }
+}
+/**
+ * Applies `change` to the note at `path`, one another note's link rewrite, answering its text before
+ * and after; null when it was left as it was. In the panel editor it is an edit there; a note a
+ * floating window edits is left alone; any other is a versioned save against `read`, the text and
+ * version read before, else read now, so a change made since, or a note gone since, is never
+ * overwritten.
+ */
+async function writeInbound(
+  path: string,
+  change: (text: string) => string,
+  still: () => boolean,
+  read?: { text: string; version: string },
+): Promise<{ before: string; after: string } | null> {
+  const edited = () =>
+    editing && editor && normalizePath(selected) === normalizePath(path) ? editor : null;
+  try {
+    const note = read ?? (await notesOpen(path));
+    if (!still() || editingInFloat(path)) return null;
+    // The editor holds the newest text, saved or not; one that opened it since included.
+    const open = edited();
+    if (open) return open.edit(change);
+    const after = change(note.text);
+    if (after === note.text) return { before: after, after };
+    const saved = await notesRewrite(path, after, note.version);
+    if (saved.status !== "saved") return null;
+    const shown = contents[path];
+    if (shown) contents[path] = { ...shown, text: after, version: saved.version };
+    return { before: note.text, after };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -2109,16 +2233,24 @@ async function removal(work: Promise<Removal>): Promise<Removal & { problem: str
     };
   }
 }
-/** What the notice says: where the item went, with the images that follow a note. */
+/**
+ * What the notice says: where the item went, with the images that follow a note, or for a move the
+ * links it rewrote in other notes.
+ */
 function removedText(item: NonNullable<typeof removed>): string {
   const params = { title: item.title, count: item.images };
-  if (item.moved?.kind === "move") {
+  if (item.moved) {
     const into = folderOf(item.path);
-    const moved = { ...params, folder: into || t("move.root") };
-    return t(item.folder ? "moveFolder.done" : "move.done", moved);
+    const said =
+      item.moved.kind === "move"
+        ? t(item.folder ? "moveFolder.done" : "move.done", {
+            ...params,
+            folder: into || t("move.root"),
+          })
+        : t(item.moved.kind === "archive" ? "archive.done" : "unarchive.done", params);
+    const links = item.moved.inbound ? inboundText(item.moved.inbound) : "";
+    return links ? `${said} ${links}` : said;
   }
-  if (item.moved)
-    return t(item.moved.kind === "archive" ? "archive.done" : "unarchive.done", params);
   const many = item.images > 1;
   if (item.trash) {
     if (!item.images) return t("delete.trashed", params);
@@ -2215,13 +2347,15 @@ let movingPath = "";
  * name, or takes the next free one there, as a rename does. An edited note stays in its editor, which
  * follows it as for a rename: its text is saved first and later saves wait for the move, so none
  * recreates the old path. Its relative links then point at the same files from the new folder: in the
- * editor as an edit it saves, otherwise as a save that only applies to the moved text.
+ * editor as an edit it saves, otherwise as a save that only applies to the moved text. Links other
+ * notes hold to it follow afterwards (`rewriteInbound`).
  */
 async function moveNote(card: Card) {
   if (moving || card.url || blockFloatingChange(card.hit.path)) return;
   moving = true;
   const from = card.hit.path;
   const current = sameSession();
+  const still = sameFolder();
   try {
     const header = list?.querySelector(`.card[data-path="${CSS.escape(from)}"] header`);
     const choice = await overNotice(
@@ -2243,7 +2377,9 @@ async function moveNote(card: Card) {
       (taken) => movedPath(from, choice.folder, taken),
       notesMove,
     );
-    if (!moved || !current()) return;
+    if (!moved || !still()) return;
+    const inbound = rewriteInbound({ from, to: moved.to }, samePath(moved.to), still);
+    if (!current()) return;
     removed = {
       path: moved.to,
       title: card.hit.title,
@@ -2251,7 +2387,7 @@ async function moveNote(card: Card) {
       trash: null,
       undo: moved.identity !== null,
       images: 0,
-      moved: { back: from, kind: "move", links: moved.links, identity: moved.identity },
+      moved: { back: from, kind: "move", links: moved.links, identity: moved.identity, inbound },
     };
   } catch (e) {
     error = errorText(e);
@@ -2369,6 +2505,7 @@ async function archiveNote(card: Card) {
   const from = card.hit.path;
   const archiving = !isArchived(from);
   const current = sameSession();
+  const still = sameFolder();
   try {
     error = "";
     warning = "";
@@ -2386,7 +2523,10 @@ async function archiveNote(card: Card) {
       closeFloating(from);
       closeFloating(to);
     }
+    if (!still()) return;
+    const inbound = rewriteInbound({ from, to }, samePath(to), still);
     if (!current()) return;
+    const kind = archiving ? "archive" : "unarchive";
     removed = {
       path: to,
       title: card.hit.title,
@@ -2394,7 +2534,7 @@ async function archiveNote(card: Card) {
       trash: null,
       undo: identity !== null,
       images: 0,
-      moved: { back: from, kind: archiving ? "archive" : "unarchive", links, identity },
+      moved: { back: from, kind, links, identity, inbound },
     };
     if (selection === to && !(editing && selected === to)) selection = next;
   } catch (e) {
@@ -2408,8 +2548,9 @@ async function archiveNote(card: Card) {
  * Undo of a move, archive or unarchive, of a note or a folder: it goes back to the path it left, else
  * a free name there, creating that folder again if it was removed, with its pinned items, collapsed
  * state and floating windows, as a move takes them. Only the item moved goes, never another that took
- * its path since (`movedSince`, which ends the notice). Each note whose links the move rewrote gets its exact text back while it still holds what the
- * move wrote, otherwise its links recomputed (`revertedLinks`), never over a change made since.
+ * its path since (`movedSince`, which ends the notice). Each note whose links the move rewrote, moved
+ * or not, gets its exact text back while it still holds what the move wrote, otherwise its links
+ * recomputed (`revertedLinks`, `revertInbound`), never over a change made since.
  * Undoing an unarchive is a plain move, so pinned items follow rather than being removed again.
  */
 async function undoMove(item: NonNullable<typeof removed>) {
@@ -2417,12 +2558,17 @@ async function undoMove(item: NonNullable<typeof removed>) {
   if (!moved || moving || deleting) return;
   if (!item.folder && blockFloatingChange(item.path)) return;
   moving = true;
+  const still = sameFolder();
   const relink: Relinked = (text, from, to, folder) =>
     revertedLinks(text, moved.links[from], from, to, folder);
   try {
     error = "";
     warning = "";
+    // Its rewrites end first, so each one is known and taken back.
+    await moved.inbound?.done;
+    if (!still()) return;
     let back: string;
+    let at: string;
     if (item.folder) {
       const folder = await relocateFolder(
         item.path,
@@ -2432,7 +2578,8 @@ async function undoMove(item: NonNullable<typeof removed>) {
         moved.identity,
       );
       if (!folder) return;
-      back = `folder:${folder.to}`;
+      at = folder.to;
+      back = `folder:${at}`;
     } else {
       // Rust checks the identity on the note it holds for the rename: another that took the path
       // since stays put.
@@ -2444,8 +2591,9 @@ async function undoMove(item: NonNullable<typeof removed>) {
         relink,
       );
       if (!note) return;
-      back = note.to;
+      at = back = note.to;
     }
+    if (moved.inbound) void revertInbound(moved.inbound, at, still);
     removed = null;
     list?.focus({ preventScroll: true });
     selection = back;
@@ -2587,6 +2735,7 @@ async function moveFolder(path: string) {
   if (moving || deleting) return;
   moving = true;
   const current = sameSession();
+  const still = sameFolder();
   try {
     error = "";
     warning = "";
@@ -2609,15 +2758,22 @@ async function moveFolder(path: string) {
       movedLinks,
       choice.create ? choice.folder : "",
     );
-    if (!moved || !current()) return;
+    if (!moved || !still()) return;
+    const to = moved.to;
+    const inbound = rewriteInbound(
+      { from: path, to, folder: true },
+      (note) => withinFolder(note, to),
+      still,
+    );
+    if (!current()) return;
     removed = {
-      path: moved.to,
-      title: moved.to.slice(moved.to.lastIndexOf("/") + 1),
+      path: to,
+      title: to.slice(to.lastIndexOf("/") + 1),
       folder: true,
       trash: null,
       undo: moved.identity !== null,
       images: 0,
-      moved: { back: path, kind: "move", links: moved.links, identity: moved.identity },
+      moved: { back: path, kind: "move", links: moved.links, identity: moved.identity, inbound },
     };
   } catch (e) {
     error = errorText(e);
@@ -2632,8 +2788,8 @@ async function moveFolder(path: string) {
  * gives. `create`: a folder to create first, the new parent. An editor on a note inside is left
  * first, the guarded way, and a post-it editing one stops the move; other post-its follow. Links
  * between notes inside still reach each other; each moved note's other relative links are rewritten
- * through `relink`, as a save that only applies to the moved text. Links in other notes are not
- * rewritten, as for a note. Answers the new path with the link rewrites made, by each note's new
+ * through `relink`, as a save that only applies to the moved text. Links in other notes are the
+ * caller's (`rewriteInbound`). Answers the new path with the link rewrites made, by each note's new
  * path, and the folder's identity, for an Undo; null when it did not move. `undo`: the identity of
  * the move this takes back, as `notesMoveFolder` takes it. The caller clears `movingFolder`.
  */

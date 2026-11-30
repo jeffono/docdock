@@ -315,6 +315,16 @@ const en = {
   "delete.done": "“{title}” moved to the Recycle Bin.",
   "archive.done": "“{title}” archived.",
   "unarchive.done": "“{title}” unarchived.",
+  "links.updated.one": "Updated links in {count} note.",
+  "links.updated.other": "Updated links in {count} notes.",
+  "links.skipped.one":
+    "Links in {count} note were not updated: it is being edited in a floating window or changed meanwhile.",
+  "links.skipped.other":
+    "Links in {count} notes were not updated: they are being edited in a floating window or changed meanwhile.",
+  "links.notRestored.one":
+    "Links in {count} note were not restored: it is being edited in a floating window or changed meanwhile.",
+  "links.notRestored.other":
+    "Links in {count} notes were not restored: they are being edited in a floating window or changed meanwhile.",
   "deleteFolder.done": "Folder “{title}” moved to the Recycle Bin.",
   "delete.trashed": "Deleted “{title}”. It stays in the trash for 30 days (Preferences).",
   "delete.doneImage": "“{title}” and its image moved to the Recycle Bin.",
@@ -873,6 +883,16 @@ const ptBR: Record<MessageKey, string> = {
   "delete.done": "“{title}” foi para a Lixeira.",
   "archive.done": "“{title}” arquivada.",
   "unarchive.done": "“{title}” desarquivada.",
+  "links.updated.one": "Links atualizados em {count} nota.",
+  "links.updated.other": "Links atualizados em {count} notas.",
+  "links.skipped.one":
+    "Os links de {count} nota não foram atualizados: ela está em edição em uma janela flutuante ou mudou nesse meio-tempo.",
+  "links.skipped.other":
+    "Os links de {count} notas não foram atualizados: elas estão em edição em uma janela flutuante ou mudaram nesse meio-tempo.",
+  "links.notRestored.one":
+    "Os links de {count} nota não foram restaurados: ela está em edição em uma janela flutuante ou mudou nesse meio-tempo.",
+  "links.notRestored.other":
+    "Os links de {count} notas não foram restaurados: elas estão em edição em uma janela flutuante ou mudaram nesse meio-tempo.",
   "deleteFolder.done": "A pasta “{title}” foi para a Lixeira.",
   "delete.trashed": "“{title}” excluída. Fica 30 dias na lixeira (Preferências).",
   "delete.doneImage": "“{title}” e sua imagem foram para a Lixeira.",
