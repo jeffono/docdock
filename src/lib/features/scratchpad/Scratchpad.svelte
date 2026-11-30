@@ -142,9 +142,12 @@ function clearState() {
   closeLinkMenu();
 }
 
+/** The folder the autosave's text was read from (`setupAutosave`). */
+let savingFrom = "";
 /** `from`: the folder the text was read from, the only one its saves go to. */
 function setupAutosave(baseVersion: string, from: string) {
   saving?.stop();
+  savingFrom = from;
   version = baseVersion;
   status = "saved";
   error = "";
@@ -175,6 +178,8 @@ async function loadFolder(value: ScratchpadFolder | null) {
     opened = note;
     raw = note.text;
     setupAutosave(note.version, note.folder);
+    // The primary changed between the two reads: read the folder again, so both agree.
+    if (note.folder !== value.path) scheduleReload();
   } catch (e) {
     if (current === generation) error = failure(e);
   }
@@ -252,7 +257,8 @@ async function syncWithDisk() {
     status !== "saved"
   )
     return;
-  if (note.version !== version) {
+  // Another folder with the same text, as after a primary change back and forth, rebinds the saves.
+  if (note.version !== version || note.folder !== savingFrom) {
     const changed = note.text !== raw;
     revision++;
     setupAutosave(note.version, note.folder);
@@ -482,8 +488,12 @@ onMount(() => {
     clearTimeout(copyTimer);
     if (opened) void flush();
   });
+  // Only if no later read replaced what is shown meanwhile, as after a primary change.
+  const first = generation;
   void scratchpadFolder()
-    .then(loadFolder)
+    .then((value) => {
+      if (first === generation) return loadFolder(value);
+    })
     .catch((e) => {
       error = errorText(e);
     });

@@ -4281,13 +4281,15 @@ onMount(() => {
     input?.select();
   });
   notesFolder()
-    .then(refresh)
-    .catch((e) => {
-      error = errorText(e);
-    })
-    // Failed, a switch is still a fresh read.
-    .finally(() => {
+    .then((value) => {
+      // Known before the listing, which may hang on a share: a switch replaces it (`generation`).
       folderRead = true;
+      return refresh(value);
+    })
+    .catch((e) => {
+      // Failed, a switch is still a fresh read.
+      folderRead = true;
+      error = errorText(e);
     });
   void loadSpaces().catch(() => {});
   return () => {

@@ -631,6 +631,10 @@ fn open_chosen(
     // Decided again under the lock: another command may have recorded the id, or the folder changed.
     let _guard = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
     let mut settings = load(config);
+    // Another space's marker, as behind a junction to its folder, is never adopted (`marker_taken`).
+    if marker_taken(&settings, Some(&id), Some(space)) {
+        return Err(Availability::Unrecognized);
+    }
     let Some(chosen) = settings
         .space_mut(space)
         .filter(|chosen| chosen.folder == path)
@@ -1130,6 +1134,9 @@ fn choose_in(config: &Path, path: PathBuf) -> Result<(), Error> {
 fn recognize_in(config: &Path, id: &str, path: &Path) -> Result<(), Error> {
     edit(config, |settings| {
         let folder_id = chosen_id(path)?;
+        if marker_taken(settings, folder_id.as_deref(), Some(id)) {
+            return Err(Error::SpaceExists);
+        }
         let space = settings
             .space_mut(id)
             .filter(|space| space.folder == path)
@@ -1231,7 +1238,9 @@ fn add_space_in(config: &Path, path: PathBuf) -> Result<(), Error> {
     })
 }
 /// Whether a space other than `except` records the marker id `id`: a folder copied with its
-/// `.docdock`, which would pass as that space's in every identity check.
+/// `.docdock`, or a junction to another space's folder, which would pass as that space's in every
+/// identity check. Every place that records a space's marker checks it: adding, choosing,
+/// trusting and adoption (`open_chosen`).
 fn marker_taken(settings: &Settings, id: Option<&str>, except: Option<&str>) -> bool {
     id.is_some_and(|id| {
         settings.spaces.iter().any(|space| {
@@ -8420,6 +8429,32 @@ otes",
         let answer = search_other_spaces_in(&settings);
         assert!(answer.skipped.is_empty());
         assert!(other_space(&answer, "b").is_some());
+    }
+    // Catches trusting a space whose folder now holds another space's marker, as a junction to
+    // it, making two spaces write to one folder; and its adoption, for settings before markers.
+    #[test]
+    fn a_folder_holding_another_space_marker_is_never_recorded() {
+        let t = Temp::new();
+        let a = t.0.join("a");
+        let (settings, b) = two_spaces(&t, &a);
+        fs::remove_dir_all(&b).unwrap();
+        fs::create_dir_all(b.join(DERIVED)).unwrap();
+        fs::copy(a.join(DERIVED).join(MARKER), b.join(DERIVED).join(MARKER)).unwrap();
+        let second = load(&settings).spaces[1].id.clone();
+        assert_eq!(
+            recognize_in(&settings, &second, &b),
+            Err(Error::SpaceExists)
+        );
+        edit(&settings, |s| {
+            s.spaces[1].folder_id = None;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            space_root(&settings, Which::Id(&second)).err(),
+            Some(Error::FolderUnrecognized)
+        );
+        assert_eq!(load(&settings).spaces[1].folder_id, None);
     }
     // Catches a space whose vault locked once read, leaving a readable empty mount folder, being
     // answered as searched.
