@@ -516,7 +516,9 @@ actions use a fresh dry-run count before confirmation, then display the write re
   never waits (a sharing violation fails at once and is retried), so the lock order stays `SAVING`,
   the floating registry, then `READING`.
 - **The rename itself** (`rename_held`) waits for the app's own reads below the notes folder
-  (`READING`, taken around listing and reading notes and images): Windows refuses to rename a folder
+  (`READING`, one lock per folder read, keyed by its real path and taken around listing and reading
+  notes and images; a move waits only for reads of the folders holding what it moves, in path order,
+  so a read hung in another space never holds it): Windows refuses to rename a folder
   while any handle is open below it (`ERROR_ACCESS_DENIED`, on NTFS as on a vault mounted by WinFsp),
   and a save sets off such reads, the listing and texts reread on its change event and the images of
   the card it leaves, which would overlap a move started right after leaving the editor. Another
