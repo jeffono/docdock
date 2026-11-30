@@ -98,7 +98,7 @@ struct Prepared {
 }
 
 fn prepare(real: &Path, path: &str) -> Result<Option<Prepared>, Error> {
-    let (target, bytes) = read_resolved(real, path, markdown, too_large)?;
+    let (target, bytes) = read_resolved(real, path, markdown, true)?;
     let lease_path = relative(real, &target);
     let metadata = fs::metadata(target)?;
     let modified = metadata.modified()?;

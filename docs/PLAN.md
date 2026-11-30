@@ -8,30 +8,6 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Next
 
-### M23 — Keep inbound links valid on note and folder moves (`advanced`, M)
-
-Today a rename, move or archive rewrites only the moved notes' own relative links ("Rename, move and
-delete" in `docs/ARCHITECTURE.md`); links from other notes break. Record the decision (`0018`)
-before starting, since it edits notes the user did not touch:
-
-1. Pure rules in `links.ts`: `inboundLinks(text, notePath, moves)` rewrites relative Markdown links
-   and images whose target resolves to a moved note, or to any path below a moved folder, keeping
-   anchors, titles, percent-encoding and link style; never touches external, absolute or
-   unresolved links. One function serves rename, move, archive/unarchive and folder move; it
-   resolves destinations with `notePath`.
-2. Finding referrers: scan every note in the folder (`_archived/` included, `.docdock/` excluded)
-   off the main thread, with `read_resolved` and `MAX_NOTE_BYTES`, returning only the notes whose
-   links resolve to a moved path; drop the read text afterwards (0009).
-3. Writing: versioned saves per note (`notesRewrite` with base version), so an external change is
-   never overwritten; notes open in the panel editor or a post-it go through their editor instead.
-   Report notes skipped by conflict or error in an amber notice naming the count.
-4. UX: after the move, "Updated links in N notes" in the existing notice; Undo reverts the
-   inbound rewrites with the same version checks. Product questions to settle when detailing:
-   confirm before rewriting when N is large, and whether a preference can turn it off.
-5. Verification: pure tests for link resolution and rewriting (relative depth, folders, encoded
-   names, anchors, case-insensitive matching); Rust tests for referrer scanning limits; manual
-   script for open editors and post-its. Update `docs/ARCHITECTURE.md` and `docs/DESIGN.md`.
-
 ### M24 — Named spaces, primary-space Scratchpad and cross-space search (`standard` to `advanced`, M–L)
 
 Decision in [0017](decisions/0017-named-spaces.md). Support an arbitrary number of user-named spaces

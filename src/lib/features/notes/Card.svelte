@@ -55,7 +55,8 @@ let {
   /** Header click: open a line, close anything else. */
   onheader: () => void;
   /** The title field, while editing, was left with this title. */
-  onrename: (title: string) => Promise<void>;
+  /** False when the note kept its name: the field keeps the title typed. */
+  onrename: (title: string) => Promise<boolean>;
   /** Enter, ↓ or Esc in the title field: go on to the text. */
   ontitledone: () => void;
   onexpand: () => void;
@@ -261,7 +262,7 @@ function middleClickFloats(event: MouseEvent): boolean {
           spellcheck={false}
           onkeydown={fieldKey}
           onfocus={() => { typing = true; }}
-          onblur={async () => { typing = false; await onrename(title); if (!typing) title = card.hit.title; }}
+          onblur={async () => { typing = false; const renamed = await onrename(title); if (!typing && renamed) title = card.hit.title; }}
         />
       </span>
     {/if}

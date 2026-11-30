@@ -393,7 +393,28 @@ actions use a fresh dry-run count before confirmation, then display the write re
   name answers `renameConflict`, and pinned items and collapsed state follow. The editor holds saves
   while a move runs, so none reaches the old path. A move rewrites the note's relative links for its
   new folder (`movedLinks` in `features/notes/links.ts`), as an edit in the editor or a versioned save
-  that never recreates the note. Links in other notes are not rewritten.
+  that never recreates the note.
+- **Links in other notes** ([0018](decisions/0018-inbound-link-rewrites.md)) follow every rename,
+  move, archive, unarchive and folder move once it succeeded, without holding it up
+  (`rewriteInbound` in `Notes.svelte`). Before the move, once no rewrite runs (`inboundToken`), the UI
+  takes `notes_folder_token` (choices counted and marker id, read under `SAVING`, which `choose`
+  holds from the settings change to the count); every later step refuses with `folderChanged` once
+  the folder is not the one it names. `notes_referrers` (`notes/referrers.rs`) preselects the notes
+  that mention the moved file's or folder's name and counts the notes and subfolders it could not
+  examine; `inboundChanges` (`features/notes/inbound.ts`) keeps those whose links `inboundLinks`
+  changes, leaving the notes the move itself took to `movedLinks`; `notes_rewrite_links` takes
+  `SAVING` per note, checks the token and the edit lease (`floating::with_unedited`) again under it,
+  and writes a versioned save that never recreates the note and is `written` only if it replaced the
+  version read (`replace_note` with `exact`); a note already holding the new text is `same`, neither
+  counted nor undone; a `failed` one carries the save's error, which the UI shows as a save's, with
+  the leftovers refreshed. Scans, writes and their Undo run one at a time in move order
+  (`queueInbound`), and moves wait for it, after a rename under way and after leaving an editor that
+  may name an untitled note, so a later scan sees an earlier move's writes. A rename reads its note
+  from the editor only after that wait, and a title that could not be applied stays in the field. The
+  notice's time starts once the counts show. The move's notice counts the
+  notes updated, skipped and not checked (a rename, which has none, reports them in the list notice)
+  and holds each rewrite, the text before and after, for Undo; nothing is read or written once the
+  folder changed.
 - **Undo of a move**, of a note or a folder, as of an archive, lives in the UI's notice until the panel
   hides (`removed.moved`, `undoMove` in `Notes.svelte`), and a move that ends after the panel hid or
   the folder changed shows none: the same move back (`relocateNote`, `relocateFolder`) to the path
@@ -403,9 +424,12 @@ actions use a fresh dry-run count before confirmation, then display the write re
   The notice also holds each link rewrite the move made, the text before and after with the note's
   path and folder before; `revertedLinks` puts the text from before back, pointed from the free name
   if Undo took one, while the note still holds what the move wrote, and otherwise recomputes its
-  links, keeping a later edit. Either is a versioned save, or an edit in the editor, so a change made
-  since is never overwritten. The texts are dropped with the notice, and with every note's when the
-  folder goes away.
+  links, keeping a later edit. Links in other notes go back the same way once the move back ended
+  (`revertedInbound`), pointed at the free name if Undo took one, read with `notes_link_texts` and
+  written with `notes_rewrite_links`, both with the move's folder token; Undo first waits for the move's own rewrites and ends only once its
+  reverts are written. A change made since is never overwritten, and a note skipped, edited or
+  changed is reported. The texts are dropped with the notice, and with
+  every note's when the folder goes away.
 - **The item moved is the item checked:** a move opens the note or folder once
   (`platform::open_to_move`, with delete access and without sharing deletion, so no other process can
   rename, replace or delete it meanwhile), checks it through that handle (a note's version is read
@@ -442,12 +466,13 @@ actions use a fresh dry-run count before confirmation, then display the write re
   post-its and floating images inside, through the floating worker, whose rename pairs may name a
   folder. The panel leaves an editor on a note inside first and refuses while a post-it edits one. Each moved note's relative links are
   rewritten with `movedLinks` given the moved folder, so links between notes inside keep reaching
-  each other; links in other notes are not rewritten, as for a note. Its Undo is a folder move back.
+  each other; links in other notes to anything inside follow as for a note. Its Undo is a folder move
+  back.
 - **Archive** ([0016](decisions/0016-archived-notes.md)): `notes/archive.rs` moves a note into
   `_archived/` (root name compared ignoring case) keeping its folders, and back, with the file part
   of `relocate` (`relocate_file`), which creates the missing folders above the target under the save
   lock once the base version matched; Rust refuses any other folder. The UI picks the path
-  (`features/notes/archive.ts`) and rewrites links as for a move. Archiving removes the note's pinned
+  (`features/notes/archive.ts`) and rewrites links, its own and other notes', as for a move. Archiving removes the note's pinned
   items and remembers the list's change until the panel hides (`forget_deleted`, checked under its
   lock so a late archive keeps no record); unarchiving it, as Undo does, puts them back with `repin`
   under the name it took. Undo of an unarchive is a plain move back, so its pinned items follow. The

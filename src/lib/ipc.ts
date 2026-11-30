@@ -254,6 +254,47 @@ export const notesOpen = (path: string) => invoke<OpenNote>("notes_open", { path
 /** Raw texts of many notes in one call, for the search index. Unreadable notes are left out. */
 type NoteText = { path: string; text: string; modified: number };
 export const notesTexts = (paths: string[]) => invoke<NoteText[]>("notes_texts", { paths });
+/**
+ * The notes folder now, as a token that names it only while it stays chosen: taken before a move, it
+ * keeps every later step of the move's link rewrites in other notes in that folder. Each of
+ * `notesReferrers`, `notesLinkTexts` and `notesRewriteLinks` fails with `folderChanged`, reading and
+ * writing nothing, once another folder was chosen.
+ */
+export const notesFolderToken = () => invoke<string>("notes_folder_token");
+/**
+ * A note whose text, raw or percent-decoded, mentions a moved note's or folder's name ignoring case:
+ * a candidate for rewriting its links. `version` goes back to `notesRewriteLinks` as `base`.
+ */
+export type Referrer = { path: string; text: string; version: string };
+/**
+ * Every listed note, `_archived/` included, that mentions any of `names`, with `skipped`, how many
+ * notes and subfolders could not be examined (unreadable, oversized). Drop the texts not rewritten at
+ * once.
+ */
+export type Referrers = { notes: Referrer[]; skipped: number };
+export const notesReferrers = (folder: string, names: string[]) =>
+  invoke<Referrers>("notes_referrers", { folder, names });
+/** The texts of `paths`, read for an Undo of link rewrites; a note that cannot be read is left out. */
+export const notesLinkTexts = (folder: string, paths: string[]) =>
+  invoke<Referrer[]>("notes_link_texts", { folder, paths });
+/** A note's text with its links rewritten, to be written only over the version `base`. */
+export type LinkChange = { path: string; content: string; base: string };
+/**
+ * What became of a `LinkChange`: `written` only when the version `base` was replaced, then with the
+ * note's `version`; `same` when it already held the new text under another version (nothing to
+ * undo); `editing` when the panel or a post-it edits the note; `gone` when it no longer exists (never
+ * recreated); `conflict` when it changed since it was read.
+ */
+export type LinkOutcome = {
+  path: string;
+  outcome: "written" | "same" | "conflict" | "editing" | "gone" | "failed";
+  version?: string;
+  /** Why a `failed` save failed, as `notesSave` fails: it may name a version kept on disk. */
+  error?: unknown;
+};
+/** Writes `changes`, each note on its own and only while the folder is still the one `folder` names. */
+export const notesRewriteLinks = (folder: string, changes: LinkChange[]) =>
+  invoke<LinkOutcome[]>("notes_rewrite_links", { folder, changes });
 export const notesSave = (path: string, content: string, base: string) =>
   invoke<SaveResult>("notes_save", { path, content, base });
 /** As `notesSave`, but a note that is gone answers `conflict` instead of being recreated. */

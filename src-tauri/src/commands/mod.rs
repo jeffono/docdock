@@ -276,6 +276,40 @@ pub fn notes_texts(
 ) -> Result<Vec<crate::notes::NoteText>, Error> {
     crate::notes::texts(&app, &paths)
 }
+/// The token of the notes folder now, taken before a move for its link rewrites in other notes.
+#[tauri::command(async)]
+pub fn notes_folder_token(app: AppHandle) -> Result<String, Error> {
+    crate::notes::referrers::token(&app)
+}
+/// The notes that mention any of `names`, for rewriting the links to a moved note or folder, only in
+/// the folder the token `folder` names; `async` keeps the scan of the whole folder off the main thread.
+#[tauri::command(async)]
+pub fn notes_referrers(
+    app: AppHandle,
+    folder: String,
+    names: Vec<String>,
+) -> Result<crate::notes::referrers::Referrers, Error> {
+    crate::notes::referrers::referrers(&app, &folder, &names)
+}
+/// The texts of `paths` in the folder the token `folder` names, for an Undo of link rewrites.
+#[tauri::command(async)]
+pub fn notes_link_texts(
+    app: AppHandle,
+    folder: String,
+    paths: Vec<String>,
+) -> Result<Vec<crate::notes::referrers::Referrer>, Error> {
+    crate::notes::referrers::link_texts(&app, &folder, &paths)
+}
+/// Writes the link rewrites of `changes` in the notes folder the token `folder` names, skipping notes
+/// an editor holds; `async` keeps file I/O off the main thread.
+#[tauri::command(async)]
+pub fn notes_rewrite_links(
+    app: AppHandle,
+    folder: String,
+    changes: Vec<crate::notes::referrers::LinkChange>,
+) -> Result<Vec<crate::notes::referrers::Rewritten>, Error> {
+    crate::notes::referrers::rewrite_links(&app, &folder, changes)
+}
 /// `async` keeps file I/O off the main thread.
 #[tauri::command(async)]
 pub fn notes_save(

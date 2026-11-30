@@ -26,14 +26,9 @@ pub fn referenced<'a, 'n>(
         if remaining.is_empty() {
             break;
         }
-        let raw = source.to_lowercase();
-        let decoded = source.contains('%').then(|| {
-            percent_decode_str(source)
-                .decode_utf8_lossy()
-                .to_lowercase()
-        });
+        let folded = Folded::new(source);
         remaining.retain(|(path, _, name)| {
-            let mentions = raw.contains(name) || decoded.as_ref().is_some_and(|s| s.contains(name));
+            let mentions = folded.mentions(name);
             if mentions {
                 used.insert(*path);
             }
@@ -52,6 +47,29 @@ pub fn referenced<'a, 'n>(
         });
     }
     used
+}
+
+/// A note's text as a name search sees it: lowercase, raw and, when it holds a `%`, also
+/// percent-decoded, so an encoded link destination still mentions the name.
+pub struct Folded {
+    raw: String,
+    decoded: Option<String>,
+}
+impl Folded {
+    pub fn new(source: &str) -> Self {
+        Self {
+            raw: source.to_lowercase(),
+            decoded: source.contains('%').then(|| {
+                percent_decode_str(source)
+                    .decode_utf8_lossy()
+                    .to_lowercase()
+            }),
+        }
+    }
+    /// Whether the text contains `name`, already lowercase.
+    pub fn mentions(&self, name: &str) -> bool {
+        self.raw.contains(name) || self.decoded.as_ref().is_some_and(|s| s.contains(name))
+    }
 }
 
 /// Which of `candidates` are among `paths`, all relative to the notes folder: images a floating
