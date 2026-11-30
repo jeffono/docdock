@@ -8,32 +8,6 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Next
 
-### M23 — Keep inbound links valid on note and folder moves (`advanced`, M)
-
-Today a rename, move or archive rewrites only the moved notes' own relative links ("Rename, move and
-delete" in `docs/ARCHITECTURE.md`); links from other notes break. Decision in
-[0018](decisions/0018-inbound-link-rewrites.md):
-
-1. Pure rules in `links.ts`: `inboundLinks(text, note, moves)` rewrites relative Markdown links and
-   images whose target resolves to a moved note, or to any path below a moved folder, keeping
-   anchors, titles, percent-encoding and link style; never touches external, absolute or unresolved
-   links. One function serves rename, move, archive/unarchive and folder move, and Undo with the
-   moves reversed; it resolves destinations with `notePath`.
-2. Finding referrers: Rust command `notes_referrers(names)` scans every note (`_archived/` included,
-   hidden folders and `.docdock/` excluded) off the main thread with `read_resolved` and
-   `MAX_NOTE_BYTES`, answering path, text and version of the notes whose raw or percent-decoded text
-   contains a moved name, ignoring case; the UI drops texts it does not rewrite.
-3. Writing: one Rust command `notes_rewrite_links` writes, under `SAVING` per note, only in the
-   folder named by a token the UI takes before the move, each note a versioned save that never
-   recreates it and counts only when it replaced the version read; a note the panel or a post-it
-   edits, a conflict, a note gone or an error is skipped and counted, as are the notes the scan could
-   not examine. Rewrites and their Undo run one at a time in move order, and moves wait for them.
-4. UX: no confirmation and no preference. The existing notice adds "Updated links in N notes" and,
-   in amber, the skipped count; Undo reverts the inbound rewrites with the same version checks.
-5. Verification: pure tests for link resolution and rewriting (relative depth, folders, encoded
-   names, anchors, case-insensitive matching); Rust tests for referrer scanning limits; manual
-   script for open editors and post-its. Update `docs/ARCHITECTURE.md` and `docs/DESIGN.md`.
-
 ### M24 — Named spaces, primary-space Scratchpad and cross-space search (`standard` to `advanced`, M–L)
 
 Decision in [0017](decisions/0017-named-spaces.md). Support an arbitrary number of user-named spaces
