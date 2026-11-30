@@ -31,6 +31,9 @@ const POLL: Duration = Duration::from_secs(2);
 
 /// The folder being watched. Dropping the watcher closes its channel, which ends its thread.
 static WATCHING: Mutex<Option<(PathBuf, RecommendedWatcher)>> = Mutex::new(None);
+/// The primary space's folder while another space is active: only its Scratchpad is watched there
+/// (decision 0017), never its notes.
+static SCRATCHPAD: Mutex<Option<(PathBuf, RecommendedWatcher)>> = Mutex::new(None);
 
 /// Starts watching `root` unless it is already watched. A failure only means no live updates.
 pub fn ensure(app: &AppHandle, root: &Path) {
@@ -70,14 +73,49 @@ pub fn stop() {
     *WATCHING.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// Watches the Scratchpad in `root`, the primary space's folder, unless it is already watched; `None`
+/// stops it, as when the primary space is the active one or is away. Whether a new watch started,
+/// which may have missed a change.
+pub fn scratchpad(app: &AppHandle, root: Option<&Path>) -> bool {
+    let mut watching = SCRATCHPAD.lock().unwrap_or_else(|e| e.into_inner());
+    if watching.as_ref().map(|(path, _)| path.as_path()) == root {
+        return false;
+    }
+    *watching = None;
+    let Some(root) = root else {
+        return false;
+    };
+    match start_scratchpad(app.clone(), root) {
+        Ok(watcher) => {
+            *watching = Some((root.to_owned(), watcher));
+            true
+        }
+        Err(_) => {
+            eprintln!("[watch] failed to watch the scratchpad");
+            false
+        }
+    }
+}
+
 /// Tells the UI when the folder in use leaves or returns, so it forgets the notes or reopens them. On
 /// leaving, the watch stops, so the next listing starts a new one, and the deleted notes kept for Undo
 /// are forgotten. A different folder is the picker's change, which the UI already follows.
 pub fn monitor(app: AppHandle) {
     thread::spawn(move || {
         let mut last = crate::notes::folder_state(&app);
+        let mut last_primary = crate::notes::other_primary_state(&app);
         loop {
             thread::sleep(POLL);
+            // The primary space, when it is not the active one, holds the Scratchpad: its leaving
+            // and returning matter as much, and a watch started now may have missed a change.
+            let primary = crate::notes::other_primary_state(&app);
+            let here = primary
+                .as_ref()
+                .filter(|(_, state)| *state == Availability::Available);
+            if scratchpad(&app, here.map(|(path, _)| path.as_path())) || primary != last_primary {
+                emit_scratchpad(&app);
+            }
+            last_primary = primary;
             let now = crate::notes::folder_state(&app);
             let left_or_returned = matches!((&last, &now), (Some((a, was)), Some((b, is)))
                 if a == b && was != is);
@@ -131,6 +169,34 @@ fn start(app: AppHandle, root: &Path) -> notify::Result<RecommendedWatcher> {
                 emit(&app, payload, Some(&root));
             }
             if scratchpad {
+                emit_scratchpad(&app);
+            }
+        }
+    });
+    Ok(watcher)
+}
+
+/// Only `.docdock` of `root`, not recursively: the notes there are not the active space's.
+fn start_scratchpad(app: AppHandle, root: &Path) -> notify::Result<RecommendedWatcher> {
+    let (sender, events) = mpsc::channel();
+    let mut watcher = notify::recommended_watcher(sender)?;
+    watcher.watch(
+        &crate::notes::derived_dir(root),
+        RecursiveMode::NonRecursive,
+    )?;
+    let root = root.to_owned();
+    thread::spawn(move || {
+        while let Ok(first) = events.recv() {
+            let mut changed = scratchpad_matters(&root, &first);
+            let started = Instant::now();
+            while started.elapsed() < MAX_WAIT {
+                match events.recv_timeout(QUIET) {
+                    Ok(event) => changed |= scratchpad_matters(&root, &event),
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            if changed {
                 emit_scratchpad(&app);
             }
         }

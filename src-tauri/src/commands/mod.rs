@@ -11,24 +11,73 @@ use crate::i18n::Locale;
 use crate::platform::browser::Revision;
 use crate::web;
 
+/// The vault commands act on the space `space`, or the active one without it.
 #[tauri::command(async)]
-pub fn vault_file(app: AppHandle) -> Result<Option<String>, Error> {
-    crate::notes::vault_file(&app)
+pub fn vault_file(app: AppHandle, space: Option<String>) -> Result<Option<String>, Error> {
+    crate::notes::vault_file(&app, space.as_deref())
 }
 #[tauri::command(async)]
 pub fn vault_choose(
     app: AppHandle,
     requests: State<'_, Sender<Request>>,
+    space: Option<String>,
 ) -> Result<Option<String>, Error> {
-    crate::notes::choose_vault_file(&app, &requests)
+    crate::notes::choose_vault_file(&app, &requests, space.as_deref())
 }
 #[tauri::command(async)]
-pub fn vault_clear(app: AppHandle) -> Result<(), Error> {
-    crate::notes::clear_vault_file(&app)
+pub fn vault_clear(app: AppHandle, space: Option<String>) -> Result<(), Error> {
+    crate::notes::clear_vault_file(&app, space.as_deref())
 }
 #[tauri::command(async)]
-pub fn vault_unlock(app: AppHandle) -> Result<(), Error> {
-    crate::notes::unlock_vault(&app)
+pub fn vault_unlock(app: AppHandle, space: Option<String>) -> Result<(), Error> {
+    crate::notes::unlock_vault(&app, space.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn spaces_list(app: AppHandle) -> Result<crate::notes::Spaces, Error> {
+    crate::notes::spaces(&app)
+}
+#[tauri::command(async)]
+pub fn spaces_add(
+    app: AppHandle,
+    requests: State<'_, Sender<Request>>,
+) -> Result<crate::notes::Spaces, Error> {
+    crate::notes::add_space(&app, &requests)
+}
+#[tauri::command(async)]
+pub fn spaces_rename(
+    app: AppHandle,
+    id: String,
+    name: String,
+) -> Result<crate::notes::Spaces, Error> {
+    crate::notes::rename_space(&app, &id, &name)
+}
+#[tauri::command(async)]
+pub fn spaces_move(
+    app: AppHandle,
+    id: String,
+    index: usize,
+) -> Result<crate::notes::Spaces, Error> {
+    crate::notes::move_space(&app, &id, index)
+}
+#[tauri::command(async)]
+pub fn spaces_remove(app: AppHandle, id: String) -> Result<crate::notes::Spaces, Error> {
+    crate::notes::remove_space(&app, &id)
+}
+#[tauri::command(async)]
+pub fn spaces_set_primary(app: AppHandle, id: String) -> Result<crate::notes::Spaces, Error> {
+    crate::notes::set_primary_space(&app, &id)
+}
+/// `async`: looking at an offline share can take seconds.
+#[tauri::command(async)]
+pub fn spaces_has_scratchpad(app: AppHandle, id: String) -> Result<bool, Error> {
+    crate::notes::space_has_scratchpad(&app, &id)
+}
+/// Switches the active space as choosing its folder would; the UI leaves editors first, as for
+/// `notes_choose`.
+#[tauri::command(async)]
+pub fn spaces_switch(app: AppHandle, id: String) -> Result<Option<crate::notes::Folder>, Error> {
+    crate::notes::switch_space(&app, &id)
 }
 
 #[tauri::command]
@@ -1094,6 +1143,15 @@ pub fn panel_tab_wheel(app: AppHandle) -> Result<crate::notes::TabWheelMode, Err
 #[tauri::command]
 pub fn panel_set_tab_wheel(app: AppHandle, mode: crate::notes::TabWheelMode) -> Result<(), Error> {
     crate::notes::set_tab_wheel(&app, mode)
+}
+/// `async`: looking at an offline share can take seconds.
+#[tauri::command(async)]
+pub fn scratchpad_folder(app: AppHandle) -> Result<Option<crate::notes::ScratchpadFolder>, Error> {
+    crate::notes::scratchpad_folder(&app)
+}
+#[tauri::command(async)]
+pub fn scratchpad_trust(app: AppHandle) -> Result<Option<crate::notes::ScratchpadFolder>, Error> {
+    crate::notes::scratchpad_trust(&app)
 }
 #[tauri::command(async)]
 pub fn scratchpad_open(app: AppHandle) -> Result<crate::notes::OpenNote, Error> {

@@ -83,9 +83,27 @@ struct Settings {
     /// Wins over `group_by_date`; two flags keep settings written before folder grouping valid.
     #[serde(default, deserialize_with = "lenient")]
     group_by_folder: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The named notes folders, in the user's order (decision 0017).
+    #[serde(default, deserialize_with = "spaces_or_default")]
+    spaces: Vec<Space>,
+    /// The space listed, watched and written to; set whenever `spaces` has one (`normalize`).
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    active_space_id: Option<String>,
+    /// The space whose folder holds the Scratchpad; set whenever `spaces` has one (`normalize`).
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    primary_space_id: Option<String>,
+    /// Before spaces, the one notes folder; `normalize` turns it into the first space.
+    #[serde(default, deserialize_with = "lenient", skip_serializing)]
     folder: Option<PathBuf>,
-    /// Optional Cryptomator entry point, a preference independent of note content.
+    /// Before spaces, the vault file; kept here only while no space exists to take it.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -108,12 +126,8 @@ struct Settings {
         skip_serializing_if = "Option::is_none"
     )]
     activation_shortcut: Option<String>,
-    /// The id in the notes folder's marker (`MARKER`), recorded when it was chosen.
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// Before spaces, the id in the notes folder's marker; `normalize` moves it into the first space.
+    #[serde(default, deserialize_with = "lenient", skip_serializing)]
     folder_id: Option<String>,
 }
 
@@ -134,6 +148,9 @@ impl Default for Settings {
             tab_wheel: Default::default(),
             spelling_off: Default::default(),
             group_by_folder: Default::default(),
+            spaces: Default::default(),
+            active_space_id: Default::default(),
+            primary_space_id: Default::default(),
             folder: Default::default(),
             vault_file: Default::default(),
             side: Default::default(),
@@ -141,6 +158,109 @@ impl Default for Settings {
             activation_shortcut: Default::default(),
             folder_id: Default::default(),
         }
+    }
+}
+/// A user-named notes folder (decision 0017): only a path, a label and ids, never note content.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct Space {
+    id: String,
+    name: String,
+    folder: PathBuf,
+    /// The id in the folder's marker (`MARKER`), recorded when it was chosen.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    folder_id: Option<String>,
+    /// Optional Cryptomator entry point, a preference independent of note content.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    vault_file: Option<String>,
+}
+/// The id of the space settings written before spaces turn into: fixed, so every read of such
+/// settings names it the same until a save records it.
+const FIRST_SPACE: &str = "default";
+fn new_space_id() -> String {
+    format!("{:016x}", trash::random())
+}
+/// The name a new space takes from its folder.
+fn space_name(folder: &Path) -> String {
+    folder
+        .file_name()
+        .map_or_else(|| folder.as_os_str(), |name| name)
+        .to_string_lossy()
+        .into_owned()
+}
+/// Keeps each valid space on its own, as `sites_or_default` does sites; a repeated id keeps the first.
+fn spaces_or_default<'de, D: Deserializer<'de>>(value: D) -> Result<Vec<Space>, D::Error> {
+    let entries: Vec<serde_json::Value> = lenient(value)?;
+    let mut spaces: Vec<Space> = Vec::new();
+    for entry in entries {
+        if let Ok(space) = serde_json::from_value::<Space>(entry)
+            && !space.id.is_empty()
+            && !spaces.iter().any(|known| known.id == space.id)
+        {
+            spaces.push(space);
+        }
+    }
+    Ok(spaces)
+}
+/// Which space a command works in.
+#[derive(Clone, Copy)]
+enum Which<'a> {
+    Active,
+    Primary,
+    Id(&'a str),
+}
+impl Settings {
+    /// Settings written before spaces become one space, active and primary; an active or primary
+    /// id naming no space falls back to the first space and the active one.
+    fn normalize(&mut self) {
+        let folder_id = self.folder_id.take();
+        if let Some(folder) = self.folder.take()
+            && self.spaces.is_empty()
+        {
+            self.spaces.push(Space {
+                id: FIRST_SPACE.to_owned(),
+                name: space_name(&folder),
+                folder,
+                folder_id,
+                vault_file: self.vault_file.take(),
+            });
+        }
+        if !self.spaces.is_empty() {
+            self.vault_file = None;
+        }
+        let known = |id: &Option<String>| {
+            id.as_deref()
+                .is_some_and(|id| self.spaces.iter().any(|space| space.id == id))
+        };
+        if !known(&self.active_space_id) {
+            self.active_space_id = self.spaces.first().map(|space| space.id.clone());
+        }
+        if !known(&self.primary_space_id) {
+            self.primary_space_id = self.active_space_id.clone();
+        }
+    }
+    fn space(&self, which: Which) -> Option<&Space> {
+        let id = match which {
+            Which::Active => self.active_space_id.as_deref()?,
+            Which::Primary => self.primary_space_id.as_deref()?,
+            Which::Id(id) => id,
+        };
+        self.spaces.iter().find(|space| space.id == id)
+    }
+    fn space_mut(&mut self, id: &str) -> Option<&mut Space> {
+        self.spaces.iter_mut().find(|space| space.id == id)
+    }
+    /// The active space's folder.
+    fn active_folder(&self) -> Option<&Path> {
+        self.space(Which::Active)
+            .map(|space| space.folder.as_path())
     }
 }
 fn enabled_by_default() -> bool {
@@ -468,10 +588,12 @@ fn identity(expected: Option<&str>, marker: Option<&str>) -> Identity {
         (None, None) => Identity::Foreign,
     }
 }
-/// The notes folder at `path`, opened, if it is available and the one chosen (`expected`, the id in
-/// `config`). Settings written before markers existed record one here, under `identity`'s rule.
+/// The notes folder at `path`, opened, if it is available and the one chosen for the space `space`
+/// (`expected`, the id in `config`). Settings written before markers existed record one here, under
+/// `identity`'s rule.
 fn open_chosen(
     config: &Path,
+    space: &str,
     path: &Path,
     expected: Option<&str>,
 ) -> Result<fs::File, Availability> {
@@ -490,26 +612,32 @@ fn open_chosen(
     // Decided again under the lock: another command may have recorded the id, or the folder changed.
     let _guard = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
     let mut settings = load(config);
-    if settings.folder.as_deref() != Some(path) {
+    let Some(chosen) = settings
+        .space_mut(space)
+        .filter(|chosen| chosen.folder == path)
+    else {
         return Err(Availability::Unrecognized);
-    }
-    if let Some(recorded) = &settings.folder_id {
+    };
+    if let Some(recorded) = &chosen.folder_id {
         let marker = read_marker(path).map_err(|_| Availability::Unavailable)?;
         return match marker {
             Some(marker) if marker == *recorded => Ok(held),
             _ => Err(Availability::Unrecognized),
         };
     }
-    settings.folder_id = Some(id);
+    chosen.folder_id = Some(id);
     save(config, &settings).map_err(|_| Availability::Unavailable)?;
     Ok(held)
 }
-/// The configured notes folder and, if it is available and the one chosen, its handle.
-fn open_configured(config: &Path) -> Option<(PathBuf, Result<fs::File, Availability>)> {
+/// The folder of the space `which` and, if it is available and the one chosen, its handle.
+fn open_configured(
+    config: &Path,
+    which: Which,
+) -> Option<(PathBuf, Result<fs::File, Availability>)> {
     let settings = load(config);
-    let path = settings.folder?;
-    let opened = open_chosen(config, &path, settings.folder_id.as_deref());
-    Some((path, opened))
+    let space = settings.space(which)?;
+    let opened = open_chosen(config, &space.id, &space.folder, space.folder_id.as_deref());
+    Some((space.folder.clone(), opened))
 }
 /// The notes folder for one command. Its handle, opened where the marker was checked, stays open until
 /// the command ends: the folder cannot be renamed or deleted meanwhile, and a vault asks before
@@ -572,13 +700,18 @@ fn config(app: &AppHandle) -> Result<PathBuf, Error> {
 /// Missing or corrupt settings read as the defaults.
 fn load(path: &Path) -> Settings {
     fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .map(|bytes| parse(&bytes))
         .unwrap_or_default()
+}
+/// Settings from their bytes, those written before spaces included (`normalize`).
+fn parse(bytes: &[u8]) -> Settings {
+    let mut settings: Settings = serde_json::from_slice(bytes).unwrap_or_default();
+    settings.normalize();
+    settings
 }
 #[cfg(test)]
 fn read_settings(path: &Path) -> Option<PathBuf> {
-    load(path).folder
+    load(path).active_folder().map(Path::to_owned)
 }
 pub fn search_engine(app: &AppHandle) -> crate::web::SearchEngine {
     config(app)
@@ -629,22 +762,34 @@ pub fn activation_shortcut(app: &AppHandle) -> Option<String> {
 pub fn set_activation_shortcut(app: &AppHandle, shortcut: Option<String>) -> Result<(), Error> {
     update(app, |settings| settings.activation_shortcut = shortcut)
 }
-fn folder_in(config: &Path) -> Option<(PathBuf, Availability)> {
-    let (path, opened) = open_configured(config)?;
+fn folder_in(config: &Path, which: Which) -> Option<(PathBuf, Availability)> {
+    let (path, opened) = open_configured(config, which)?;
     Some((
         path,
         opened.map_or_else(|state| state, |_| Availability::Available),
     ))
 }
 pub fn folder(app: &AppHandle) -> Result<Option<Folder>, Error> {
-    Ok(folder_in(&config(app)?).map(|(path, state)| Folder {
-        path: path.to_string_lossy().into_owned(),
-        state,
-    }))
+    Ok(
+        folder_in(&config(app)?, Which::Active).map(|(path, state)| Folder {
+            path: path.to_string_lossy().into_owned(),
+            state,
+        }),
+    )
 }
 /// The folder in use and whether it is available, for the watch that notices it leave and return.
 pub fn folder_state(app: &AppHandle) -> Option<(PathBuf, Availability)> {
-    folder_in(&config(app).ok()?)
+    folder_in(&config(app).ok()?, Which::Active)
+}
+/// The primary space's folder and whether it is available, only while it is not the active space,
+/// whose watch already covers its Scratchpad.
+pub fn other_primary_state(app: &AppHandle) -> Option<(PathBuf, Availability)> {
+    let config = config(app).ok()?;
+    let settings = load(&config);
+    if settings.primary_space_id == settings.active_space_id {
+        return None;
+    }
+    folder_in(&config, Which::Primary)
 }
 fn save(path: &Path, settings: &Settings) -> Result<(), Error> {
     let parent = path
@@ -656,7 +801,7 @@ fn save(path: &Path, settings: &Settings) -> Result<(), Error> {
     if let Ok(bytes) = fs::read(path)
         && let Ok(old) = serde_json::from_slice::<serde_json::Value>(&bytes)
         && let Some(collapsed) = old.get("collapsed")
-        && old.get("folder") == value.get("folder")
+        && parse(&bytes).active_folder() == settings.active_folder()
     {
         value["collapsed"] = collapsed.clone();
     }
@@ -727,11 +872,31 @@ impl Drop for DialogGuard {
         let _ = self.0.send(Request::SetDialog(false));
     }
 }
-pub fn vault_file(app: &AppHandle) -> Result<Option<String>, Error> {
-    Ok(load(&config(app)?).vault_file)
+/// The space `space` names, or the active one.
+fn which(space: Option<&str>) -> Which<'_> {
+    space.map_or(Which::Active, Which::Id)
 }
-pub fn clear_vault_file(app: &AppHandle) -> Result<(), Error> {
-    update(app, |settings| settings.vault_file = None)
+/// The vault file of the space `space`, or of the active one.
+pub fn vault_file(app: &AppHandle, space: Option<&str>) -> Result<Option<String>, Error> {
+    Ok(load(&config(app)?)
+        .space(which(space))
+        .and_then(|space| space.vault_file.clone()))
+}
+fn set_vault_file(app: &AppHandle, space: Option<&str>, file: Option<String>) -> Result<(), Error> {
+    edit(&config(app)?, |settings| {
+        let id = settings
+            .space(which(space))
+            .ok_or(Error::NoFolder)?
+            .id
+            .clone();
+        if let Some(space) = settings.space_mut(&id) {
+            space.vault_file = file;
+        }
+        Ok(())
+    })
+}
+pub fn clear_vault_file(app: &AppHandle, space: Option<&str>) -> Result<(), Error> {
+    set_vault_file(app, space, None)
 }
 /// A file dialog owned by the panel, which stays shown until the guard drops. Owned, the picker stays
 /// above the panel and does not open a second picker.
@@ -751,6 +916,7 @@ fn dialog(
 pub fn choose_vault_file(
     app: &AppHandle,
     requests: &Sender<Request>,
+    space: Option<&str>,
 ) -> Result<Option<String>, Error> {
     let (_guard, dialog) = dialog(app, requests)?;
     if let Some(path) = dialog
@@ -758,11 +924,9 @@ pub fn choose_vault_file(
         .pick_file()
     {
         validate_vault_file(&path)?;
-        update(app, |settings| {
-            settings.vault_file = Some(path.to_string_lossy().into_owned())
-        })?;
+        set_vault_file(app, space, Some(path.to_string_lossy().into_owned()))?;
     }
-    vault_file(app)
+    vault_file(app, space)
 }
 /// Validate again at launch: the saved file can have been removed or replaced since selection.
 fn validate_vault_file(path: &Path) -> Result<PathBuf, Error> {
@@ -785,38 +949,58 @@ fn validate_vault_file(path: &Path) -> Result<PathBuf, Error> {
     }
     Ok(target)
 }
-pub fn unlock_vault(app: &AppHandle) -> Result<(), Error> {
-    let file = vault_file(app)?.ok_or(Error::InvalidVaultFile)?;
+pub fn unlock_vault(app: &AppHandle, space: Option<&str>) -> Result<(), Error> {
+    let file = vault_file(app, space)?.ok_or(Error::InvalidVaultFile)?;
     let target = validate_vault_file(Path::new(&file))?;
     platform::external::open_file(app, &target.to_string_lossy())
 }
 pub fn choose(app: &AppHandle, requests: &Sender<Request>) -> Result<Option<Folder>, Error> {
     let (_guard, dialog) = dialog(app, requests)?;
     if let Some(path) = dialog.pick_folder() {
-        // Before the settings change, and until it is done: no floating window, nor one still
-        // opening, outlives the folder it showed, and none opens meanwhile. They reopen from
-        // whichever folder is configured once this ends.
-        let _switch = crate::floating::begin_switch(app);
-        // Held from the settings change to the count, so work that checks the folder under it, such
-        // as a link rewrite's token, never sees a choice half made.
-        let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-        let chosen = choose_in(&config(app)?, path);
-        if chosen.is_ok() {
-            // Images pending from the folder before stay where they are, including those a send
-            // already took: it finds the count changed once it holds the lock.
-            deleted().pending.clear();
-            CHOSEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            // Another folder may come to the same path, such as a vault mounted where one was.
-            *SHELL_REACH.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            crate::watch::stop();
-            // The picker hid the preview already; this also ends a show validated in the old
-            // folder.
-            crate::preview::close(app);
-            purge_trash(app);
-        }
-        chosen?;
+        switch_folder(app, |config| choose_in(config, path))?;
     }
     folder(app)
+}
+/// Makes the space `id` the active one, as choosing its folder would.
+pub fn switch_space(app: &AppHandle, id: &str) -> Result<Option<Folder>, Error> {
+    if load(&config(app)?).active_space_id.as_deref() != Some(id) {
+        switch_folder(app, |config| {
+            edit(config, |settings| {
+                settings.space(Which::Id(id)).ok_or(Error::UnknownSpace)?;
+                settings.active_space_id = Some(id.to_owned());
+                Ok(())
+            })
+        })?;
+    }
+    folder(app)
+}
+/// Changes the notes folder in use with `change`, which the folder choice and the space switch share.
+fn switch_folder(
+    app: &AppHandle,
+    change: impl FnOnce(&Path) -> Result<(), Error>,
+) -> Result<(), Error> {
+    // Before the settings change, and until it is done: no floating window, nor one still
+    // opening, outlives the folder it showed, and none opens meanwhile. They reopen from
+    // whichever folder is configured once this ends.
+    let _switch = crate::floating::begin_switch(app);
+    // Held from the settings change to the count, so work that checks the folder under it, such
+    // as a link rewrite's token, never sees a choice half made.
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    let changed = change(&config(app)?);
+    if changed.is_ok() {
+        // Images pending from the folder before stay where they are, including those a send
+        // already took: it finds the count changed once it holds the lock.
+        deleted().pending.clear();
+        CHOSEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // Another folder may come to the same path, such as a vault mounted where one was.
+        *SHELL_REACH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        crate::watch::stop();
+        // The picker hid the preview already; this also ends a show validated in the old
+        // folder.
+        crate::preview::close(app);
+        purge_trash(app);
+    }
+    changed
 }
 /// The user confirms that the folder at the configured path is the notes folder, as choosing it again
 /// would, without leaving an editor whose text waits for it.
@@ -824,49 +1008,232 @@ pub fn trust(app: &AppHandle) -> Result<Option<Folder>, Error> {
     {
         // As choosing: the folder's identity may change, so floating windows close first.
         let _switch = crate::floating::begin_switch(app);
-        trust_in(&config(app)?)?;
+        trust_in(&config(app)?, Which::Active)?;
     }
     folder(app)
 }
-fn trust_in(config: &Path) -> Result<(), Error> {
-    let path = load(config).folder.ok_or(Error::NoFolder)?;
-    match folder_availability(&path) {
-        Availability::Available => choose_in(config, path),
+fn trust_in(config: &Path, which: Which) -> Result<(), Error> {
+    let settings = load(config);
+    let space = settings.space(which).ok_or(Error::NoFolder)?;
+    match folder_availability(&space.folder) {
+        Availability::Available => recognize_in(config, &space.id, &space.folder),
         Availability::Missing => Err(Error::FolderMissing),
         _ => Err(Error::FolderUnavailable),
     }
 }
+/// Applies `change` to the settings in `config`, saving them only if it succeeds.
+fn edit<T>(
+    config: &Path,
+    change: impl FnOnce(&mut Settings) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let _guard = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = load(config);
+    let answer = change(&mut settings)?;
+    settings.normalize();
+    save(config, &settings)?;
+    Ok(answer)
+}
+/// The marker id of the folder at `path` just chosen, adopted or created; none for a folder that is
+/// not available, which is never created. Called under `SETTINGS`.
+fn chosen_id(path: &Path) -> Result<Option<String>, Error> {
+    match folder_availability(path) {
+        Availability::Available => Ok(Some(stamp(path)?)),
+        _ => Ok(None),
+    }
+}
 /// Choosing is the trusted moment: the folder's marker is adopted, or created if it has none, and its
 /// id recorded. Choosing again is how a folder whose marker changed, or a new folder at the same path,
-/// is accepted. An unavailable folder is recorded without an id, and is never created.
+/// is accepted. An unavailable folder is recorded without an id, and is never created. The folder
+/// becomes the active space's, or the first space's when there is none.
 fn choose_in(config: &Path, path: PathBuf) -> Result<(), Error> {
-    let _guard = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
-    let id = match folder_availability(&path) {
-        Availability::Available => Some(stamp(&path)?),
-        _ => None,
-    };
-    let mut settings = load(config);
-    settings.folder = Some(path);
-    settings.folder_id = id;
-    save(config, &settings)
+    edit(config, |settings| {
+        let folder_id = chosen_id(&path)?;
+        match settings.active_space_id.clone() {
+            Some(active) => {
+                let space = settings.space_mut(&active).ok_or(Error::UnknownSpace)?;
+                space.folder = path;
+                space.folder_id = folder_id;
+            }
+            None => {
+                let id = new_space_id();
+                settings.spaces.push(Space {
+                    id: id.clone(),
+                    name: space_name(&path),
+                    folder: path,
+                    folder_id,
+                    vault_file: settings.vault_file.take(),
+                });
+                settings.active_space_id = Some(id.clone());
+                settings.primary_space_id = Some(id);
+            }
+        }
+        Ok(())
+    })
 }
-/// The notes folder for a command, checked against its marker as each command starts. Legacy derived
-/// data moves in once the folder is known to be the one chosen.
-fn root_in(config: &Path) -> Result<Root, Error> {
-    let (path, opened) = open_configured(config).ok_or(Error::NoFolder)?;
+/// As choosing the folder of the space `id` again, while it is still at `path`.
+fn recognize_in(config: &Path, id: &str, path: &Path) -> Result<(), Error> {
+    edit(config, |settings| {
+        let folder_id = chosen_id(path)?;
+        let space = settings
+            .space_mut(id)
+            .filter(|space| space.folder == path)
+            .ok_or(Error::FolderChanged)?;
+        space.folder_id = folder_id;
+        Ok(())
+    })
+}
+/// The folder of the space `which` for a command, checked against its marker as each command starts.
+fn space_root(config: &Path, which: Which) -> Result<Root, Error> {
+    let (path, opened) = open_configured(config, which).ok_or(Error::NoFolder)?;
     let held = opened.map_err(|state| match state {
         Availability::Missing => Error::FolderMissing,
         Availability::Unrecognized => Error::FolderUnrecognized,
         _ => Error::FolderUnavailable,
     })?;
+    Ok(Root { path, _held: held })
+}
+/// The notes folder for a command, checked against its marker as each command starts. Legacy derived
+/// data moves in once the folder is known to be the one chosen.
+fn root_in(config: &Path) -> Result<Root, Error> {
+    let root = space_root(config, Which::Active)?;
     {
         let _guard = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
-        try_migrate_derived(&path, config);
+        try_migrate_derived(&root.path, config);
     }
-    Ok(Root { path, _held: held })
+    Ok(root)
 }
 fn root(app: &AppHandle) -> Result<Root, Error> {
     root_in(&config(app)?)
+}
+/// A space as Preferences and the switcher show it.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceView {
+    id: String,
+    name: String,
+    folder: String,
+    vault_file: Option<String>,
+}
+/// The spaces in order, and which are active and primary.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Spaces {
+    spaces: Vec<SpaceView>,
+    active: Option<String>,
+    primary: Option<String>,
+}
+fn spaces_in(config: &Path) -> Spaces {
+    let settings = load(config);
+    Spaces {
+        spaces: settings
+            .spaces
+            .into_iter()
+            .map(|space| SpaceView {
+                id: space.id,
+                name: space.name,
+                folder: space.folder.to_string_lossy().into_owned(),
+                vault_file: space.vault_file,
+            })
+            .collect(),
+        active: settings.active_space_id,
+        primary: settings.primary_space_id,
+    }
+}
+pub fn spaces(app: &AppHandle) -> Result<Spaces, Error> {
+    Ok(spaces_in(&config(app)?))
+}
+/// Adds a space for a folder the user picks, after the others, without switching to it. The UI
+/// offers it once a first space exists, chosen as the notes folder (`choose`).
+pub fn add_space(app: &AppHandle, requests: &Sender<Request>) -> Result<Spaces, Error> {
+    let (_guard, dialog) = dialog(app, requests)?;
+    if let Some(path) = dialog.pick_folder() {
+        add_space_in(&config(app)?, path)?;
+    }
+    spaces(app)
+}
+/// Choosing is the trusted moment, as in `choose_in`.
+fn add_space_in(config: &Path, path: PathBuf) -> Result<(), Error> {
+    edit(config, |settings| {
+        if settings
+            .spaces
+            .iter()
+            .any(|space| same_name(&space.folder, &path))
+        {
+            return Err(Error::SpaceExists);
+        }
+        let folder_id = chosen_id(&path)?;
+        settings.spaces.push(Space {
+            id: new_space_id(),
+            name: space_name(&path),
+            folder: path,
+            folder_id,
+            vault_file: None,
+        });
+        Ok(())
+    })
+}
+/// Renames the space `id`; a blank name keeps the one it had.
+pub fn rename_space(app: &AppHandle, id: &str, name: &str) -> Result<Spaces, Error> {
+    edit(&config(app)?, |settings| {
+        let space = settings.space_mut(id).ok_or(Error::UnknownSpace)?;
+        if !name.trim().is_empty() {
+            space.name = name.trim().to_owned();
+        }
+        Ok(())
+    })?;
+    spaces(app)
+}
+/// Moves the space `id` to `index` in the order, which the switcher's Alt+1…9 follow.
+pub fn move_space(app: &AppHandle, id: &str, index: usize) -> Result<Spaces, Error> {
+    edit(&config(app)?, |settings| move_space_in(settings, id, index))?;
+    spaces(app)
+}
+fn move_space_in(settings: &mut Settings, id: &str, index: usize) -> Result<(), Error> {
+    let from = settings
+        .spaces
+        .iter()
+        .position(|space| space.id == id)
+        .ok_or(Error::UnknownSpace)?;
+    let space = settings.spaces.remove(from);
+    let index = index.min(settings.spaces.len());
+    settings.spaces.insert(index, space);
+    Ok(())
+}
+/// Forgets the space `id`; its folder stays as it is. The active and the primary space stay.
+pub fn remove_space(app: &AppHandle, id: &str) -> Result<Spaces, Error> {
+    edit(&config(app)?, |settings| remove_space_in(settings, id))?;
+    spaces(app)
+}
+fn remove_space_in(settings: &mut Settings, id: &str) -> Result<(), Error> {
+    if settings.active_space_id.as_deref() == Some(id)
+        || settings.primary_space_id.as_deref() == Some(id)
+    {
+        return Err(Error::SpaceInUse);
+    }
+    let before = settings.spaces.len();
+    settings.spaces.retain(|space| space.id != id);
+    if settings.spaces.len() == before {
+        return Err(Error::UnknownSpace);
+    }
+    Ok(())
+}
+/// Makes the space `id` the one whose folder holds the Scratchpad. Each space keeps its own
+/// `.docdock/scratchpad.md`; none is moved or overwritten.
+pub fn set_primary_space(app: &AppHandle, id: &str) -> Result<Spaces, Error> {
+    edit(&config(app)?, |settings| {
+        settings.space(Which::Id(id)).ok_or(Error::UnknownSpace)?;
+        settings.primary_space_id = Some(id.to_owned());
+        Ok(())
+    })?;
+    spaces(app)
+}
+/// Whether the space `id` may hold a Scratchpad file, for the question before it becomes primary: a
+/// folder that cannot be read, or is not the one chosen, may.
+pub fn space_has_scratchpad(app: &AppHandle, id: &str) -> Result<bool, Error> {
+    Ok(
+        space_root(&config(app)?, Which::Id(id)).map_or(true, |root| {
+            exists(&root.join(DERIVED).join(SCRATCHPAD_FILE))
+        }),
+    )
 }
 pub(crate) fn markdown(path: &Path) -> bool {
     path.extension()
@@ -2732,6 +3099,10 @@ fn remap_collapsed_folders(keys: &mut BTreeSet<String>, from: &str, to: Option<&
 /// listing while sharing vault encryption, atomic saves and conflict checks (`0009`).
 const SCRATCHPAD_FILE: &str = "scratchpad.md";
 
+/// Where `root` keeps what it derives, for the watch of a primary space's Scratchpad.
+pub fn derived_dir(root: &Path) -> PathBuf {
+    root.join(DERIVED)
+}
 /// Whether `path` inside `root` is `.docdock/scratchpad.md`, ignoring case.
 pub fn scratchpad_change(root: &Path, path: &Path) -> bool {
     let Ok(relative) = path.strip_prefix(root) else {
@@ -2802,8 +3173,54 @@ fn scratchpad_open_at(root: &Path) -> Result<OpenNote, Error> {
     })
 }
 
+/// The primary space's folder, which holds the Scratchpad (decision 0017), as `folder` gives the
+/// active one's; `active` tells whether they are the same space.
+#[derive(Serialize)]
+pub struct ScratchpadFolder {
+    path: String,
+    state: Availability,
+    space: String,
+    active: bool,
+}
+pub fn scratchpad_folder(app: &AppHandle) -> Result<Option<ScratchpadFolder>, Error> {
+    let config = config(app)?;
+    let settings = load(&config);
+    let Some(space) = settings.space(Which::Primary) else {
+        return Ok(None);
+    };
+    let Some((path, state)) = folder_in(&config, Which::Id(&space.id)) else {
+        return Ok(None);
+    };
+    Ok(Some(ScratchpadFolder {
+        path: path.to_string_lossy().into_owned(),
+        state,
+        space: space.id.clone(),
+        active: settings.primary_space_id == settings.active_space_id,
+    }))
+}
+/// As `trust`, for the primary space's folder; floating windows close first only when it is the
+/// active space's.
+pub fn scratchpad_trust(app: &AppHandle) -> Result<Option<ScratchpadFolder>, Error> {
+    let settings = load(&config(app)?);
+    if settings.primary_space_id == settings.active_space_id {
+        trust(app)?;
+    } else {
+        trust_in(&config(app)?, Which::Primary)?;
+    }
+    scratchpad_folder(app)
+}
+/// The primary space's folder, never created; while another space is active, its Scratchpad gets a
+/// watch of its own.
+fn scratchpad_root(app: &AppHandle) -> Result<Root, Error> {
+    let config = config(app)?;
+    let root = space_root(&config, Which::Primary)?;
+    let settings = load(&config);
+    let elsewhere = settings.primary_space_id != settings.active_space_id;
+    crate::watch::scratchpad(app, elsewhere.then_some(root.path.as_path()));
+    Ok(root)
+}
 pub fn scratchpad_open(app: &AppHandle) -> Result<OpenNote, Error> {
-    scratchpad_open_at(&root(app)?.real()?)
+    scratchpad_open_at(&scratchpad_root(app)?.real()?)
 }
 
 fn scratchpad_save_in(root: &Path, content: &str, base: &str) -> Result<Saved, Error> {
@@ -2870,7 +3287,7 @@ fn scratchpad_save_in(root: &Path, content: &str, base: &str) -> Result<Saved, E
 }
 
 pub fn scratchpad_save(app: &AppHandle, content: &str, base: &str) -> Result<Saved, Error> {
-    scratchpad_save_in(&root(app)?.real()?, content, base)
+    scratchpad_save_in(&scratchpad_root(app)?.real()?, content, base)
 }
 
 /// The floating windows open on the notes folder (`floats.rs`), derived from it like the rest of
@@ -3123,10 +3540,11 @@ fn migrate_derived(root: &Path, settings: &Path) -> Result<(), Error> {
         return Ok(());
     }
     // Only into the folder chosen: a locked vault's empty mount point must stay empty.
-    let chosen: Settings = serde_json::from_slice(&bytes).unwrap_or_default();
+    let chosen = parse(&bytes);
     let expected = chosen
-        .folder_id
-        .filter(|_| chosen.folder.as_deref() == Some(root));
+        .space(Which::Active)
+        .filter(|space| space.folder == root)
+        .and_then(|space| space.folder_id.clone());
     if expected.is_none() || read_marker(root).ok().flatten() != expected {
         return Ok(());
     }
@@ -3998,7 +4416,7 @@ pub fn check_note(app: &AppHandle, path: &str) -> Result<(u64, FolderIdentity), 
 }
 /// The notes folder configured now is at `path`, as the watcher names it.
 pub fn is_configured_folder(app: &AppHandle, path: &Path) -> bool {
-    config(app).is_ok_and(|config| load(&config).folder.as_deref() == Some(path))
+    config(app).is_ok_and(|config| load(&config).active_folder() == Some(path))
 }
 
 #[cfg(test)]
@@ -4063,11 +4481,7 @@ mod tests {
 
     #[test]
     fn a_field_that_does_not_parse_reads_as_its_default_and_keeps_the_others() {
-        let defaults = serde_json::to_value(Settings {
-            folder: Some("notes".into()),
-            ..Settings::default()
-        })
-        .unwrap();
+        let defaults = serde_json::to_value(parse(br#"{"folder":"notes"}"#)).unwrap();
         let flags = ["null", "42", "{}", "[]", r#""true""#].as_slice();
         for (field, values) in [
             ("allowed_sites", ["42", "{}"].as_slice()),
@@ -4091,10 +4505,13 @@ mod tests {
             ("width", &[r#""wide""#, "-1", "{}"]),
             ("activation_shortcut", &["42", "{}", "[]"]),
             ("folder_id", &["42", "{}"]),
+            ("spaces", &["42", "{}", r#"[{"id":1}]"#]),
+            ("active_space_id", &["42", "{}", r#""gone""#]),
+            ("primary_space_id", &["42", "{}", r#""gone""#]),
         ] {
             for value in values {
                 let json = format!(r#"{{"folder":"notes","{field}":{value}}}"#);
-                let settings: Settings = serde_json::from_str(&json).unwrap();
+                let settings = parse(json.as_bytes());
                 assert_eq!(serde_json::to_value(settings).unwrap(), defaults, "{json}");
             }
         }
@@ -4846,6 +5263,10 @@ mod tests {
         }
         fs::write(&settings, serde_json::to_vec(&value).unwrap()).unwrap();
         settings
+    }
+    /// The active space in `settings`.
+    fn active(settings: &Path) -> Space {
+        load(settings).space(Which::Active).cloned().unwrap()
     }
     fn load_value(settings: &Path) -> serde_json::Value {
         serde_json::from_slice(&fs::read(settings).unwrap()).unwrap()
@@ -5842,7 +6263,7 @@ mod tests {
         assert_eq!(fs::read(other.join("a.md")).unwrap(), b"before");
         choose_in(&settings, root.clone()).unwrap();
         fs::write(root.join(DERIVED).join(MARKER), new_folder_id()).unwrap();
-        trust_in(&settings).unwrap();
+        trust_in(&settings, Which::Active).unwrap();
         assert_eq!(save(), Err(Error::FolderChanged));
         assert_eq!(fs::read(root.join("a.md")).unwrap(), b"before");
     }
@@ -5974,7 +6395,7 @@ mod tests {
 
         choose_in(&settings, root.clone()).unwrap();
         fs::write(root.join(DERIVED).join(MARKER), new_folder_id()).unwrap();
-        trust_in(&settings).unwrap();
+        trust_in(&settings, Which::Active).unwrap();
         assert_eq!(
             add_floating_at(&settings, &identity, entry, || Ok(())),
             Err(Error::FolderChanged)
@@ -6853,7 +7274,7 @@ mod tests {
         )
         .unwrap();
         let mut prefs = load(&settings);
-        prefs.folder = Some(t.0.join("other"));
+        prefs.spaces[0].folder = t.0.join("other");
         save(&settings, &prefs).unwrap();
         let value: serde_json::Value =
             serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
@@ -6994,9 +7415,13 @@ mod tests {
     fn saving_settings_replaces_the_previous_file() {
         let t = Temp::new();
         let p = t.0.join("settings.json");
-        let settings = |name| Settings {
-            folder: Some(t.0.join(name)),
-            ..Settings::default()
+        let settings = |name| {
+            let mut settings = Settings {
+                folder: Some(t.0.join(name)),
+                ..Settings::default()
+            };
+            settings.normalize();
+            settings
         };
         save(&p, &settings("a")).unwrap();
         save(&p, &settings("b")).unwrap();
@@ -7138,7 +7563,7 @@ mod tests {
         fs::write(t.0.join(DERIVED).join(MARKER), &id).unwrap();
         let settings = t.0.join("config").join("settings.json");
         choose_in(&settings, t.0.clone()).unwrap();
-        assert_eq!(load(&settings).folder_id, Some(id.clone()));
+        assert_eq!(active(&settings).folder_id, Some(id.clone()));
         assert_eq!(read_marker(&t.0).unwrap(), Some(id));
     }
     #[test]
@@ -7147,8 +7572,8 @@ mod tests {
         let settings = t.0.join("settings.json");
         let root = t.0.join("vault").join("notes");
         choose_in(&settings, root.clone()).unwrap();
-        assert_eq!(load(&settings).folder, Some(root));
-        assert_eq!(load(&settings).folder_id, None);
+        assert_eq!(active(&settings).folder, root);
+        assert_eq!(active(&settings).folder_id, None);
         assert_eq!(tree(&t.0), ["settings.json"]);
     }
     /// Regression: another folder at the chosen path, such as the empty folder a locked vault leaves
@@ -7163,7 +7588,10 @@ mod tests {
         fs::write(root.join(DERIVED).join(MARKER), new_folder_id()).unwrap();
         let before = fs::read(&settings).unwrap();
         assert_eq!(root_in(&settings).err(), Some(Error::FolderUnrecognized));
-        assert_eq!(folder_in(&settings).unwrap().1, Availability::Unrecognized);
+        assert_eq!(
+            folder_in(&settings, Which::Active).unwrap().1,
+            Availability::Unrecognized
+        );
         assert_eq!(tree(&root), [".docdock", ".docdock/folder-id", "a.md"]);
         assert_eq!(fs::read(&settings).unwrap(), before);
     }
@@ -7204,7 +7632,7 @@ mod tests {
         fs::write(root.join(DERIVED).join(MARKER), &id).unwrap();
         let settings = earlier_settings(&t, serde_json::json!({ "folder": root }));
         assert!(root_in(&settings).is_ok());
-        assert_eq!(load(&settings).folder_id, Some(id));
+        assert_eq!(active(&settings).folder_id, Some(id));
     }
     #[test]
     fn trusting_the_configured_folder_marks_it() {
@@ -7212,9 +7640,9 @@ mod tests {
         let root = t.0.join("notes");
         fs::create_dir(&root).unwrap();
         let settings = earlier_settings(&t, serde_json::json!({ "folder": root }));
-        trust_in(&settings).unwrap();
+        trust_in(&settings, Which::Active).unwrap();
         assert!(root_in(&settings).is_ok());
-        assert_eq!(load(&settings).folder_id, read_marker(&root).unwrap());
+        assert_eq!(active(&settings).folder_id, read_marker(&root).unwrap());
     }
     /// Regression: a folder created under a locked vault's mount point puts plaintext on the
     /// unencrypted disk, and the vault can no longer mount there.
@@ -7444,5 +7872,116 @@ otes",
             fs::read_to_string(outside.join(SCRATCHPAD_FILE)).unwrap(),
             "secret"
         );
+    }
+
+    // Catches settings written before spaces losing their folder, id or vault file, or the space
+    // they become changing id between reads before a save records it.
+    #[test]
+    fn single_folder_settings_become_the_first_space() {
+        let t = Temp::new();
+        let root = t.0.join("Notes");
+        let id = new_folder_id();
+        let vault = "C:/vault/vault.cryptomator";
+        let settings = earlier_settings(
+            &t,
+            serde_json::json!({ "folder": root, "folder_id": id, "vault_file": vault }),
+        );
+        let first = load(&settings);
+        assert_eq!(
+            first.spaces,
+            [Space {
+                id: FIRST_SPACE.into(),
+                name: "Notes".into(),
+                folder: root,
+                folder_id: Some(id),
+                vault_file: Some(vault.into()),
+            }]
+        );
+        assert_eq!(first.active_space_id.as_deref(), Some(FIRST_SPACE));
+        assert_eq!(first.primary_space_id.as_deref(), Some(FIRST_SPACE));
+        save(&settings, &first).unwrap();
+        let value = load_value(&settings);
+        for legacy in ["folder", "folder_id", "vault_file"] {
+            assert!(value.get(legacy).is_none(), "{legacy}");
+        }
+        assert_eq!(load(&settings).spaces, first.spaces);
+    }
+    /// Settings with the spaces `a` (active and primary) and `b`, both chosen.
+    fn two_spaces(t: &Temp, a: &Path) -> (PathBuf, PathBuf) {
+        let settings = t.0.join("settings.json");
+        let b = t.0.join("b");
+        fs::create_dir_all(a).unwrap();
+        fs::create_dir(&b).unwrap();
+        choose_in(&settings, a.to_owned()).unwrap();
+        add_space_in(&settings, b.clone()).unwrap();
+        (settings, b)
+    }
+    fn activate_second(settings: &Path) {
+        edit(settings, |s| {
+            s.active_space_id = Some(s.spaces[1].id.clone());
+            Ok(())
+        })
+        .unwrap();
+    }
+    // Catches the Scratchpad following the active space instead of staying in the primary one.
+    #[test]
+    fn the_scratchpad_stays_in_the_primary_space_while_another_is_active() {
+        let t = Temp::new();
+        let a = t.0.join("a");
+        let (settings, b) = two_spaces(&t, &a);
+        activate_second(&settings);
+        assert_eq!(space_root(&settings, Which::Active).unwrap().path, b);
+        let primary = space_root(&settings, Which::Primary).unwrap();
+        assert_eq!(primary.path, a);
+        scratchpad_save_in(&primary.real().unwrap(), "draft", "").unwrap();
+        assert!(exists(&a.join(DERIVED).join(SCRATCHPAD_FILE)));
+        assert!(!exists(&b.join(DERIVED).join(SCRATCHPAD_FILE)));
+    }
+    // Catches a locked or replaced primary space receiving the Scratchpad, or being created,
+    // while another space is active (0009, 0017).
+    #[test]
+    fn a_locked_or_unrecognized_primary_space_refuses_the_scratchpad() {
+        let t = Temp::new();
+        let a = t.0.join("vault").join("notes");
+        let (settings, _) = two_spaces(&t, &a);
+        activate_second(&settings);
+        fs::remove_dir_all(&a).unwrap();
+        fs::create_dir(&a).unwrap();
+        assert_eq!(
+            space_root(&settings, Which::Primary).err(),
+            Some(Error::FolderUnrecognized)
+        );
+        assert!(!exists(&a.join(DERIVED)));
+        fs::remove_dir_all(t.0.join("vault")).unwrap();
+        assert_eq!(
+            space_root(&settings, Which::Primary).err(),
+            Some(Error::FolderUnavailable)
+        );
+        assert!(!exists(&t.0.join("vault")));
+        assert!(space_root(&settings, Which::Active).is_ok());
+    }
+    // Catches a removal touching the folder, or leaving no active or primary space behind.
+    #[test]
+    fn removing_a_space_keeps_its_folder_and_never_the_active_or_primary_one() {
+        let t = Temp::new();
+        let (settings, b) = two_spaces(&t, &t.0.join("a"));
+        let mut s = load(&settings);
+        let (first, second) = (s.spaces[0].id.clone(), s.spaces[1].id.clone());
+        assert_eq!(remove_space_in(&mut s, &first), Err(Error::SpaceInUse));
+        s.primary_space_id = Some(second.clone());
+        assert_eq!(remove_space_in(&mut s, &second), Err(Error::SpaceInUse));
+        s.primary_space_id = Some(first);
+        assert_eq!(remove_space_in(&mut s, &second), Ok(()));
+        assert_eq!(s.spaces.len(), 1);
+        assert!(exists(&b.join(DERIVED).join(MARKER)));
+    }
+    // Catches the same folder becoming two spaces, which would share one Scratchpad and marker.
+    #[test]
+    fn a_folder_already_a_space_is_not_added_again() {
+        let t = Temp::new();
+        let (settings, b) = two_spaces(&t, &t.0.join("a"));
+        let upper = PathBuf::from(b.to_string_lossy().to_uppercase());
+        assert_eq!(add_space_in(&settings, upper), Err(Error::SpaceExists));
+        assert_eq!(load(&settings).spaces.len(), 2);
     }
 }
