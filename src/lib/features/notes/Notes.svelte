@@ -1426,7 +1426,7 @@ async function pinOrUnpin(card: Card) {
 }
 
 /** The renames the title field started, in order; leaving the editor waits for them. */
-let renamingTask: Promise<void> | null = null;
+let renamingTask: Promise<unknown> | null = null;
 /**
  * The title field of the edited card was left with `title`. The file name comes from it, in the same
  * folder; a frontmatter title, which the card shows, changes with it as an edit of the text. The
@@ -1440,15 +1440,22 @@ let renamingTask: Promise<void> | null = null;
 function rename(
   title: string,
   source: "field" | "frontmatter" | "content" = "field",
-): Promise<void> {
+): Promise<boolean> {
   const typed = title.replace(/\s+/g, " ").trim();
   const previous = renamingTask;
   const task = (async () => {
     await previous;
+    const still = sameFolder();
+    // Link rewrites still running end first; the note is read from the editor only after, as the
+    // watcher may have followed it to another name meanwhile.
+    if (inboundPending) await inboundQueue;
+    if (!typed) return true;
     const card = editing ? cardFor(selected) : undefined;
     const current = editor;
-    if (!typed || !card || !current) return;
-    if (source === "field" && typed === card.hit.title) return;
+    if (!card || !current) return false;
+    if (source === "field" && typed === card.hit.title) return true;
+    const token = await inboundToken();
+    if (editor !== current || !editing || cardFor(selected) !== card) return false;
     const from = card.hit.path;
     const old = card.hit.title;
     // A name the app made from the text is shorter than a title typed or written in the frontmatter.
@@ -1457,12 +1464,11 @@ function rename(
       folder?.path ?? "",
       folderOf(from),
     );
-    const still = sameFolder();
     let to = "";
-    const token = await inboundToken();
+    let done = false;
     try {
       error = "";
-      await current.rename(
+      done = await current.rename(
         (text) => {
           if (source === "frontmatter") return null;
           const planned = renamedPath(
@@ -1507,9 +1513,10 @@ function rename(
       );
     } catch (e) {
       error = errorText(e);
+      done = false;
     }
     // A rename offers no Undo: the links it rewrote in other notes are only reported.
-    if (!to || !still()) return;
+    if (!to || !still()) return done;
     const inbound = rewriteInbound({ from, to }, samePath(to), still, token);
     void inbound.done.then(() => {
       const said = inboundText(inbound);
@@ -1517,6 +1524,7 @@ function rename(
       warning = said;
       succeeded = inboundAmber(inbound) ? "" : said;
     });
+    return true;
   })();
   renamingTask = task;
   void task.finally(() => {
@@ -2090,10 +2098,16 @@ const inboundAmber = (inbound: Inbound) => inbound.skipped + inbound.unchecked >
  * expected is shown.
  */
 let inboundQueue: Promise<void> = Promise.resolve();
+/** The rewrites and reverts queued or running. */
+let inboundPending = 0;
 function queueInbound(work: () => Promise<void>): Promise<void> {
-  inboundQueue = inboundQueue.then(work).catch((e) => {
-    error = errorText(e);
-  });
+  inboundPending++;
+  inboundQueue = inboundQueue
+    .then(work)
+    .catch((e) => {
+      error = errorText(e);
+    })
+    .finally(() => inboundPending--);
   return inboundQueue;
 }
 /**
@@ -2102,7 +2116,7 @@ function queueInbound(work: () => Promise<void>): Promise<void> {
  * and then the move's links in other notes are left as they are.
  */
 async function inboundToken(): Promise<string | null> {
-  await inboundQueue;
+  if (inboundPending) await inboundQueue;
   try {
     return await notesFolderToken();
   } catch {
@@ -2215,11 +2229,13 @@ async function writeInbound(
   }
   const rewrites: InboundRewrite[] = [];
   let skipped = 0;
+  let failure: unknown;
   changes.forEach((change, i) => {
     const answer = answers[i];
     if (answer?.outcome === "same") return;
     if (answer?.outcome !== "written" || !answer.version) {
       skipped++;
+      failure ??= answer?.error;
       return;
     }
     rewrites.push(change);
@@ -2227,6 +2243,15 @@ async function writeInbound(
     if (shown && still())
       contents[change.path] = { ...shown, text: change.after, version: answer.version };
   });
+  // A save that failed may have kept a version on disk: said as an editor's save says it, and
+  // offered among the leftovers to restore.
+  if (failure !== undefined && still()) {
+    error = errorText(failure);
+    try {
+      const found = await notesLeftovers();
+      if (still()) leftovers = found;
+    } catch {}
+  }
   return { rewrites, skipped };
 }
 
@@ -2461,6 +2486,8 @@ async function moveNote(card: Card) {
     error = "";
     warning = "";
     if (choice.create) await notesCreateFolder(choice.folder);
+    // A rename under way enqueues its own rewrite, which must run before this move's paths change.
+    await renamingTask;
     const token = await inboundToken();
     if (!still()) return;
     const moved = await relocateNote(
@@ -2602,6 +2629,7 @@ async function archiveNote(card: Card) {
     warning = "";
     const at = keys.indexOf(from);
     const next = keys[at + 1] ?? keys[at - 1] ?? "";
+    await renamingTask;
     const token = await inboundToken();
     if (!still()) return;
     const moved = await relocateNote(
@@ -2659,7 +2687,10 @@ async function undoMove(item: NonNullable<typeof removed>) {
     warning = "";
     // Its rewrites end first, so each one is known and taken back, and no other is running.
     await moved.inbound?.done;
-    await inboundQueue;
+    await renamingTask;
+    if (item.folder && editing && withinFolder(selected, item.path) && !(await leaveEditor()))
+      return;
+    if (inboundPending) await inboundQueue;
     if (!still()) return;
     let back: string;
     let at: string;
@@ -2847,6 +2878,9 @@ async function moveFolder(path: string) {
       error = t("error.folderUndoPending");
       return;
     }
+    // Leaving an editor inside may name an untitled note, whose rewrite runs before the folder moves.
+    await renamingTask;
+    if (editing && withinFolder(selected, path) && !(await leaveEditor())) return;
     const token = await inboundToken();
     if (!still()) return;
     const moved = await relocateFolder(

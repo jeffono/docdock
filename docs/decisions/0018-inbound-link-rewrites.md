@@ -50,5 +50,7 @@ ordinary files ([0002](0002-content-in-files.md)) and "never lose content" make 
 edited in the panel or a post-it, or changed by another app at that moment, keeps its broken link,
 and the notice says so, as it does for notes the scan could not examine. Links written in raw HTML or
 wikilinks are not followed, and a destination spelled with HTML entities or backslash escapes
-(`&#65;.md`) is not found by the preselection. A scan reads the whole folder on each move, bounded by
+(`&#65;.md`, or `&#35;` for a fragment's `#`) is not found by the preselection or not split as the
+reader splits it. A rewrite whose save fails with another app's edit kept aside reports it as a
+save does, among the leftovers to restore. A scan reads the whole folder on each move, bounded by
 the preselection and the per-note size limit.

@@ -138,6 +138,10 @@ pub struct Rewritten {
     /// The note's version once `written`.
     #[serde(skip_serializing_if = "Option::is_none")]
     version: Option<String>,
+    /// Why a `failed` save failed, as a save answers it: it may name a version left on disk, such as
+    /// another app's edit kept in a backup, for the UI to report as it reports a save's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<Error>,
 }
 #[derive(Serialize, Debug, PartialEq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
@@ -185,10 +189,11 @@ fn rewrite_links_in(
     Ok(changes
         .into_iter()
         .map(|change| {
+            let mut error = None;
             let rewritten = {
                 let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
                 if named() {
-                    rewrite_one(root, real, &change, unedited)
+                    rewrite_one(root, real, &change, unedited, &mut error)
                 } else {
                     Err(Outcome::Failed)
                 }
@@ -201,17 +206,20 @@ fn rewrite_links_in(
                 path: change.path,
                 outcome,
                 version,
+                error,
             }
         })
         .collect())
 }
 
-/// The version written, else what kept the note as it was. Caller holds `SAVING`.
+/// The version written, else what kept the note as it was, with the save's error in `error` when it
+/// failed. Caller holds `SAVING`.
 fn rewrite_one(
     root: &Path,
     real: &Path,
     change: &LinkChange,
     unedited: Unedited,
+    error: &mut Option<Error>,
 ) -> Result<String, Outcome> {
     too_large(change.content.len() as u64).map_err(|_| Outcome::Failed)?;
     let target = match resolve_below(real, &change.path, markdown) {
@@ -222,7 +230,7 @@ fn rewrite_one(
         Err(_) => return Err(Outcome::Failed),
     };
     let mut written = None;
-    let mut write = || match write_exact(root, &target, change) {
+    let mut write = || match write_exact(root, &target, change, error) {
         Ok(version) => {
             written = Some(version);
             Outcome::Written
@@ -238,8 +246,14 @@ fn rewrite_one(
 
 /// Replaces `target` with the change's content only if it holds the version `base`, answering the
 /// version written. Unlike a save, a file already holding the content under another version is not
-/// taken as written (`Same`): the rewrite replaced nothing there, so its Undo must not touch it.
-fn write_exact(root: &Path, target: &Path, change: &LinkChange) -> Result<String, Outcome> {
+/// taken as written (`Same`): the rewrite replaced nothing there, so its Undo must not touch it. A
+/// failed replace answers `Failed` with its error in `error`.
+fn write_exact(
+    root: &Path,
+    target: &Path,
+    change: &LinkChange,
+    error: &mut Option<Error>,
+) -> Result<String, Outcome> {
     if reserved(root, &change.path) {
         return Err(Outcome::Conflict);
     }
@@ -261,7 +275,10 @@ fn write_exact(root: &Path, target: &Path, change: &LinkChange) -> Result<String
         // Another app wrote meanwhile; it may have written this very text.
         Ok(Saved::Conflict) if holds(target) == Some(true) => Err(Outcome::Same),
         Ok(Saved::Conflict) => Err(Outcome::Conflict),
-        Err(_) => Err(Outcome::Failed),
+        Err(failure) => {
+            *error = Some(failure);
+            Err(Outcome::Failed)
+        }
     }
 }
 

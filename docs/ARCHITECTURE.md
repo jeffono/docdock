@@ -406,8 +406,11 @@ actions use a fresh dry-run count before confirmation, then display the write re
   `SAVING` per note, checks the token and the edit lease (`floating::with_unedited`) again under it,
   and writes a versioned save that never recreates the note and is `written` only if it replaced the
   version read (`replace_note` with `exact`); a note already holding the new text is `same`, neither
-  counted nor undone. Scans, writes and their Undo run one at a time in move order
-  (`queueInbound`), and moves wait for it, so a later scan sees an earlier move's writes. The
+  counted nor undone; a `failed` one carries the save's error, which the UI shows as a save's, with
+  the leftovers refreshed. Scans, writes and their Undo run one at a time in move order
+  (`queueInbound`), and moves wait for it, after a rename under way and after leaving an editor that
+  may name an untitled note, so a later scan sees an earlier move's writes. A rename reads its note
+  from the editor only after that wait, and a title that could not be applied stays in the field. The
   notice's time starts once the counts show. The move's notice counts the
   notes updated, skipped and not checked (a rename, which has none, reports them in the list notice)
   and holds each rewrite, the text before and after, for Undo; nothing is read or written once the

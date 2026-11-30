@@ -289,6 +289,8 @@ export type LinkOutcome = {
   path: string;
   outcome: "written" | "same" | "conflict" | "editing" | "gone" | "failed";
   version?: string;
+  /** Why a `failed` save failed, as `notesSave` fails: it may name a version kept on disk. */
+  error?: unknown;
 };
 /** Writes `changes`, each note on its own and only while the folder is still the one `folder` names. */
 export const notesRewriteLinks = (folder: string, changes: LinkChange[]) =>
