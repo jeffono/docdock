@@ -2,6 +2,7 @@
 pub mod archive;
 pub mod backfill;
 pub mod folder_move;
+pub mod referrers;
 use crate::attachments;
 use crate::dock::{Request, Side};
 use crate::error::Error;

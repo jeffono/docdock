@@ -254,6 +254,16 @@ export const notesOpen = (path: string) => invoke<OpenNote>("notes_open", { path
 /** Raw texts of many notes in one call, for the search index. Unreadable notes are left out. */
 type NoteText = { path: string; text: string; modified: number };
 export const notesTexts = (paths: string[]) => invoke<NoteText[]>("notes_texts", { paths });
+/**
+ * A note whose text, raw or percent-decoded, mentions a moved note's or folder's name ignoring case:
+ * a candidate for rewriting its links. `version` goes back to `notesRewrite` as `base`.
+ */
+export type Referrer = { path: string; text: string; version: string };
+/**
+ * Every listed note, `_archived/` included, that mentions any of `names`; unreadable and oversized
+ * notes are left out. Drop the texts not rewritten at once.
+ */
+export const notesReferrers = (names: string[]) => invoke<Referrer[]>("notes_referrers", { names });
 export const notesSave = (path: string, content: string, base: string) =>
   invoke<SaveResult>("notes_save", { path, content, base });
 /** As `notesSave`, but a note that is gone answers `conflict` instead of being recreated. */

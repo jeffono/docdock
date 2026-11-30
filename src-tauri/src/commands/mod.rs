@@ -276,6 +276,15 @@ pub fn notes_texts(
 ) -> Result<Vec<crate::notes::NoteText>, Error> {
     crate::notes::texts(&app, &paths)
 }
+/// The notes that mention any of `names`, for rewriting the links to a moved note or folder; `async`
+/// keeps the scan of the whole folder off the main thread.
+#[tauri::command(async)]
+pub fn notes_referrers(
+    app: AppHandle,
+    names: Vec<String>,
+) -> Result<Vec<crate::notes::referrers::Referrer>, Error> {
+    crate::notes::referrers::referrers(&app, &names)
+}
 /// `async` keeps file I/O off the main thread.
 #[tauri::command(async)]
 pub fn notes_save(
