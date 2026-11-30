@@ -394,8 +394,15 @@ at the first or the active space.
   the query or the folder changes or the panel hides. A space that is no longer available once all
   are read is answered as skipped. Inactive spaces are not watched, so a vault that locks while the
   panel stays open with the same query keeps its matches on screen until one of those happens: an
-  accepted gap, as they were read while it was open. Opening a match goes through `switchSpace` and opens the note only
-  once its space is active and available.
+  accepted gap, as they were read while it was open. Opening a match goes through `switchSpace` and
+  opens the note only once its space is active and available.
+- Known limits, accepted when closing M24: each fails safe, losing no content and showing no locked
+  space's text. A Notes reload superseded by a switch and retried can still answer after a newer
+  one and show the folder unavailable until the next availability notice. A move waits only for
+  reads below the folders it touches, so moving a folder that holds another space's folder, while
+  a cross-space search reads that space, can be refused by Windows and is reported as a failed
+  move. A Scratchpad read of the previous primary that hangs keeps the new primary's read queued
+  behind it, leaving the Scratchpad read-only until the hung read ends.
 
 ### Writing without losing content
 
