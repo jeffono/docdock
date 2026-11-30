@@ -46,7 +46,7 @@ src-tauri/src/           Backend (Rust)
   i18n.rs                Interface language, from the Windows display language
   error.rs               Errors sent to the UI as codes
   updates.rs             Update check, download and the exit gate shared with Quit
-  watch.rs               Tells the UI when notes or `.docdock/scratchpad.md` change, or the folder leaves/returns
+  watch.rs               Tells the UI when notes or the primary space's Scratchpad change, or a folder leaves/returns
   spelling.rs            Editor spell checking on its own thread, across the user's languages
   dev.rs                 Tweak window backend, development builds only
   commands/              Tauri commands: thin delegating layer
@@ -71,7 +71,7 @@ flowchart LR
   Errors are `{ code, ...fields }` (`error.rs`) and `i18n.ts` turns each code into text; `detail` carries the operating system's message. Commands that touch the notes folder run off
   the main thread, since an offline share can take seconds to answer.
 - **Settings** live in `settings.json` in the app configuration directory and hold only preferences
-  and the folder path, never note content or names ([0009](decisions/0009-note-privacy.md)). One
+  and the spaces' folder paths, names and ids, never note content or names ([0009](decisions/0009-note-privacy.md)). One
   locked writer loads, changes and saves them atomically; a missing or invalid field falls back to
   its default without invalidating the others. State that changes at runtime (site exceptions and
   permissions) is published to memory only after a successful save, and handlers read only memory.
@@ -329,6 +329,32 @@ would write plaintext under a vault's mount point ([0009](decisions/0009-note-pr
   [0014](decisions/0014-app-windows.md). Editors keep unsaved text in memory until saved on return
   or discarded.
 
+### Spaces
+
+Named notes folders ([0017](decisions/0017-named-spaces.md)). `settings.json` keeps `spaces` (`id`,
+`name`, `folder`, `folder_id`, optional `vault_file`), `active_space_id` and `primary_space_id`.
+`Settings::normalize` turns single-folder settings into one space with the fixed id `default`, so
+every read agrees before a save records it, and points an active or primary id that names no space
+at the first or the active space.
+
+- Everything in "Folder and its availability" is about the active space: `root` opens it, and the
+  listing, the index, the watch, `note-asset`, new notes (Promote to note included) and floating
+  windows are its own. Preferences, Clipboard, Browser, theme, side, width and shortcuts stay global.
+- Switching (`spaces_switch`) is a folder choice (`notes::switch_folder`): the UI leaves editors and
+  finishes post-it edits, Rust revokes floating windows (`floating::begin_switch`), changes
+  `active_space_id` under `SAVING`, counts the choice, resets the watch and preview, and reopens the
+  target's windows on a new epoch.
+- The Scratchpad lives in the primary space (`scratchpad_root`), opened and checked by its marker
+  as `root` does and never created. While another space is active, `watch::scratchpad` watches only
+  the primary's `.docdock`, not recursively, and `watch::monitor` polls its availability; both emit
+  `scratchpad-changed`. The UI reads `scratchpad_folder` rather than `notes_folder`, trusts with
+  `scratchpad_trust` and unlocks the primary's vault file.
+- A primary change only changes `primary_space_id`: each folder keeps its own
+  `.docdock/scratchpad.md`, none moved or overwritten. The UI saves the Scratchpad first and asks
+  when either space may hold one (`spaces_has_scratchpad`, true when it cannot tell).
+- Removing a space only forgets it; the active and primary spaces are refused (`spaceInUse`), as is
+  adding a folder that is already a space (`spaceExists`).
+
 ### Writing without losing content
 
 `notes_backfill_dates(path?, prefix?, dryRun?)` explicitly fills missing frontmatter dates from
@@ -379,7 +405,7 @@ actions use a fresh dry-run count before confirmation, then display the write re
   for both editors. A floating edit receives the preference in its lease grant, without extending
   its IPC permissions. A blur flush cannot complete a later guarded leave.
 - **Scratchpad** (`features/scratchpad/Scratchpad.svelte`): backed by `.docdock/scratchpad.md`
-  inside the notes folder (`scratchpad_open`, `scratchpad_save`), sharing `ReplaceFileW` conflict
+  inside the primary space's folder (`scratchpad_open`, `scratchpad_save`; see "Spaces"), sharing `ReplaceFileW` conflict
   handling, vault protection (`0009`: missing files create nothing until non-empty content is
   written) and the exit gate. `watch.rs` emits `scratchpad-changed` without triggering a note
   relist, while external edits reload a clean Scratchpad as `Updated from disk`.

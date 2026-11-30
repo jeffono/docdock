@@ -12,28 +12,10 @@ git history (`git log --merges`) and releases in the tags.
 
 Decision in [0017](decisions/0017-named-spaces.md). Support an arbitrary number of user-named spaces
 backed by independent folders (each with an optional Cryptomator vault file) while keeping
-Preferences, Clipboard and a single primary-space Scratchpad unified. Implement in two sub-stages:
+Preferences, Clipboard and a single primary-space Scratchpad unified. Named spaces, the switcher and
+the primary-space Scratchpad are done (see "Spaces" in `docs/ARCHITECTURE.md`); what remains:
 
-1. **Named spaces, fast switcher and primary-space Scratchpad (`standard` to `advanced`, M):**
-   - Extend `settings.json` (`notes.rs`) with `spaces: Vec<SpaceConfig>` (`id`, `name`, `folder`,
-     `folder_id`, optional `vault_file`), `active_space_id` and `primary_space_id`, migrating
-     existing single-folder settings transparently into one default primary space on load while
-     preserving lenient deserialization and [0009](decisions/0009-note-privacy.md).
-   - Switch active space via the existing guarded switch pipeline (flush editors,
-     `floating::begin_switch`, new epoch, retarget `watch::monitor`, reopen target space's floating
-     windows). Preferences, Clipboard, Browser, theme, side, width and shortcuts remain global.
-   - Anchor `scratchpad_open` and `scratchpad_save` to `primary_space_id`'s folder (`root_for_space`
-     with `folder_id` verification, never creating missing folders). When
-     `primary_space_id != active_space_id`, `watch.rs` also observes `.docdock/scratchpad.md` (and
-     availability) in the primary space without listing its notes. "Promote to note" creates the
-     note in the **active** space.
-   - UI: add a compact space switcher in Notes (shown when 2+ spaces are configured; Ctrl+Shift+K
-     opens it, Alt+1…9 switches to the space at that position) and a Spaces management block in
-     Preferences > General to add, rename, reorder, remove, set optional `.cryptomator` vault file
-     per space, clearly indicate which space is **Primary**, and change the **Primary** space (with
-     `ConfirmDialog` when `.docdock/scratchpad.md` exists in the old or target space so no
-     Scratchpad text is overwritten).
-2. **On-demand stateless cross-space search (`advanced`, M–L):**
+1. **On-demand stateless cross-space search (`advanced`, M–L):**
    - Add Rust command `notes_search_other_spaces` running off the main thread: for each non-active
      space whose folder is available and passes `folder_id` verification (`identity`), read its
      notes with `read_resolved` and `MAX_NOTE_BYTES` and answer `{ spaces, skipped }` (texts per
@@ -45,12 +27,9 @@ Preferences, Clipboard and a single primary-space Scratchpad unified. Implement 
      spaces exist; display grouped or space-badged matches plus an explicit quiet notice naming any
      locked/unavailable spaces that were not searched; activating a cross-space match switches to
      that space through the normal guarded switch and opens the note there.
-3. **Verification and docs:** Rust tests for single-folder settings migration, primary-space
-   Scratchpad when `primary != active` and when primary is locked/unrecognized, stateless
-   cross-space search skipping locked/unrecognized spaces without creating folders, and floating
-   window epoch handoff on space switch; frontend tests for switcher state, primary-space change
-   confirmation and cross-space match activation; update `docs/ARCHITECTURE.md`, `docs/DESIGN.md`
-   and `src/lib/i18n.ts`.
+2. **Verification and docs:** Rust tests for stateless cross-space search skipping
+   locked/unrecognized spaces without creating folders; frontend tests for cross-space match
+   activation; update `docs/ARCHITECTURE.md`, `docs/DESIGN.md` and `src/lib/i18n.ts`.
 
 ## Later
 
