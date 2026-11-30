@@ -8,27 +8,6 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Next
 
-### M23a — Links between notes (`standard`, S–M)
-
-Relative Markdown links to notes render without a target and open nothing, and nothing helps writing
-one. Make them work before M23 protects them, in ordinary Markdown so any editor reads them:
-
-1. Pure resolution in `links.ts`: `notePath(href, note)` resolves a relative destination to a `.md`
-   path inside the notes folder, as `imagePath` does (percent-decoded, no scheme or backslash, never
-   above the folder, case-insensitive against the listing); a `#fragment` is kept apart and ignored
-   for now. M23 reuses it to find referrers.
-2. Following: in reading (expanded note, card and post-it) a link resolving to a listed note opens it
-   as a card click does, through the editor's save guard; one that resolves to no note shows a quiet
-   notice. The link menu offers Open note and Copy link. External gestures do nothing for notes.
-3. Writing: typing `[[` in the editor opens a completion of note titles (CodeMirror autocomplete, as
-   the slash commands); choosing one inserts `[Title](relative/path.md)` with the same
-   percent-encoding as image links. No `[[wikilinks]]` are stored.
-4. Out of scope: backlinks and heading anchors.
-5. Verification: pure tests for resolution (relative depth, encoded names, case, escapes above the
-   folder, fragments) and for the inserted destination; manual script for following from card,
-   expanded note and post-it. Update `docs/ARCHITECTURE.md` and `docs/DESIGN.md`; UI text through
-   `src/lib/i18n.ts`.
-
 ### M23 — Keep inbound links valid on note and folder moves (`advanced`, M)
 
 Today a rename, move or archive rewrites only the moved notes' own relative links ("Rename, move and
@@ -38,7 +17,8 @@ before starting, since it edits notes the user did not touch:
 1. Pure rules in `links.ts`: `inboundLinks(text, notePath, moves)` rewrites relative Markdown links
    and images whose target resolves to a moved note, or to any path below a moved folder, keeping
    anchors, titles, percent-encoding and link style; never touches external, absolute or
-   unresolved links. One function serves rename, move, archive/unarchive and folder move.
+   unresolved links. One function serves rename, move, archive/unarchive and folder move; it
+   resolves destinations with `notePath`.
 2. Finding referrers: scan every note in the folder (`_archived/` included, `.docdock/` excluded)
    off the main thread, with `read_resolved` and `MAX_NOTE_BYTES`, returning only the notes whose
    links resolve to a moved path; drop the read text afterwards (0009).
