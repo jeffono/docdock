@@ -255,33 +255,42 @@ export const notesOpen = (path: string) => invoke<OpenNote>("notes_open", { path
 type NoteText = { path: string; text: string; modified: number };
 export const notesTexts = (paths: string[]) => invoke<NoteText[]>("notes_texts", { paths });
 /**
+ * The notes folder now, as a token that names it only while it stays chosen: taken before a move, it
+ * keeps every later step of the move's link rewrites in other notes in that folder. Each of
+ * `notesReferrers`, `notesLinkTexts` and `notesRewriteLinks` fails with `folderChanged`, reading and
+ * writing nothing, once another folder was chosen.
+ */
+export const notesFolderToken = () => invoke<string>("notes_folder_token");
+/**
  * A note whose text, raw or percent-decoded, mentions a moved note's or folder's name ignoring case:
  * a candidate for rewriting its links. `version` goes back to `notesRewriteLinks` as `base`.
  */
 export type Referrer = { path: string; text: string; version: string };
 /**
  * Every listed note, `_archived/` included, that mentions any of `names`, with `skipped`, how many
- * notes and subfolders could not be examined (unreadable, oversized), and `folder`, the token
- * `notesRewriteLinks` writes with. Drop the texts not rewritten at once.
+ * notes and subfolders could not be examined (unreadable, oversized). Drop the texts not rewritten at
+ * once.
  */
-export type Referrers = { folder: string; notes: Referrer[]; skipped: number };
-export const notesReferrers = (names: string[]) => invoke<Referrers>("notes_referrers", { names });
+export type Referrers = { notes: Referrer[]; skipped: number };
+export const notesReferrers = (folder: string, names: string[]) =>
+  invoke<Referrers>("notes_referrers", { folder, names });
+/** The texts of `paths`, read for an Undo of link rewrites; a note that cannot be read is left out. */
+export const notesLinkTexts = (folder: string, paths: string[]) =>
+  invoke<Referrer[]>("notes_link_texts", { folder, paths });
 /** A note's text with its links rewritten, to be written only over the version `base`. */
 export type LinkChange = { path: string; content: string; base: string };
 /**
- * What became of a `LinkChange`: `editing` when the panel or a post-it edits the note, `gone` when it
- * no longer exists (never recreated), `conflict` when it changed since it was read. `version`: the
- * note's version once `written`.
+ * What became of a `LinkChange`: `written` only when the version `base` was replaced, then with the
+ * note's `version`; `same` when it already held the new text under another version (nothing to
+ * undo); `editing` when the panel or a post-it edits the note; `gone` when it no longer exists (never
+ * recreated); `conflict` when it changed since it was read.
  */
 export type LinkOutcome = {
   path: string;
-  outcome: "written" | "conflict" | "editing" | "gone" | "failed";
+  outcome: "written" | "same" | "conflict" | "editing" | "gone" | "failed";
   version?: string;
 };
-/**
- * Writes `changes` only while the notes folder is still the one `folder`, a `notesReferrers` token,
- * names: otherwise nothing is written and it fails with `folderChanged`.
- */
+/** Writes `changes`, each note on its own and only while the folder is still the one `folder` names. */
 export const notesRewriteLinks = (folder: string, changes: LinkChange[]) =>
   invoke<LinkOutcome[]>("notes_rewrite_links", { folder, changes });
 export const notesSave = (path: string, content: string, base: string) =>

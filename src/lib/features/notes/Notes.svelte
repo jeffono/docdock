@@ -32,7 +32,9 @@ import {
   notesDeleteFolder,
   notesFolder,
   notesFolders,
+  notesFolderToken,
   notesLeftovers,
+  notesLinkTexts,
   notesList,
   notesMissingDates,
   notesMove,
@@ -73,6 +75,7 @@ import {
   pinnedRemove,
   pinnedRestore,
   pinnedSetCollapsed,
+  type Referrer,
   type Removal,
   type SaveResult,
   webAddresses,
@@ -1456,6 +1459,7 @@ function rename(
     );
     const still = sameFolder();
     let to = "";
+    const token = await inboundToken();
     try {
       error = "";
       await current.rename(
@@ -1506,7 +1510,7 @@ function rename(
     }
     // A rename offers no Undo: the links it rewrote in other notes are only reported.
     if (!to || !still()) return;
-    const inbound = rewriteInbound({ from, to }, samePath(to), still);
+    const inbound = rewriteInbound({ from, to }, samePath(to), still, token);
     void inbound.done.then(() => {
       const said = inboundText(inbound);
       if (!said || !still()) return;
@@ -2052,14 +2056,16 @@ function sameFolder(): () => boolean {
 
 /**
  * The links a move rewrote in other notes (decision 0018), shown in its notice: `done` ends once every
- * note found was tried, each rewrite made in `rewrites`, which Undo takes back, each note left as it
- * was counted in `skipped`, and `unchecked`, the notes and folders the scan could not examine.
- * `folder`: the token of the folder scanned, which Undo writes with too. Its texts go with the notice.
+ * note found was tried, then `finished`; each rewrite made is in `rewrites`, which Undo takes back,
+ * each note left as it was counted in `skipped`, and `unchecked`, the notes and folders the scan could
+ * not examine. `folder`: the token of the folder the move happened in, taken before it, which every
+ * read and write of the rewrite and its Undo checks. Its texts go with the notice.
  */
 type Inbound = {
   move: LinkMove;
   folder: string;
   done: Promise<void>;
+  finished: boolean;
   rewrites: InboundRewrite[];
   skipped: number;
   unchecked: number;
@@ -2080,76 +2086,105 @@ function inboundText(inbound: Inbound): string {
 const inboundAmber = (inbound: Inbound) => inbound.skipped + inbound.unchecked > 0;
 /**
  * Inbound rewrites and their Undo run one at a time, in the order of the moves: a later move's scan
- * sees what an earlier one wrote, and an Undo's revert what its move wrote.
+ * sees what an earlier one wrote, and an Undo's revert what its move wrote. A failure no step
+ * expected is shown.
  */
 let inboundQueue: Promise<void> = Promise.resolve();
 function queueInbound(work: () => Promise<void>): Promise<void> {
-  const run = inboundQueue.then(work);
-  inboundQueue = run.catch(() => {});
+  inboundQueue = inboundQueue.then(work).catch((e) => {
+    error = errorText(e);
+  });
   return inboundQueue;
 }
 /**
- * Points the links other notes hold to the item of `move`, which just moved, at where it is now, after
- * the move and without holding it up. Notes `moved` names, which the move itself took, keep their own
- * rewrite (`movedLinks`). Rust only preselects the notes that mention its name; a text not rewritten
- * is dropped at once. Nothing is read or written once `still` says the folder changed.
+ * Before a move changes paths: waits until no link rewrite runs, so none still to scan loses a note
+ * this move takes, then answers the folder's token for the move's own; null when it cannot be taken,
+ * and then the move's links in other notes are left as they are.
+ */
+async function inboundToken(): Promise<string | null> {
+  await inboundQueue;
+  try {
+    return await notesFolderToken();
+  } catch {
+    return null;
+  }
+}
+/**
+ * Points the links other notes hold to the item of `move`, which just moved in the folder `folder`
+ * names, at where it is now, after the move and without holding it up. Notes `moved` names, which the
+ * move itself took, keep their own rewrite (`movedLinks`). Rust only preselects the notes that
+ * mention its name; a text not rewritten is dropped at once. Nothing is read or written once `still`
+ * says the folder changed, nor by Rust once the token no longer names it.
  */
 function rewriteInbound(
   move: LinkMove,
   moved: (path: string) => boolean,
   still: () => boolean,
+  folder: string | null,
 ): Inbound {
   const inbound: Inbound = $state({
     move,
-    folder: "",
+    folder: folder ?? "",
     done: Promise.resolve(),
+    finished: !folder,
     rewrites: [],
     skipped: 0,
     unchecked: 0,
   });
+  if (!folder) return inbound;
   inbound.done = queueInbound(async () => {
-    if (!still()) return;
-    let found;
     try {
-      found = await notesReferrers([movedName(move)]);
-    } catch (e) {
-      if (still()) error = errorText(e);
-      return;
+      if (!still()) return;
+      let found;
+      try {
+        found = await notesReferrers(folder, [movedName(move)]);
+      } catch (e) {
+        // Another folder chosen since is no failure: its links were never this move's.
+        if (still() && (e as { code?: string }).code !== "folderChanged") error = errorText(e);
+        return;
+      }
+      if (!still()) return;
+      inbound.unchecked = found.skipped;
+      const written = await writeInbound(folder, inboundChanges(found.notes, move, moved), still);
+      inbound.rewrites = written.rewrites;
+      inbound.skipped = written.skipped;
+    } finally {
+      inbound.finished = true;
     }
-    if (!still()) return;
-    inbound.folder = found.folder;
-    inbound.unchecked = found.skipped;
-    const written = await writeInbound(
-      found.folder,
-      inboundChanges(found.notes, move, moved),
-      still,
-    );
-    inbound.rewrites = written.rewrites;
-    inbound.skipped = written.skipped;
   });
   return inbound;
 }
 /**
  * Takes back the links `inbound` rewrote, once Undo put the item it moved at `back`, with the same
- * checks as the rewrite (`revertedInbound`), in the folder the rewrite wrote to; the notes left as
- * they were are reported. Queued after the rewrite, so each one is known.
+ * checks as the rewrite (`revertedInbound`), reading and writing only in the folder the rewrite wrote
+ * to; the notes left as they were are reported. Queued after the rewrite, so each one is known.
  */
 function revertInbound(inbound: Inbound, back: string, still: () => boolean): Promise<void> {
   return queueInbound(async () => {
+    if (!inbound.rewrites.length || !still()) return;
+    let read: Referrer[];
+    try {
+      read = await notesLinkTexts(
+        inbound.folder,
+        inbound.rewrites.map((rewrite) => rewrite.path),
+      );
+    } catch {
+      read = [];
+    }
+    if (!still()) return;
+    const texts = new Map(read.map((note) => [note.path, note]));
     let skipped = 0;
     const changes: InboundRewrite[] = [];
     for (const rewrite of inbound.rewrites) {
-      if (!still()) return;
-      try {
-        const note = await notesOpen(rewrite.path);
-        const after = revertedInbound(note.text, rewrite, inbound.move, back);
-        if (after !== note.text)
-          changes.push({ path: rewrite.path, before: note.text, after, version: note.version });
-      } catch {
+      const note = texts.get(rewrite.path);
+      if (!note) {
         skipped++;
+        continue;
       }
+      const after = revertedInbound(note.text, rewrite, inbound.move, back);
+      if (after !== note.text)
+        changes.push({ path: rewrite.path, before: note.text, after, version: note.version });
     }
-    if (!still()) return;
     skipped += (await writeInbound(inbound.folder, changes, still)).skipped;
     if (skipped && still()) {
       warning = t(`links.notRestored.${plural(skipped)}`, { count: skipped });
@@ -2159,8 +2194,9 @@ function revertInbound(inbound: Inbound, back: string, still: () => boolean): Pr
 }
 /**
  * Writes `changes` in the folder of the token `folder` (`notesRewriteLinks`), answering the rewrites
- * written and how many notes were left as they were: edited in the panel or a post-it, changed or
- * gone since they were read, or failed. A note shown in the list gets its new text while `still`.
+ * written, those that replaced the version read, and how many notes were left as they were: edited
+ * in the panel or a post-it, changed or gone since they were read, or failed. A note that already
+ * held the new text counts as neither. A note shown in the list gets its new text while `still`.
  */
 async function writeInbound(
   folder: string,
@@ -2178,15 +2214,20 @@ async function writeInbound(
     return { rewrites: [], skipped: changes.length };
   }
   const rewrites: InboundRewrite[] = [];
+  let skipped = 0;
   changes.forEach((change, i) => {
     const answer = answers[i];
-    if (answer?.outcome !== "written" || !answer.version) return;
+    if (answer?.outcome === "same") return;
+    if (answer?.outcome !== "written" || !answer.version) {
+      skipped++;
+      return;
+    }
     rewrites.push(change);
     const shown = contents[change.path];
     if (shown && still())
       contents[change.path] = { ...shown, text: change.after, version: answer.version };
   });
-  return { rewrites, skipped: changes.length - rewrites.length };
+  return { rewrites, skipped };
 }
 
 /**
@@ -2210,6 +2251,8 @@ function noticeRun() {
   noticePause();
   if (!removed || noticeHovered || noticeFocused || noticeAway || noticeCovered || noticeAsking)
     return;
+  // Its time starts once it shows the counts of the links rewritten in other notes.
+  if (untrack(() => removed?.moved?.inbound?.finished === false)) return;
   noticeSince = Date.now();
   noticeTimer = window.setTimeout(() => {
     removed = null;
@@ -2229,6 +2272,14 @@ $effect(() => {
   noticeHovered = noticeFocused = false;
   noticeRun();
   return noticePause;
+});
+
+$effect(() => {
+  if (!removed?.moved?.inbound?.finished) return;
+  untrack(() => {
+    noticeLeft = NOTICE_MS;
+    noticeRun();
+  });
 });
 
 $effect(() => {
@@ -2410,13 +2461,15 @@ async function moveNote(card: Card) {
     error = "";
     warning = "";
     if (choice.create) await notesCreateFolder(choice.folder);
+    const token = await inboundToken();
+    if (!still()) return;
     const moved = await relocateNote(
       from,
       (taken) => movedPath(from, choice.folder, taken),
       notesMove,
     );
     if (!moved || !still()) return;
-    const inbound = rewriteInbound({ from, to: moved.to }, samePath(moved.to), still);
+    const inbound = rewriteInbound({ from, to: moved.to }, samePath(moved.to), still, token);
     if (!current()) return;
     removed = {
       path: moved.to,
@@ -2549,6 +2602,8 @@ async function archiveNote(card: Card) {
     warning = "";
     const at = keys.indexOf(from);
     const next = keys[at + 1] ?? keys[at - 1] ?? "";
+    const token = await inboundToken();
+    if (!still()) return;
     const moved = await relocateNote(
       from,
       (taken) => (archiving ? archivePath : unarchivePath)(from, taken),
@@ -2562,7 +2617,7 @@ async function archiveNote(card: Card) {
       closeFloating(to);
     }
     if (!still()) return;
-    const inbound = rewriteInbound({ from, to }, samePath(to), still);
+    const inbound = rewriteInbound({ from, to }, samePath(to), still, token);
     if (!current()) return;
     const kind = archiving ? "archive" : "unarchive";
     removed = {
@@ -2602,8 +2657,9 @@ async function undoMove(item: NonNullable<typeof removed>) {
   try {
     error = "";
     warning = "";
-    // Its rewrites end first, so each one is known and taken back.
+    // Its rewrites end first, so each one is known and taken back, and no other is running.
     await moved.inbound?.done;
+    await inboundQueue;
     if (!still()) return;
     let back: string;
     let at: string;
@@ -2791,6 +2847,8 @@ async function moveFolder(path: string) {
       error = t("error.folderUndoPending");
       return;
     }
+    const token = await inboundToken();
+    if (!still()) return;
     const moved = await relocateFolder(
       path,
       (taken) => movedFolderPath(path, choice.folder, taken),
@@ -2803,6 +2861,7 @@ async function moveFolder(path: string) {
       { from: path, to, folder: true },
       (note) => withinFolder(note, to),
       still,
+      token,
     );
     if (!current()) return;
     removed = {

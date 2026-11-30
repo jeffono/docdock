@@ -396,15 +396,19 @@ actions use a fresh dry-run count before confirmation, then display the write re
   that never recreates the note.
 - **Links in other notes** ([0018](decisions/0018-inbound-link-rewrites.md)) follow every rename,
   move, archive, unarchive and folder move once it succeeded, without holding it up
-  (`rewriteInbound` in `Notes.svelte`): `notes_referrers` (`notes/referrers.rs`) preselects the notes
-  that mention the moved file's or folder's name, counts the notes and subfolders it could not
-  examine, and answers a token of the folder scanned (choices counted and marker id);
-  `inboundChanges` (`features/notes/inbound.ts`) keeps those whose links `inboundLinks` changes,
-  leaving the notes the move itself took to `movedLinks`, and `notes_rewrite_links` writes them under
-  `SAVING`: nothing unless the folder is still the one the token names, and for each note a versioned
-  save against the version read that never recreates it, skipped while the panel or a post-it holds
-  its edit lease (`floating::with_unedited`). Scans, writes and their Undo run one at a time in move
-  order (`queueInbound`), so a later scan sees an earlier move's writes. The move's notice counts the
+  (`rewriteInbound` in `Notes.svelte`). Before the move, once no rewrite runs (`inboundToken`), the UI
+  takes `notes_folder_token` (choices counted and marker id, read under `SAVING`, which `choose`
+  holds from the settings change to the count); every later step refuses with `folderChanged` once
+  the folder is not the one it names. `notes_referrers` (`notes/referrers.rs`) preselects the notes
+  that mention the moved file's or folder's name and counts the notes and subfolders it could not
+  examine; `inboundChanges` (`features/notes/inbound.ts`) keeps those whose links `inboundLinks`
+  changes, leaving the notes the move itself took to `movedLinks`; `notes_rewrite_links` takes
+  `SAVING` per note, checks the token and the edit lease (`floating::with_unedited`) again under it,
+  and writes a versioned save that never recreates the note and is `written` only if it replaced the
+  version read (`replace_note` with `exact`); a note already holding the new text is `same`, neither
+  counted nor undone. Scans, writes and their Undo run one at a time in move order
+  (`queueInbound`), and moves wait for it, so a later scan sees an earlier move's writes. The
+  notice's time starts once the counts show. The move's notice counts the
   notes updated, skipped and not checked (a rename, which has none, reports them in the list notice)
   and holds each rewrite, the text before and after, for Undo; nothing is read or written once the
   folder changed.
@@ -418,8 +422,8 @@ actions use a fresh dry-run count before confirmation, then display the write re
   path and folder before; `revertedLinks` puts the text from before back, pointed from the free name
   if Undo took one, while the note still holds what the move wrote, and otherwise recomputes its
   links, keeping a later edit. Links in other notes go back the same way once the move back ended
-  (`revertedInbound`), pointed at the free name if Undo took one, through `notes_rewrite_links` with
-  the move's folder token; Undo first waits for the move's own rewrites and ends only once its
+  (`revertedInbound`), pointed at the free name if Undo took one, read with `notes_link_texts` and
+  written with `notes_rewrite_links`, both with the move's folder token; Undo first waits for the move's own rewrites and ends only once its
   reverts are written. A change made since is never overwritten, and a note skipped, edited or
   changed is reported. The texts are dropped with the notice, and with
   every note's when the folder goes away.

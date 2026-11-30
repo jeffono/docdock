@@ -797,11 +797,13 @@ pub fn choose(app: &AppHandle, requests: &Sender<Request>) -> Result<Option<Fold
         // opening, outlives the folder it showed, and none opens meanwhile. They reopen from
         // whichever folder is configured once this ends.
         let _switch = crate::floating::begin_switch(app);
+        // Held from the settings change to the count, so work that checks the folder under it, such
+        // as a link rewrite's token, never sees a choice half made.
+        let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
         let chosen = choose_in(&config(app)?, path);
         if chosen.is_ok() {
             // Images pending from the folder before stay where they are, including those a send
             // already took: it finds the count changed once it holds the lock.
-            let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
             deleted().pending.clear();
             CHOSEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             // Another folder may come to the same path, such as a vault mounted where one was.
@@ -1038,9 +1040,15 @@ fn too_large(size: u64) -> Result<(), Error> {
     }
     Ok(())
 }
+/// A note's bytes, refused over `MAX_NOTE_BYTES` and never read past it, so a file growing during the
+/// read is refused too.
 fn read_bytes(path: &Path) -> Result<Vec<u8>, Error> {
-    too_large(fs::metadata(path)?.len())?;
-    Ok(fs::read(path)?)
+    let file = fs::File::open(path)?;
+    too_large(file.metadata()?.len())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_NOTE_BYTES + 1).read_to_end(&mut bytes)?;
+    too_large(bytes.len() as u64)?;
+    Ok(bytes)
 }
 fn read_note(path: &Path) -> Result<String, Error> {
     String::from_utf8(read_bytes(path)?).map_err(|_| Error::NotUtf8)
@@ -1298,7 +1306,7 @@ fn write_note_locked(
     if version(&current) != base {
         return Ok(Saved::Conflict);
     }
-    replace_note(&target, content.as_bytes(), base)
+    replace_note(&target, content.as_bytes(), base, false)
 }
 /// Empty base expects absence; recreation never replaces a file that took the name.
 fn recreate_note(root: &Path, relative: &str, content: &[u8]) -> Result<Saved, Error> {
@@ -1329,7 +1337,9 @@ fn recreate_note(root: &Path, relative: &str, content: &[u8]) -> Result<Saved, E
 }
 /// Replaces `target` with `content` through `ReplaceFileW`, which moves the replaced file to a backup:
 /// those are exactly the bytes that were overwritten, even if another app wrote after the check above.
-fn replace_note(target: &Path, content: &[u8], base: &str) -> Result<Saved, Error> {
+/// `exact`: `Saved` only if the file replaced was `base`; one that already held `content` under another
+/// version goes back and answers `Conflict`, as any other external version does.
+fn replace_note(target: &Path, content: &[u8], base: &str, exact: bool) -> Result<Saved, Error> {
     let fail = |e: io::Error| Error::SaveFailed {
         detail: e.to_string(),
     };
@@ -1350,7 +1360,7 @@ fn replace_note(target: &Path, content: &[u8], base: &str) -> Result<Saved, Erro
     }
     // The backup is the file replaced, its bytes and identity, until `settle` decides.
     let replaced = tracked.then(|| identity(&backup)).flatten();
-    let saved = settle(target, &backup, content, base);
+    let saved = settle(target, &backup, content, base, exact);
     if let (Ok(Saved::Saved { .. }), Some(old), Some(new)) = (&saved, replaced, fresh) {
         resaved(&old, &new);
     }
@@ -1384,8 +1394,17 @@ fn display(path: &Path) -> String {
 /// backup is not `base`, an external write slipped in: it goes back to `target`, our copy is discarded
 /// (the editor keeps the text) and the answer is a conflict. A version is deleted only once an identical
 /// copy is at `target` or, for `content`, in the editor; anything else stays on disk and is reported.
-fn settle(target: &Path, backup: &Path, content: &[u8], base: &str) -> Result<Saved, Error> {
-    if discard_if(backup, |old| old == content || version(old) == base) {
+/// `exact`: as for `replace_note`.
+fn settle(
+    target: &Path,
+    backup: &Path,
+    content: &[u8],
+    base: &str,
+    exact: bool,
+) -> Result<Saved, Error> {
+    if discard_if(backup, |old| {
+        (!exact && old == content) || version(old) == base
+    }) {
         return Ok(Saved::Saved {
             version: version(content),
         });
@@ -1427,8 +1446,13 @@ fn discard_if(path: &Path, matches: impl Fn(&[u8]) -> bool) -> bool {
     for _ in 0..5 {
         match platform::open_exclusive(path) {
             Ok(Some(mut file)) => {
+                // Bounded as a note is: a larger file matches no note's version and stays.
                 let mut bytes = Vec::new();
-                return file.read_to_end(&mut bytes).is_ok()
+                return (&mut file)
+                    .take(MAX_NOTE_BYTES + 1)
+                    .read_to_end(&mut bytes)
+                    .is_ok()
+                    && bytes.len() as u64 <= MAX_NOTE_BYTES
                     && matches(&bytes)
                     && platform::delete_on_close(&file).is_ok();
             }
@@ -2842,7 +2866,7 @@ fn scratchpad_save_in(root: &Path, content: &str, base: &str) -> Result<Saved, E
     if version(&current) != base {
         return Ok(Saved::Conflict);
     }
-    replace_note(&real_target, content.as_bytes(), base)
+    replace_note(&real_target, content.as_bytes(), base, false)
 }
 
 pub fn scratchpad_save(app: &AppHandle, content: &str, base: &str) -> Result<Saved, Error> {
@@ -3307,7 +3331,7 @@ fn move_pinned_in(root: &Path, target: &str, to: &str, base: &str) -> Result<(),
         return Ok(());
     }
     let path = resolve(root, PINNED, markdown)?;
-    match replace_note(&path, edited.as_bytes(), base)? {
+    match replace_note(&path, edited.as_bytes(), base, false)? {
         Saved::Saved { .. } => Ok(()),
         Saved::Conflict => Err(Error::PinnedChanged),
     }
@@ -4654,12 +4678,12 @@ mod tests {
         // the note, our copy is discarded and nothing else is left.
         let backup = notas.join("a.md.0-0.docdock-bak");
         fs::write(&backup, "externo2").unwrap();
-        let conflict = settle(&p, &backup, b"dois\r\n", &version(b"externo"));
+        let conflict = settle(&p, &backup, b"dois\r\n", &version(b"externo"), false);
         assert_eq!(conflict, Ok(Saved::Conflict));
         assert_eq!(fs::read_to_string(&p).unwrap(), "externo2");
         assert_eq!(fs::read_dir(&notas).unwrap().count(), 1);
         fs::write(&backup, "externo2").unwrap();
-        let saved = settle(&p, &backup, b"tres", &version(b"externo2"));
+        let saved = settle(&p, &backup, b"tres", &version(b"externo2"), false);
         assert!(matches!(saved, Ok(Saved::Saved { .. })));
         assert_eq!(fs::read_dir(&notas).unwrap().count(), 1);
     }

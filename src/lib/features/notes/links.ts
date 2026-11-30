@@ -70,7 +70,9 @@ export type LinkMove = { from: string; to: string; folder?: boolean };
  * pointed at its new path from `note`'s folder. Matching ignores case, as Windows does. Segments the
  * move left as they were keep the link's spelling; new names are encoded as `movedLinks` encodes
  * folder names. Everything `movedLinks` leaves alone stays, and so does every unmatched link; with
- * nothing matched, `text` itself comes back. Undo passes the moves reversed.
+ * nothing matched, `text` itself comes back. Undo passes the moves reversed. A destination resolves
+ * as the reader resolves it (`readerPath`); one the reader reads differently from its segments, such
+ * as `sub%2Ffoto.png`, is written anew in canonical form.
  */
 export function inboundLinks(text: string, note: string, moves: LinkMove[]): string {
   const base = folders(note);
@@ -79,11 +81,17 @@ export function inboundLinks(text: string, note: string, moves: LinkMove[]): str
     to: move.to.split("/"),
     folder: !!move.folder,
   }));
-  return rewriteDestinations(text, (raw) => {
+  return rewriteDestinations(text, (raw, kind) => {
     const link = destination(raw, note);
     if (!link) return null;
-    const parts = resolved(link.path, base);
-    if (!parts?.length || parts.some((part) => /[:\\]/.test(part.name))) return null;
+    const at = readerPath(link.target, note, kind);
+    if (!at) return null;
+    const spelled = resolved(link.path, base);
+    const parts =
+      spelled && spelled.map((part) => part.name.toLowerCase()).join("/") === at.toLowerCase()
+        ? spelled
+        : at.split("/").map((name) => ({ name, raw: encodeName(name) }));
+    if (!parts.length || parts.some((part) => /[:\\]/.test(part.name))) return null;
     const move = plans.find(({ from, folder }) =>
       folder ? startsWith(parts, from) : parts.length === from.length && startsWith(parts, from),
     );
@@ -109,7 +117,10 @@ export function inboundLinks(text: string, note: string, moves: LinkMove[]): str
  * `edit` answers for it as written, or kept where it answers null. Code, the frontmatter and raw HTML
  * are never offered, and every other byte stays, line endings and a byte order mark included.
  */
-function rewriteDestinations(text: string, edit: (raw: string) => string | null): string {
+function rewriteDestinations(
+  text: string,
+  edit: (raw: string, kind: DestinationKind) => string | null,
+): string {
   // Same length as `text`, so offsets match: the parser sees `\n` line ends.
   const flat = text.replace(/\r(?!\n)/g, "\n").replace(/\r/g, " ");
   // A byte order mark is ignored for detection only; the offsets below still count it.
@@ -128,7 +139,7 @@ function rewriteDestinations(text: string, edit: (raw: string) => string | null)
       const parent = node.node.parent?.name ?? "";
       if (!/^(Link|Image|LinkReference)$/.test(parent)) return;
       const raw = text.slice(start + node.from, start + node.to);
-      const next = edit(raw);
+      const next = edit(raw, parent as DestinationKind);
       if (next !== null) edits.push({ from: start + node.from, to: start + node.to, text: next });
     },
   });
@@ -136,6 +147,28 @@ function rewriteDestinations(text: string, edit: (raw: string) => string | null)
   for (const edit of edits.reverse())
     out = out.slice(0, edit.from) + edit.text + out.slice(edit.to);
   return out;
+}
+
+/** The node a destination belongs to: a link, an image or a reference definition. */
+type DestinationKind = "Link" | "Image" | "LinkReference";
+
+/**
+ * Where the reader takes `url`, a destination decoded, in `note` (`render.ts`): an image's file by
+ * `imagePath`; a link's note by `notePath`, else nothing for a web or email address, else its file by
+ * `imagePath` unless it names a note. A reference definition serves links and images alike: an image where `imagePath`
+ * resolves it, otherwise a link. Null where the reader follows nothing inside the folder.
+ */
+function readerPath(url: string, note: string, kind: DestinationKind): string | null {
+  if (kind !== "Link") {
+    const image = imagePath(url, note);
+    if (image !== null || kind === "Image") return image;
+  }
+  const linked = notePath(url, note);
+  if (linked !== null) return linked;
+  if (safeHref(url) !== null || SCHEME.test(url)) return null;
+  // Another file, such as a PDF; a note `notePath` refused stays unfollowed.
+  const file = imagePath(url, note);
+  return file === null || /\.md$/i.test(file) ? null : file;
 }
 
 /**
@@ -237,31 +270,25 @@ function movedTarget(
 
 /**
  * A relative destination as written, `<...>` or bare, split into its path and the query or fragment
- * kept exactly as written; null for web, email, `#` and absolute targets. With `note`, the one whose
- * text holds it, a destination counts as relative only as the reader takes it: one `notePath` or
- * `imagePath` resolves from `note`, so `www.x.md` is a note beside it and `a%2Fb.md` is nothing.
+ * kept exactly as written, with `target`, the destination decoded as the reader reads it; null for
+ * `#` and absolute targets, and, without `note`, for web and email ones. With `note`, the one whose
+ * text holds it, the caller tells those apart as the reader does (`readerPath`), so `www.x.md` can be
+ * a note beside it.
  */
 function destination(
   raw: string,
   note?: string,
-): { angle: boolean; path: string; suffix: string } | null {
+): { angle: boolean; path: string; suffix: string; target: string } | null {
   const angle = raw.startsWith("<");
   const body = angle ? raw.slice(1, -1) : raw;
   const target = decodeMarkdown(body);
   if (!target) return null;
-  if (
-    note === undefined ? safeHref(target) !== null || SCHEME.test(target) : !readable(target, note)
-  )
-    return null;
+  if (note === undefined && (safeHref(target) !== null || SCHEME.test(target))) return null;
   if (/^[/\\#?]/.test(target) || target.includes("\\")) return null;
   const cut = body.search(/[?#]/);
   const path = cut < 0 ? body : body.slice(0, cut);
-  return { angle, path, suffix: body.slice(path.length) };
+  return { angle, path, suffix: body.slice(path.length), target };
 }
-
-/** Whether the reader follows `url`, a destination decoded, from `note`: as a note or an image. */
-const readable = (url: string, note: string) =>
-  notePath(url, note) !== null || imagePath(url, note) !== null;
 
 /**
  * `parts` reached from the folder `base`: leading `..` segments, then the segments past the folders

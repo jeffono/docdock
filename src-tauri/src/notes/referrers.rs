@@ -1,7 +1,7 @@
 //! Rewriting the links other notes hold to a moved note or folder (decision 0018). Rust preselects
 //! every listed note whose text mentions a moved name, so the UI's rule, with the one Markdown parser,
-//! decides what to rewrite; the rewrites come back here to be written only in the folder scanned and
-//! never into a note an editor holds.
+//! decides what to rewrite; the rewrites come back here to be written only in the folder the move
+//! happened in, named by a token taken before it, and never into a note an editor holds.
 use super::*;
 use crate::attachments::Folded;
 
@@ -14,40 +14,78 @@ pub struct Referrer {
     version: String,
 }
 
-/// What a scan found: the notes that mention a moved name, how many notes or subfolders it could not
-/// examine (unreadable, too large, not UTF-8), and `folder`, the token `rewrite_links` writes with.
+/// What a scan found: the notes that mention a moved name and how many notes or subfolders it could
+/// not examine (unreadable, too large, not UTF-8).
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Referrers {
-    folder: String,
     notes: Vec<Referrer>,
     skipped: usize,
 }
 
 /// The notes folder now, as a token that names it only while it stays chosen: the choices counted
-/// (`folder_choices`) and its marker id. Choosing again, even the same folder, makes another.
+/// (`folder_choices`) and its marker id. Choosing again, even the same folder, makes another. Read
+/// under `SAVING`, which a choice holds from the settings change to the count.
 fn folder_token(chosen: u64, root: &Path) -> Result<String, Error> {
     let id = read_marker(root)?.ok_or(Error::FolderUnrecognized)?;
     Ok(format!("{chosen}:{id}"))
 }
 
-pub fn referrers(app: &AppHandle, names: &[String]) -> Result<Referrers, Error> {
-    let chosen = folder_choices();
+/// The token of the notes folder now, which the UI takes before a move and passes to every later
+/// step of its link rewrites.
+pub fn token(app: &AppHandle) -> Result<String, Error> {
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    folder_token(folder_choices(), &root(app)?)
+}
+
+/// The notes folder, only while it is still the one `folder` names: `FolderChanged` otherwise. The
+/// handle the answer holds keeps it from being renamed meanwhile.
+fn root_named(app: &AppHandle, folder: &str) -> Result<Root, Error> {
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let root = root(app)?;
-    let folder = folder_token(chosen, &root)?;
-    let (notes, skipped) = referrers_in(&root.real()?, names)?;
-    Ok(Referrers {
-        folder,
-        notes,
-        skipped,
-    })
+    if folder_token(folder_choices(), &root)? != folder {
+        return Err(Error::FolderChanged);
+    }
+    Ok(root)
+}
+
+pub fn referrers(app: &AppHandle, folder: &str, names: &[String]) -> Result<Referrers, Error> {
+    let (notes, skipped) = referrers_in(&root_named(app, folder)?.real()?, names)?;
+    Ok(Referrers { notes, skipped })
+}
+
+/// The texts and versions of the notes `paths`, read as a scan reads them, for an Undo, only in the
+/// folder `folder` names. A note that cannot be read is left out.
+pub fn link_texts(app: &AppHandle, folder: &str, paths: &[String]) -> Result<Vec<Referrer>, Error> {
+    let real = root_named(app, folder)?.real()?;
+    Ok(paths
+        .iter()
+        .filter_map(|path| {
+            let text = read_text(&real, path).ok()?;
+            Some(Referrer {
+                version: version(text.as_bytes()),
+                path: path.clone(),
+                text,
+            })
+        })
+        .collect())
+}
+
+fn read_text(real: &Path, path: &str) -> Result<String, Error> {
+    let (_, bytes) = read_resolved(real, path, markdown, true)?;
+    String::from_utf8(bytes).map_err(|_| Error::NotUtf8)
+}
+
+/// Whether nothing is at `path` any more: only a missing file, not one that cannot be reached.
+fn gone(path: &Path) -> bool {
+    matches!(fs::symlink_metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound)
 }
 
 /// The notes below `real` (`Root::real`), as the listing finds them, whose text, raw or
 /// percent-decoded, contains any of `names` ignoring case, and how many notes and subfolders could
 /// not be examined. Each note is read as `open` reads it; one that cannot be (too large, not UTF-8,
-/// swapped for a link) counts as not examined, unless it is gone, and a text that mentions no name is
-/// dropped as soon as it is read.
+/// denied, swapped for a link) counts as not examined, unless it is gone, and a text that mentions
+/// no name is dropped as soon as it is read.
 fn referrers_in(real: &Path, names: &[String]) -> Result<(Vec<Referrer>, usize), Error> {
     let names: Vec<String> = names
         .iter()
@@ -61,16 +99,11 @@ fn referrers_in(real: &Path, names: &[String]) -> Result<(Vec<Referrer>, usize),
     let mut skipped = listing.skipped.len();
     let mut found = Vec::new();
     for note in listing.notes {
-        let text = read_resolved(real, &note.path, markdown, true)
-            .and_then(|(_, bytes)| String::from_utf8(bytes).map_err(|_| Error::NotUtf8));
-        let text = match text {
-            Ok(text) => text,
-            Err(_) => {
-                if exists(&real.join(&note.path)) {
-                    skipped += 1;
-                }
-                continue;
+        let Ok(text) = read_text(real, &note.path) else {
+            if !gone(&real.join(&note.path)) {
+                skipped += 1;
             }
+            continue;
         };
         let folded = Folded::new(&text);
         if names.iter().any(|name| folded.mentions(name)) {
@@ -84,7 +117,7 @@ fn referrers_in(real: &Path, names: &[String]) -> Result<(Vec<Referrer>, usize),
     Ok((found, skipped))
 }
 
-/// One note's new text from the UI, to be written only over the version `base` read by the scan.
+/// One note's new text from the UI, to be written only over the version `base` it was made from.
 #[derive(Deserialize, Debug)]
 pub struct LinkChange {
     path: String,
@@ -92,9 +125,11 @@ pub struct LinkChange {
     base: String,
 }
 
-/// What became of one `LinkChange`: `editing` when the panel or a post-it holds the note's edit
-/// lease, `gone` when the note no longer exists (it is never recreated), `conflict` when it changed
-/// since it was read.
+/// What became of one `LinkChange`: `written` only when the version `base` was replaced; `same` when
+/// the note already held the new text under another version, so nothing of the rewrite's is there to
+/// undo; `editing` when the panel or a post-it holds the note's edit lease; `gone` when the note no
+/// longer exists (it is never recreated); `conflict` when it changed since it was read; `failed` for
+/// an error, or once the folder is no longer the one named.
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Rewritten {
@@ -108,6 +143,7 @@ pub struct Rewritten {
 #[serde(rename_all = "lowercase")]
 pub enum Outcome {
     Written,
+    Same,
     Conflict,
     Editing,
     Gone,
@@ -119,7 +155,7 @@ pub fn rewrite_links(
     folder: &str,
     changes: Vec<LinkChange>,
 ) -> Result<Vec<Rewritten>, Error> {
-    let root = root(app)?;
+    let root = root_named(app, folder)?;
     rewrite_links_in(&root, &root.real()?, folder, changes, &|path, write| {
         crate::floating::with_unedited(path, write)
     })
@@ -129,10 +165,12 @@ pub fn rewrite_links(
 /// otherwise (`floating::with_unedited`).
 type Unedited<'a> = &'a dyn Fn(&str, &mut dyn FnMut() -> Outcome) -> Option<Outcome>;
 
-/// Writes `changes` in the notes folder `root`, whose real path is `real`, all under `SAVING` and
-/// only while it is the folder `folder` names (`folder_token`): another chosen since writes nothing
-/// and answers `FolderChanged`. Each note is a versioned save against its `base` that never recreates
-/// a missing note, inside `unedited`, checked on its real path as the editors name it.
+/// Writes `changes` in the notes folder `root`, whose real path is `real`, only while it is the
+/// folder `folder` names (`folder_token`): another chosen before the first writes nothing and
+/// answers `FolderChanged`, one chosen midway fails the rest. Each note takes `SAVING` on its own, so
+/// saves are not held up for the whole batch, and is checked again under it: the folder, then
+/// `unedited` on its real path as the editors name it, then a versioned save against its `base` that
+/// never recreates a missing note.
 fn rewrite_links_in(
     root: &Path,
     real: &Path,
@@ -140,14 +178,22 @@ fn rewrite_links_in(
     changes: Vec<LinkChange>,
     unedited: Unedited,
 ) -> Result<Vec<Rewritten>, Error> {
-    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-    if folder_token(folder_choices(), root)? != folder {
+    let named = || folder_token(folder_choices(), root).is_ok_and(|now| now == folder);
+    if !named() {
         return Err(Error::FolderChanged);
     }
     Ok(changes
         .into_iter()
         .map(|change| {
-            let (outcome, version) = match rewrite_one(root, real, &change, unedited) {
+            let rewritten = {
+                let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+                if named() {
+                    rewrite_one(root, real, &change, unedited)
+                } else {
+                    Err(Outcome::Failed)
+                }
+            };
+            let (outcome, version) = match rewritten {
                 Ok(version) => (Outcome::Written, Some(version)),
                 Err(outcome) => (outcome, None),
             };
@@ -168,27 +214,54 @@ fn rewrite_one(
     unedited: Unedited,
 ) -> Result<String, Outcome> {
     too_large(change.content.len() as u64).map_err(|_| Outcome::Failed)?;
-    let gone = || !exists(&real.join(&change.path));
     let target = match resolve_below(real, &change.path, markdown) {
         Ok(target) => target,
-        Err(_) if checked(&change.path, markdown).is_ok() && gone() => return Err(Outcome::Gone),
+        Err(_) if checked(&change.path, markdown).is_ok() && gone(&real.join(&change.path)) => {
+            return Err(Outcome::Gone);
+        }
         Err(_) => return Err(Outcome::Failed),
     };
     let mut written = None;
-    let mut write =
-        || match write_note_locked(root, &change.path, &change.content, &change.base, false) {
-            Ok(Saved::Saved { version }) => {
-                written = Some(version);
-                Outcome::Written
-            }
-            Ok(Saved::Conflict) if gone() => Outcome::Gone,
-            Ok(Saved::Conflict) => Outcome::Conflict,
-            Err(_) => Outcome::Failed,
-        };
+    let mut write = || match write_exact(root, &target, change) {
+        Ok(version) => {
+            written = Some(version);
+            Outcome::Written
+        }
+        Err(outcome) => outcome,
+    };
     match unedited(&relative(real, &target), &mut write) {
         None => Err(Outcome::Editing),
         Some(Outcome::Written) => written.ok_or(Outcome::Failed),
         Some(outcome) => Err(outcome),
+    }
+}
+
+/// Replaces `target` with the change's content only if it holds the version `base`, answering the
+/// version written. Unlike a save, a file already holding the content under another version is not
+/// taken as written (`Same`): the rewrite replaced nothing there, so its Undo must not touch it.
+fn write_exact(root: &Path, target: &Path, change: &LinkChange) -> Result<String, Outcome> {
+    if reserved(root, &change.path) {
+        return Err(Outcome::Conflict);
+    }
+    let content = change.content.as_bytes();
+    let holds = |target: &Path| read_bytes(target).ok().map(|current| current == content);
+    let current = match read_bytes(target) {
+        Ok(current) => current,
+        Err(_) if gone(target) => return Err(Outcome::Gone),
+        Err(_) => return Err(Outcome::Failed),
+    };
+    if current == content {
+        return Err(Outcome::Same);
+    }
+    if version(&current) != change.base {
+        return Err(Outcome::Conflict);
+    }
+    match replace_note(target, content, &change.base, true) {
+        Ok(Saved::Saved { version }) => Ok(version),
+        // Another app wrote meanwhile; it may have written this very text.
+        Ok(Saved::Conflict) if holds(target) == Some(true) => Err(Outcome::Same),
+        Ok(Saved::Conflict) => Err(Outcome::Conflict),
+        Err(_) => Err(Outcome::Failed),
     }
 }
 
@@ -336,5 +409,15 @@ mod tests {
         let changes = vec![change("a.md", "new", &version(b"old"))];
         assert_eq!(rewrite(&t, &folder, changes, ""), [Outcome::Conflict]);
         assert_eq!(fs::read_to_string(t.0.join("a.md")).unwrap(), "edited");
+    }
+    #[test]
+    fn a_note_already_holding_the_new_text_is_not_taken_as_written() {
+        let t = Temp::new();
+        let folder = marked(&t);
+        // Another app wrote the same text since the scan: Undo must not take it back.
+        write(&t.0, "a.md", b"new");
+        let changes = vec![change("a.md", "new", &version(b"old"))];
+        assert_eq!(rewrite(&t, &folder, changes, ""), [Outcome::Same]);
+        assert_eq!(fs::read_to_string(t.0.join("a.md")).unwrap(), "new");
     }
 }

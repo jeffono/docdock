@@ -224,9 +224,31 @@ describe("inboundLinks", () => {
     );
   });
 
-  it("leaves a destination with an encoded slash, which the reader does not follow", () => {
+  it("leaves a link with an encoded slash, which the reader does not follow as a note", () => {
     const text = "[s](sub%2Fa.md)";
     expect(inboundLinks(text, "n.md", [{ from: "sub", to: "s", folder: true }])).toBe(text);
+  });
+
+  it("leaves a link the reader opens as a web address", () => {
+    const text = "[site](www.example.com/docs)";
+    const move = [{ from: "www.example.com", to: "w", folder: true }];
+    expect(inboundLinks(text, "n.md", move)).toBe(text);
+  });
+
+  it("follows an image with an encoded slash where the reader finds it", () => {
+    expect(
+      inboundLinks("![](sub%2Ffoto.png)", "n.md", [{ from: "sub", to: "s", folder: true }]),
+    ).toBe("![](s/foto.png)");
+  });
+
+  it("reads a reference definition as an image where imagePath resolves it", () => {
+    const move = [{ from: "sub", to: "s", folder: true }];
+    expect(inboundLinks("![i][r]\n\n[r]: sub%2Ffoto.png\n", "n.md", move)).toBe(
+      "![i][r]\n\n[r]: s/foto.png\n",
+    );
+    expect(inboundLinks("[a][r]\n\n[r]: sub/a.md#x\n", "n.md", move)).toBe(
+      "[a][r]\n\n[r]: s/a.md#x\n",
+    );
   });
 
   it("gives the text back when undone with the moves reversed", () => {

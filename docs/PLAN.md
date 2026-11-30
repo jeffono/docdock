@@ -23,10 +23,11 @@ delete" in `docs/ARCHITECTURE.md`); links from other notes break. Decision in
    hidden folders and `.docdock/` excluded) off the main thread with `read_resolved` and
    `MAX_NOTE_BYTES`, answering path, text and version of the notes whose raw or percent-decoded text
    contains a moved name, ignoring case; the UI drops texts it does not rewrite.
-3. Writing: one Rust command `notes_rewrite_links` writes, under `SAVING`, only in the folder the
-   scan's token names, each note a versioned save that never recreates it; a note the panel or a
-   post-it edits, a conflict, a note gone or an error is skipped and counted, as are the notes the
-   scan could not examine. Rewrites and their Undo run one at a time in move order.
+3. Writing: one Rust command `notes_rewrite_links` writes, under `SAVING` per note, only in the
+   folder named by a token the UI takes before the move, each note a versioned save that never
+   recreates it and counts only when it replaced the version read; a note the panel or a post-it
+   edits, a conflict, a note gone or an error is skipped and counted, as are the notes the scan could
+   not examine. Rewrites and their Undo run one at a time in move order, and moves wait for them.
 4. UX: no confirmation and no preference. The existing notice adds "Updated links in N notes" and,
    in amber, the skipped count; Undo reverts the inbound rewrites with the same version checks.
 5. Verification: pure tests for link resolution and rewriting (relative depth, folders, encoded
