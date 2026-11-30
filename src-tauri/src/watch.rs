@@ -117,13 +117,8 @@ pub fn monitor(app: AppHandle) {
             }
             last_primary = primary;
             let now = crate::notes::folder_state(&app);
-            let left_or_returned = matches!((&last, &now), (Some((a, was)), Some((b, is)))
-                if a == b && was != is);
-            if left_or_returned {
-                if now
-                    .as_ref()
-                    .is_some_and(|(_, state)| *state != Availability::Available)
-                {
+            if let Some(change) = transition(last.as_ref(), now.as_ref()) {
+                if change == Transition::Left {
                     stop();
                     crate::notes::forget_unavailable();
                     // The preview and floating windows show note images, which must not outlive
@@ -165,6 +160,11 @@ fn start(app: AppHandle, root: &Path) -> notify::Result<RecommendedWatcher> {
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
             }
+            // Events still flushing after another folder was chosen name that folder's notes,
+            // not the ones shown now; the choice already rereads everything.
+            if !crate::notes::is_configured_folder(&app, &root) {
+                continue;
+            }
             if changed {
                 emit(&app, payload, Some(&root));
             }
@@ -174,6 +174,32 @@ fn start(app: AppHandle, root: &Path) -> notify::Result<RecommendedWatcher> {
         }
     });
     Ok(watcher)
+}
+
+#[derive(Debug, PartialEq)]
+enum Transition {
+    Left,
+    Returned,
+}
+/// What the folder in use did between two polls. The same folder changing state left or returned.
+/// Another folder is a choice, which the UI already follows, unless it is already away: it may have
+/// left right after the choice, before this poll saw it, with its notes and windows already open.
+fn transition(
+    last: Option<&(PathBuf, Availability)>,
+    now: Option<&(PathBuf, Availability)>,
+) -> Option<Transition> {
+    let (Some((was_at, was)), Some((at, is))) = (last, now) else {
+        return None;
+    };
+    let away = *is != Availability::Available;
+    if was_at != at {
+        return away.then_some(Transition::Left);
+    }
+    (was != is).then_some(if away {
+        Transition::Left
+    } else {
+        Transition::Returned
+    })
 }
 
 /// Only `.docdock` of `root`, not recursively: the notes there are not the active space's.
@@ -351,6 +377,23 @@ mod tests {
                 ("sub/b.md".into(), "c.MD".into())
             ]
         );
+    }
+
+    // Catches a space switched to, whose vault locked before the next poll, staying shown with
+    // its floating windows because the poll compared it with the space before.
+    #[test]
+    fn a_folder_away_right_after_a_choice_counts_as_left() {
+        use Availability::*;
+        let at = |path: &str, state| Some((PathBuf::from(path), state));
+        let (a, b) = (at("A:/", Available), at("B:/", Unavailable));
+        assert_eq!(transition(a.as_ref(), b.as_ref()), Some(Transition::Left));
+        let b_up = at("B:/", Available);
+        assert_eq!(transition(a.as_ref(), b_up.as_ref()), None);
+        assert_eq!(
+            transition(b.as_ref(), b_up.as_ref()),
+            Some(Transition::Returned)
+        );
+        assert_eq!(transition(b.as_ref(), b.as_ref()), None);
     }
 
     #[test]

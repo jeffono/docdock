@@ -886,8 +886,9 @@ export const scratchpadFolder = () => invoke<ScratchpadFolder | null>("scratchpa
 /** As `notesTrust`, for the primary space's folder. */
 export const scratchpadTrust = () => invoke<ScratchpadFolder | null>("scratchpad_trust");
 export const scratchpadOpen = () => invoke<OpenNote>("scratchpad_open");
-export const scratchpadSave = (content: string, base: string) =>
-  invoke<SaveResult>("scratchpad_save", { content, base });
+/** `folder`: the primary space's folder the text was read from; refused once the primary is elsewhere. */
+export const scratchpadSave = (folder: string, content: string, base: string) =>
+  invoke<SaveResult>("scratchpad_save", { folder, content, base });
 export const onScratchpadChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("scratchpad-changed", () => handler());
 

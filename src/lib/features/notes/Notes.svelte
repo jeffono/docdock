@@ -1154,6 +1154,11 @@ export async function switchSpace(id: string) {
   return problem;
 }
 let switcher = $state<SpaceSwitcher>();
+/**
+ * From the settings change until the new folder is listed: the list showed the folder before, whose
+ * paths an action would resolve in the new one, such as deleting a note of the same name there.
+ */
+let switching = $state(false);
 async function changeFolder(change: () => Promise<NotesFolder | null>) {
   // A pending save or capture writes into the folder it started in.
   if (choosing || savingPage || capturing || creating) return;
@@ -1174,13 +1179,25 @@ async function changeFolder(change: () => Promise<NotesFolder | null>) {
       if (!(await beforeChoose())) return;
       locked = true;
     }
-    await refresh(await change());
+    // Nothing of the folder before stays to act on, and reads still on their way are dropped.
+    switching = true;
+    generation++;
+    forget();
+    await refresh(
+      await change().catch(async (e) => {
+        error = errorText(e);
+        return notesFolder();
+      }),
+    );
+    switching = false;
+    if (error) return error;
     await loadSpaces();
     await onfolderchange?.();
   } catch (e) {
     error = errorText(e);
     return error;
   } finally {
+    switching = false;
     if (locked) afterChoose?.();
     if (held) void floatingReleaseEdits(false).catch(() => {});
     choosing = false;
@@ -3866,6 +3883,7 @@ function inField(event: Event): boolean {
 function shortcut(event: KeyboardEvent) {
   if (
     inactive ||
+    switching ||
     shortcutOpen?.() ||
     isNoteDialogOpen() ||
     event.defaultPrevented ||
@@ -3952,7 +3970,9 @@ function shortcut(event: KeyboardEvent) {
     switcher?.show();
     return;
   }
-  const space = browser ? null : spaceAtKey(event, $spaces);
+  // Not over a dialog: its answer would act on a note of the space before, resolved in the next.
+  const space =
+    browser || document.querySelector("dialog[open]") ? null : spaceAtKey(event, $spaces);
   if (space) {
     event.preventDefault();
     if (!event.repeat) void switchSpace(space);
@@ -4233,7 +4253,7 @@ onMount(() => {
   {/if}
 {/snippet}
 
-<section hidden={inactive} aria-label={t("notes.label")}>
+<section hidden={inactive} inert={switching} aria-label={t("notes.label")}>
     <div class="tools" bind:this={tools} onkeydowncapture={barKey} oninput={typed} role="presentation">
       {#if browser}<Shield url={pageUrl} onerror={(message) => { error = message; }} />{:else}<SpaceSwitcher bind:this={switcher} onswitch={(id) => void switchSpace(id)} />{/if}
       <div class="search-field" class:has-filter={!browser && ready}>

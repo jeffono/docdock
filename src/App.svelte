@@ -391,10 +391,11 @@ async function switchScratchpad(change: () => Promise<void>): Promise<boolean> {
   if (!(await scratchpad.prepareFolderSwitch())) return false;
   try {
     await change();
+    // Held read-only until the new primary's text is in: typing before would edit the old one's.
+    await scratchpad.reloadFolder();
   } finally {
     scratchpad.finishFolderSwitch();
   }
-  await scratchpad.reloadFolder();
   return true;
 }
 

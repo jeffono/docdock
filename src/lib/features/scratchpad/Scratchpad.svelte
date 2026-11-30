@@ -141,13 +141,15 @@ function clearState() {
 
 function setupAutosave(baseVersion: string) {
   saving?.stop();
+  // Saves go only to the folder this text was read from.
+  const from = folder?.path ?? "";
   version = baseVersion;
   status = "saved";
   error = "";
   saving = createAutosave({
     version: baseVersion,
     save: async (text, base) => {
-      const result = await scratchpadSave(text, base);
+      const result = await scratchpadSave(from, text, base);
       if (result.status === "saved") version = result.version;
       return result;
     },

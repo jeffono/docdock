@@ -127,7 +127,7 @@ struct Settings {
     )]
     activation_shortcut: Option<String>,
     /// Before spaces, the id in the notes folder's marker; `normalize` moves it into the first space.
-    #[serde(default, deserialize_with = "lenient", skip_serializing)]
+    #[serde(default, deserialize_with = "recorded_id", skip_serializing)]
     folder_id: Option<String>,
 }
 
@@ -164,12 +164,14 @@ impl Default for Settings {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 struct Space {
     id: String,
+    /// Blank or unreadable, the folder's name (`normalize`): the record and its vault stay.
+    #[serde(default, deserialize_with = "lenient")]
     name: String,
     folder: PathBuf,
     /// The id in the folder's marker (`MARKER`), recorded when it was chosen.
     #[serde(
         default,
-        deserialize_with = "lenient",
+        deserialize_with = "recorded_id",
         skip_serializing_if = "Option::is_none"
     )]
     folder_id: Option<String>,
@@ -180,6 +182,15 @@ struct Space {
         skip_serializing_if = "Option::is_none"
     )]
     vault_file: Option<String>,
+}
+/// A recorded marker id that does not read as a string stays recorded, as one no marker holds: the
+/// folder is then unrecognized until the user confirms it, never adopted from whatever marker it has.
+fn recorded_id<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(value)? {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(id) => Some(id),
+        _ => Some(String::new()),
+    })
 }
 /// The id of the space settings written before spaces turn into: fixed, so every read of such
 /// settings names it the same until a save records it.
@@ -234,6 +245,11 @@ impl Settings {
         }
         if !self.spaces.is_empty() {
             self.vault_file = None;
+        }
+        for space in &mut self.spaces {
+            if space.name.trim().is_empty() {
+                space.name = space_name(&space.folder);
+            }
         }
         let known = |id: &Option<String>| {
             id.as_deref()
@@ -988,9 +1004,10 @@ fn switch_folder(
     let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let changed = change(&config(app)?);
     if changed.is_ok() {
-        // Images pending from the folder before stay where they are, including those a send
-        // already took: it finds the count changed once it holds the lock.
-        deleted().pending.clear();
+        // What the folder before left in memory goes, as when it leaves: a vault switched away
+        // from may lock unwatched (0009). Its pending images stay where they are, including those
+        // a send already took: it finds the count changed once it holds the lock.
+        forget_unavailable();
         CHOSEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // Another folder may come to the same path, such as a vault mounted where one was.
         *SHELL_REACH.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -1430,8 +1447,16 @@ fn list(root: &Path) -> Result<Listing, Error> {
 }
 /// Listing is what the UI does on opening a folder, so it also starts watching it.
 pub fn list_for(app: &AppHandle) -> Result<Listing, Error> {
+    let choices = folder_choices();
     let root = root(app)?;
-    crate::watch::ensure(app, &root);
+    {
+        // A folder choice since the root was opened stopped the watch for the folder now chosen;
+        // a late listing must not bring back the one before. `SAVING` orders this with the choice.
+        let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        if folder_choices() == choices {
+            crate::watch::ensure(app, &root);
+        }
+    }
     list(&root)
 }
 fn internal_path(path: &Path) -> bool {
@@ -3295,16 +3320,25 @@ pub fn scratchpad_trust(app: &AppHandle) -> Result<Option<ScratchpadFolder>, Err
 }
 /// The primary space's folder, never created; while another space is active, its Scratchpad gets a
 /// watch of its own.
-fn scratchpad_root(app: &AppHandle) -> Result<Root, Error> {
+fn scratchpad_root(app: &AppHandle, expected: Option<&Path>) -> Result<Root, Error> {
     let config = config(app)?;
-    let root = space_root(&config, Which::Primary)?;
+    let root = primary_root_in(&config, expected)?;
     let settings = load(&config);
     let elsewhere = settings.primary_space_id != settings.active_space_id;
     crate::watch::scratchpad(app, elsewhere.then_some(root.path.as_path()));
     Ok(root)
 }
+/// The primary space's folder, only while it is still at `expected`, the folder the text to save
+/// was read from: after a primary change, a late save never lands in the new primary's file.
+fn primary_root_in(config: &Path, expected: Option<&Path>) -> Result<Root, Error> {
+    let root = space_root(config, Which::Primary)?;
+    if expected.is_some_and(|expected| root.path != expected) {
+        return Err(Error::FolderChanged);
+    }
+    Ok(root)
+}
 pub fn scratchpad_open(app: &AppHandle) -> Result<OpenNote, Error> {
-    scratchpad_open_at(&scratchpad_root(app)?.real()?)
+    scratchpad_open_at(&scratchpad_root(app, None)?.real()?)
 }
 
 fn scratchpad_save_in(root: &Path, content: &str, base: &str) -> Result<Saved, Error> {
@@ -3370,8 +3404,15 @@ fn scratchpad_save_in(root: &Path, content: &str, base: &str) -> Result<Saved, E
     replace_note(&real_target, content.as_bytes(), base, false)
 }
 
-pub fn scratchpad_save(app: &AppHandle, content: &str, base: &str) -> Result<Saved, Error> {
-    scratchpad_save_in(&scratchpad_root(app)?.real()?, content, base)
+/// Saves the Scratchpad read from `folder`, refused once the primary space is elsewhere.
+pub fn scratchpad_save(
+    app: &AppHandle,
+    folder: &str,
+    content: &str,
+    base: &str,
+) -> Result<Saved, Error> {
+    let root = scratchpad_root(app, Some(Path::new(folder)))?;
+    scratchpad_save_in(&root.real()?, content, base)
 }
 
 /// The floating windows open on the notes folder (`floats.rs`), derived from it like the rest of
@@ -4588,7 +4629,6 @@ mod tests {
             ("side", &[r#""top""#, "42"]),
             ("width", &[r#""wide""#, "-1", "{}"]),
             ("activation_shortcut", &["42", "{}", "[]"]),
-            ("folder_id", &["42", "{}"]),
             ("spaces", &["42", "{}", r#"[{"id":1}]"#]),
             ("active_space_id", &["42", "{}", r#""gone""#]),
             ("primary_space_id", &["42", "{}", r#""gone""#]),
@@ -7958,6 +7998,29 @@ otes",
         );
     }
 
+    // Catches an unreadable name dropping a space with its vault file, and an unreadable marker id
+    // letting another folder at the same path, such as another vault, be adopted.
+    #[test]
+    fn an_unreadable_space_field_keeps_the_space_and_trusts_nothing() {
+        let t = Temp::new();
+        let a = t.0.join("a");
+        let (settings, _) = two_spaces(&t, &a);
+        let mut value = load_value(&settings);
+        value["spaces"][0]["name"] = serde_json::json!(42);
+        value["spaces"][0]["folder_id"] = serde_json::json!(42);
+        value["spaces"][0]["vault_file"] = serde_json::json!("C:/v/vault.cryptomator");
+        fs::write(&settings, serde_json::to_vec(&value).unwrap()).unwrap();
+        let space = active(&settings);
+        assert_eq!(
+            (space.name.as_str(), space.folder.as_path()),
+            ("a", a.as_path())
+        );
+        assert_eq!(space.vault_file.as_deref(), Some("C:/v/vault.cryptomator"));
+        assert_eq!(
+            space_root(&settings, Which::Active).err(),
+            Some(Error::FolderUnrecognized)
+        );
+    }
     // Catches settings written before spaces losing their folder, id or vault file, or the space
     // they become changing id between reads before a save records it.
     #[test]
@@ -8020,6 +8083,25 @@ otes",
         scratchpad_save_in(&primary.real().unwrap(), "draft", "").unwrap();
         assert!(exists(&a.join(DERIVED).join(SCRATCHPAD_FILE)));
         assert!(!exists(&b.join(DERIVED).join(SCRATCHPAD_FILE)));
+    }
+    // Catches a save of the text read from the primary space before a change landing in the new
+    // primary's file, which it could create with the old space's text.
+    #[test]
+    fn a_scratchpad_save_from_the_primary_before_a_change_is_refused() {
+        let t = Temp::new();
+        let a = t.0.join("a");
+        let (settings, b) = two_spaces(&t, &a);
+        assert!(primary_root_in(&settings, Some(&a)).is_ok());
+        edit(&settings, |s| {
+            s.primary_space_id = Some(s.spaces[1].id.clone());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            primary_root_in(&settings, Some(&a)).err(),
+            Some(Error::FolderChanged)
+        );
+        assert_eq!(primary_root_in(&settings, Some(&b)).unwrap().path, b);
     }
     // Catches a locked or replaced primary space receiving the Scratchpad, or being created,
     // while another space is active (0009, 0017).

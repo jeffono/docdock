@@ -1166,10 +1166,11 @@ pub fn scratchpad_open(app: AppHandle) -> Result<crate::notes::OpenNote, Error> 
 #[tauri::command(async)]
 pub fn scratchpad_save(
     app: AppHandle,
+    folder: String,
     content: String,
     base: String,
 ) -> Result<crate::notes::Saved, Error> {
-    crate::notes::scratchpad_save(&app, &content, &base)
+    crate::notes::scratchpad_save(&app, &folder, &content, &base)
 }
 #[tauri::command]
 pub fn spelling_enabled(app: AppHandle) -> Result<bool, Error> {
