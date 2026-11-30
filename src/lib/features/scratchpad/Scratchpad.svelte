@@ -167,10 +167,11 @@ function setupAutosave(baseVersion: string, from: string) {
   });
 }
 
-/** Loads under way: the editor takes no edits until the latest one completed. */
+/** The latest load while it is under way: the editor takes no edits until it completed; older ones
+ * that never answer do not hold it. */
 let loading = $state(0);
 function locked() {
-  return promoting || folderSwitching || loading > 0;
+  return promoting || folderSwitching || loading !== 0;
 }
 /**
  * Shows the Scratchpad of `value`. Unsaved text is never cleared: it is saved first, to the folder it
@@ -178,7 +179,7 @@ function locked() {
  */
 async function loadFolder(value: ScratchpadFolder | null) {
   const current = ++generation;
-  loading++;
+  loading = current;
   try {
     const pending = saving && saving.unsaved() !== null ? saving : null;
     if (pending && (await pending.flush()) !== "saved") return;
@@ -196,7 +197,7 @@ async function loadFolder(value: ScratchpadFolder | null) {
   } catch (e) {
     if (current === generation) error = failure(e);
   } finally {
-    loading--;
+    if (loading === current) loading = 0;
   }
 }
 

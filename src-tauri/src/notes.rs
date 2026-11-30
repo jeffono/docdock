@@ -19,7 +19,7 @@ use std::{
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
     sync::{
-        Mutex, RwLock, RwLockReadGuard,
+        Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicU64, Ordering},
         mpsc::Sender,
     },
@@ -1451,7 +1451,7 @@ pub fn shown_change(root: &Path, path: &Path) -> bool {
 /// permission or `System Volume Information` at a drive root, hides only what it holds: it is
 /// answered instead of failing the walk. `dir` itself failing is an error.
 fn walk(dir: &Path, visit: &mut impl FnMut(&fs::DirEntry, bool)) -> Result<Vec<PathBuf>, Error> {
-    let _reading = reading();
+    let _reading = reading(dir);
     let mut skipped = Vec::new();
     walk_entries(fs::read_dir(dir)?, visit, &mut skipped)?;
     Ok(skipped)
@@ -1629,7 +1629,7 @@ fn read_resolved(
     bounded: bool,
 ) -> Result<(PathBuf, Vec<u8>), Error> {
     let target = resolve_below(real, relative, allowed)?;
-    let _reading = reading();
+    let _reading = reading(real);
     let mut file = platform::open_plain_file(&target)?;
     if platform::final_path(&file)? != target {
         return Err(Error::OutsideFolder);
@@ -1678,7 +1678,7 @@ fn read_many(root: &Path, paths: &[String]) -> Vec<NoteText> {
     let Ok(root) = root.canonicalize() else {
         return Vec::new();
     };
-    let _reading = reading();
+    let _reading = reading(&root);
     paths
         .iter()
         .filter_map(|relative| {
@@ -1702,10 +1702,40 @@ static SAVING: Mutex<()> = Mutex::new(());
 /// WinFsp), and reads that a save sets off, such as the listing and texts reread on its change event
 /// or the images of the card it leaves, overlap a move started right after. A move takes this for
 /// writing once it holds `SAVING`, so it waits for those reads and holds new ones back. Readers take
-/// it only around the disk access, without taking any other lock meanwhile, and never twice.
-static READING: RwLock<()> = RwLock::new(());
-fn reading() -> RwLockReadGuard<'static, ()> {
-    READING.read().unwrap_or_else(|e| e.into_inner())
+/// it only around the disk access, without taking any other lock meanwhile, and never twice. One
+/// lock per folder read from, by its real path: a read of another space, or of the folder before a
+/// switch that hangs on a share, never holds up a move here.
+static READING: Mutex<Vec<(PathBuf, &'static RwLock<()>)>> = Mutex::new(Vec::new());
+/// The reads lock of the folder `root`; a few folders only, kept for the process.
+fn reads_of(root: PathBuf) -> &'static RwLock<()> {
+    let mut known = READING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, lock)) = known.iter().find(|(at, _)| *at == root) {
+        return lock;
+    }
+    let lock: &'static RwLock<()> = Box::leak(Box::new(RwLock::new(())));
+    known.push((root, lock));
+    lock
+}
+fn reading(root: &Path) -> RwLockReadGuard<'static, ()> {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+    reads_of(root).read().unwrap_or_else(|e| e.into_inner())
+}
+/// Waits for the reads of every folder that holds `path` and holds new ones back, in path order so
+/// two moves never wait on each other.
+fn writing(path: &Path) -> Vec<RwLockWriteGuard<'static, ()>> {
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let mut locks: Vec<_> = READING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|(root, _)| path.starts_with(root))
+        .cloned()
+        .collect();
+    locks.sort_by(|a, b| a.0.cmp(&b.0));
+    locks
+        .into_iter()
+        .map(|(_, lock)| lock.write().unwrap_or_else(|e| e.into_inner()))
+        .collect()
 }
 /// The longest pause between the attempts of `patiently`; they add up to about 1.5 s.
 const MOVE_PATIENCE: Duration = Duration::from_millis(800);
@@ -1763,7 +1793,7 @@ fn read_held(held: &Held) -> Result<Vec<u8>, Error> {
 /// Renames the held note or folder at `from` to `to`, while no read of the app's own is open
 /// (`READING`), never over anything: a taken name is never retried, a case-only change is.
 fn rename_held(held: &Held, from: &Path, to: &Path) -> io::Result<()> {
-    let _reads = READING.write().unwrap_or_else(|e| e.into_inner());
+    let _reads = writing(from);
     patiently(
         || platform::rename_open(&held.file, to),
         |error| platform::in_use(error) && (!exists(to) || same_name(from, to)),
@@ -8455,6 +8485,27 @@ otes",
             Some(Error::FolderUnrecognized)
         );
         assert_eq!(load(&settings).spaces[1].folder_id, None);
+    }
+    // Catches a hung read of one folder, such as the space before a switch on a share, holding up
+    // a move in another, and a move not waiting for the reads of its own folder.
+    #[test]
+    fn a_move_waits_only_for_reads_of_its_own_folder() {
+        let t = Temp::new();
+        let (a, b) = (t.0.join("a"), t.0.join("b"));
+        fs::create_dir_all(a.join("sub")).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        let held = reading(&a);
+        drop(writing(&b.join("note.md")));
+        let (done, finished) = std::sync::mpsc::channel();
+        let inside = a.join("sub");
+        let mover = thread::spawn(move || {
+            drop(writing(&inside));
+            done.send(()).unwrap();
+        });
+        assert!(finished.recv_timeout(Duration::from_millis(100)).is_err());
+        drop(held);
+        finished.recv_timeout(Duration::from_secs(5)).unwrap();
+        mover.join().unwrap();
     }
     // Catches a space whose vault locked once read, leaving a readable empty mount folder, being
     // answered as searched.

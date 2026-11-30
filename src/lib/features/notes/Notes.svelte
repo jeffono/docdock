@@ -3406,6 +3406,9 @@ async function reload() {
 }
 
 let reloading: Promise<void> | null = null;
+/** The latest reread loop and the generation it started on. */
+let reloads = 0;
+let reloadingAt = -1;
 let again = false;
 
 /** One reload at a time; changes during it cause one more. */
@@ -3434,21 +3437,27 @@ function changed(changes: NotesChanges) {
     if (editing) void reclaimPanelEdit(to);
     generation++;
   }
-  if (reloading) {
+  // A reread of the same generation picks this up; one of an older generation, as of the folder
+  // before a switch whose read hangs, does not hold this one back, so a folder that leaves is
+  // forgotten at once.
+  if (reloading && reloadingAt === generation) {
     again = true;
     return;
   }
+  const mine = ++reloads;
+  reloadingAt = generation;
   reloading = (async () => {
     do {
       again = false;
       try {
         await reload();
       } catch (e) {
+        if (mine !== reloads) return;
         if (editing) editor?.unavailable(e);
         else error = errorText(e);
       }
-    } while (again);
-    reloading = null;
+    } while (again && mine === reloads);
+    if (mine === reloads) reloading = null;
   })();
 }
 
