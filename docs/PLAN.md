@@ -11,23 +11,22 @@ git history (`git log --merges`) and releases in the tags.
 ### M23 — Keep inbound links valid on note and folder moves (`advanced`, M)
 
 Today a rename, move or archive rewrites only the moved notes' own relative links ("Rename, move and
-delete" in `docs/ARCHITECTURE.md`); links from other notes break. Record the decision (`0018`)
-before starting, since it edits notes the user did not touch:
+delete" in `docs/ARCHITECTURE.md`); links from other notes break. Decision in
+[0018](decisions/0018-inbound-link-rewrites.md):
 
-1. Pure rules in `links.ts`: `inboundLinks(text, notePath, moves)` rewrites relative Markdown links
-   and images whose target resolves to a moved note, or to any path below a moved folder, keeping
-   anchors, titles, percent-encoding and link style; never touches external, absolute or
-   unresolved links. One function serves rename, move, archive/unarchive and folder move; it
-   resolves destinations with `notePath`.
-2. Finding referrers: scan every note in the folder (`_archived/` included, `.docdock/` excluded)
-   off the main thread, with `read_resolved` and `MAX_NOTE_BYTES`, returning only the notes whose
-   links resolve to a moved path; drop the read text afterwards (0009).
-3. Writing: versioned saves per note (`notesRewrite` with base version), so an external change is
-   never overwritten; notes open in the panel editor or a post-it go through their editor instead.
-   Report notes skipped by conflict or error in an amber notice naming the count.
-4. UX: after the move, "Updated links in N notes" in the existing notice; Undo reverts the
-   inbound rewrites with the same version checks. Product questions to settle when detailing:
-   confirm before rewriting when N is large, and whether a preference can turn it off.
+1. Pure rules in `links.ts`: `inboundLinks(text, note, moves)` rewrites relative Markdown links and
+   images whose target resolves to a moved note, or to any path below a moved folder, keeping
+   anchors, titles, percent-encoding and link style; never touches external, absolute or unresolved
+   links. One function serves rename, move, archive/unarchive and folder move, and Undo with the
+   moves reversed; it resolves destinations with `notePath`.
+2. Finding referrers: Rust command `notes_referrers(names)` scans every note (`_archived/` included,
+   hidden folders and `.docdock/` excluded) off the main thread with `read_resolved` and
+   `MAX_NOTE_BYTES`, answering path, text and version of the notes whose raw or percent-decoded text
+   contains a moved name, ignoring case; the UI drops texts it does not rewrite.
+3. Writing: versioned saves per note (`notesRewrite` with base version); a note in the panel editor
+   gets an edit there; a note a post-it edits, a conflict or an error is skipped and counted.
+4. UX: no confirmation and no preference. The existing notice adds "Updated links in N notes" and,
+   in amber, the skipped count; Undo reverts the inbound rewrites with the same version checks.
 5. Verification: pure tests for link resolution and rewriting (relative depth, folders, encoded
    names, anchors, case-insensitive matching); Rust tests for referrer scanning limits; manual
    script for open editors and post-its. Update `docs/ARCHITECTURE.md` and `docs/DESIGN.md`.
