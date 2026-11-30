@@ -229,14 +229,35 @@ export type NotesFolder = { path: string; state: FolderState };
 /** `modified` is in ms since the Unix epoch; 0 if unknown. */
 export type Note = { path: string; name: string; modified: number; created: number };
 export const notesFolder = () => invoke<NotesFolder | null>("notes_folder");
-/** Only the saved, validated Cryptomator file can be opened; no launch path comes from the UI. */
-export const vaultFile = () => invoke<string | null>("vault_file");
-export const vaultChoose = () => invoke<string | null>("vault_choose");
-export const vaultClear = () => invoke<void>("vault_clear");
-export const vaultUnlock = () => invoke<void>("vault_unlock");
+/**
+ * Only the saved, validated Cryptomator file can be opened; no launch path comes from the UI. Each
+ * acts on the space `space`, or on the active one without it.
+ */
+export const vaultFile = (space?: string) => invoke<string | null>("vault_file", { space });
+export const vaultChoose = (space?: string) => invoke<string | null>("vault_choose", { space });
+export const vaultClear = (space?: string) => invoke<void>("vault_clear", { space });
+export const vaultUnlock = (space?: string) => invoke<void>("vault_unlock", { space });
 export const notesChoose = () => invoke<NotesFolder | null>("notes_choose");
 /** Confirms the folder at the configured path, as choosing it again would; an open editor stays. */
 export const notesTrust = () => invoke<NotesFolder | null>("notes_trust");
+/** A user-named notes folder (decision 0017). */
+export type Space = { id: string; name: string; folder: string; vaultFile: string | null };
+/** The spaces in order; `active` is listed and edited in Notes, `primary` holds the Scratchpad. */
+export type Spaces = { spaces: Space[]; active: string | null; primary: string | null };
+export const spacesList = () => invoke<Spaces>("spaces_list");
+/** Picks a folder for a new space, last in the order; the first space also becomes active. */
+export const spacesAdd = () => invoke<Spaces>("spaces_add");
+export const spacesRename = (id: string, name: string) =>
+  invoke<Spaces>("spaces_rename", { id, name });
+export const spacesMove = (id: string, index: number) =>
+  invoke<Spaces>("spaces_move", { id, index });
+/** Forgets the space; its folder stays untouched. Refused for the active and primary spaces. */
+export const spacesRemove = (id: string) => invoke<Spaces>("spaces_remove", { id });
+export const spacesSetPrimary = (id: string) => invoke<Spaces>("spaces_set_primary", { id });
+/** Whether the space may hold a Scratchpad file; true when its folder cannot be read. */
+export const spacesHasScratchpad = (id: string) => invoke<boolean>("spaces_has_scratchpad", { id });
+/** Switches the active space; leave editors first, as for `notesChoose`. */
+export const spacesSwitch = (id: string) => invoke<NotesFolder | null>("spaces_switch", { id });
 /**
  * `skipped`: subfolders that could not be read, relative with `/`. Notes in them may be left out, or
  * only some listed: their absence does not mean they are gone.
@@ -842,6 +863,11 @@ export type TabWheelMode = (typeof tabWheelModes)[number];
 export const panelTabWheel = () => invoke<TabWheelMode>("panel_tab_wheel");
 export const panelSetTabWheel = (mode: TabWheelMode) =>
   invoke<void>("panel_set_tab_wheel", { mode });
+/** The primary space's folder, which holds the Scratchpad; `active` when it is the active space. */
+export type ScratchpadFolder = NotesFolder & { space: string; active: boolean };
+export const scratchpadFolder = () => invoke<ScratchpadFolder | null>("scratchpad_folder");
+/** As `notesTrust`, for the primary space's folder. */
+export const scratchpadTrust = () => invoke<ScratchpadFolder | null>("scratchpad_trust");
 export const scratchpadOpen = () => invoke<OpenNote>("scratchpad_open");
 export const scratchpadSave = (content: string, base: string) =>
   invoke<SaveResult>("scratchpad_save", { content, base });

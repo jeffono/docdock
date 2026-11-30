@@ -25,6 +25,13 @@ import {
   permissionForget,
   permissionList,
   type SitePermission,
+  type Space,
+  spacesAdd,
+  spacesHasScratchpad,
+  spacesMove,
+  spacesRemove,
+  spacesRename,
+  spacesSetPrimary,
   spellingLanguages,
   type TrashItem,
   tabWheelModes,
@@ -39,6 +46,8 @@ import {
 import { appearance, chooseTheme } from "../../theme.svelte";
 import Button from "../../ui/Button.svelte";
 import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
+import IconButton from "../../ui/IconButton.svelte";
+import TextField from "../../ui/TextField.svelte";
 import { noteAssetUrl } from "../notes/asset-url";
 import { backfillNotice } from "../notes/backfill";
 import { folderNotice } from "../notes/folder-state";
@@ -62,23 +71,29 @@ import {
   noteSearchSuggestions,
   setNoteSearchSuggestions,
 } from "../notes/search-suggestions-store";
+import { primaryChange } from "../notes/spaces";
+import { loadSpaces, spaces } from "../notes/spaces-store";
 import { loadSpelling, setSpelling, spellingOn } from "../notes/spelling-store";
 import { blockingRevision } from "../web/blocking-store";
 import ActivationShortcut from "./ActivationShortcut.svelte";
 import SearchProvider from "./SearchProvider.svelte";
 import { loadTabWheelMode, setTabWheelMode, tabWheelMode } from "./tab-wheel-store";
 import UnlockVault from "./UnlockVault.svelte";
-import { loadVault, vaultPath } from "./vault-store";
+import { loadVault } from "./vault-store";
 
 let {
   side,
   width,
   choose,
+  switchScratchpad,
 }: {
   side: PanelFocus["side"];
   /** The panel's own width, the setting's current value. */
   width: number;
   choose: () => Promise<string | undefined>;
+  /** Runs `change` with the Scratchpad saved and held, then has it read its folder again; false
+   * when it could not save first. */
+  switchScratchpad: (change: () => Promise<void>) => Promise<boolean>;
 } = $props();
 const sections = ["general", "appearance", "browser", "shortcuts", "trash", "about"] as const;
 const themes = ["system", "light", "dark"] as const;
@@ -275,6 +290,46 @@ async function refreshFolder() {
   const count = await notesMissingDates();
   if (load === datesLoads) missingDates = count;
 }
+/** Each space keeps its own Scratchpad file: asks before the Scratchpad shows another one. */
+function makePrimary(space: Space) {
+  return action(async () => {
+    const how = await primaryChange($spaces, space.id, spacesHasScratchpad);
+    if (how === "none") return;
+    const current = $spaces.spaces.find(({ id }) => id === $spaces.primary)?.name ?? "";
+    const text = t("spaces.primaryConfirm", { name: space.name, current });
+    if (
+      how === "ask" &&
+      !(await confirm.ask(t("spaces.primaryTitle"), text, t("spaces.makePrimary")))
+    )
+      return;
+    const changed = await switchScratchpad(async () => {
+      spaces.set(await spacesSetPrimary(space.id));
+    });
+    if (!changed) error = t("scratchpad.exitBusy");
+  });
+}
+/** Only the settings forget the space; its folder stays as it is. */
+async function removeSpace(space: Space) {
+  const text = t("spaces.removeConfirm", { name: space.name });
+  if (!(await confirm.ask(t("spaces.remove"), text, t("spaces.removeAction")))) return;
+  await action(async () => spaces.set(await spacesRemove(space.id)));
+}
+function renameSpace(space: Space, field: HTMLInputElement) {
+  const name = field.value.trim();
+  if (!name) {
+    field.value = space.name;
+    return;
+  }
+  if (name !== space.name) void action(async () => spaces.set(await spacesRename(space.id, name)));
+}
+/** The active space's vault also unlocks from Notes, which reads it from the shared store. */
+function changeVault(space: Space, change: (id: string) => Promise<unknown>) {
+  return action(async () => {
+    await change(space.id);
+    await loadSpaces();
+    if (space.id === $spaces.active) await loadVault();
+  });
+}
 function addDates() {
   return action(async () => {
     const current = folder?.path;
@@ -301,6 +356,7 @@ onMount(() => {
     allowedSites = await blockingSites();
     sitePermissions = await permissionList();
     await refreshFolder();
+    await loadSpaces();
     await loadVault();
     await loadSpelling();
     const names = new Intl.DisplayNames(document.documentElement.lang || "en", {
@@ -359,17 +415,40 @@ onMount(() => {
   <section class="settings" aria-label={t(`preferences.${section}`)}>
     {#if section === "general"}
       <div class="setting">
-        <h3>{t("preferences.folder")}</h3>
-        <p class="path">{folder?.path ?? t("notes.chooseHint")}</p>
-        {#if folder && folder.state !== "available"}<p role="alert">{t(folderNotice(folder.state))}</p>{/if}
-        {#if folder && folder.state !== "available"}<UnlockVault />{/if}
-        <Button variant="neutral" disabled={busy} onclick={() => action(async () => { error = (await choose()) ?? ""; await refreshFolder(); })}>{t("notes.choose")}</Button>
-      </div>
-      <div class="setting">
-        <h3>{t("vault.label")}</h3>
-        <p class="path">{$vaultPath ?? t("vault.optional")}</p>
-        <Button variant="neutral" disabled={busy} onclick={() => action(async () => { vaultPath.set(await vaultChoose()); })}>{t("vault.choose")}</Button>
-        {#if $vaultPath}<Button variant="neutral" disabled={busy} onclick={() => action(async () => { await vaultClear(); vaultPath.set(null); })}>{t("vault.clear")}</Button>{/if}
+        <h3>{t("spaces.label")}</h3>
+        {#if $spaces.spaces.length === 0}
+          <p class="path">{t("notes.chooseHint")}</p>
+          <Button variant="neutral" disabled={busy} onclick={() => action(async () => { error = (await choose()) ?? ""; await refreshFolder(); })}>{t("notes.choose")}</Button>
+        {:else}
+          <p>{t("spaces.hint")}</p>
+          <ul class="spaces">
+            {#each $spaces.spaces as space, index (space.id)}
+              {@const active = space.id === $spaces.active}
+              {@const primary = space.id === $spaces.primary}
+              <li>
+                <div class="space-head">
+                  <TextField value={space.name} aria-label={t("spaces.name")} disabled={busy} onchange={(event) => renameSpace(space, event.currentTarget)} />
+                  <IconButton quiet icon="arrowUp" label={t("spaces.moveUp")} disabled={busy || index === 0} onclick={() => action(async () => spaces.set(await spacesMove(space.id, index - 1)))} />
+                  <IconButton quiet icon="arrowDown" label={t("spaces.moveDown")} disabled={busy || index === $spaces.spaces.length - 1} onclick={() => action(async () => spaces.set(await spacesMove(space.id, index + 1)))} />
+                  <IconButton quiet icon="x" label={t(active || primary ? "spaces.removeHint" : "spaces.remove")} disabled={busy || active || primary} onclick={() => removeSpace(space)} />
+                </div>
+                {#if primary || active}
+                  <p class="tags">{#if primary}<span>{t("spaces.primary")}</span>{/if}{#if active}<span>{t("spaces.active")}</span>{/if}</p>
+                {/if}
+                <p class="path">{space.folder}</p>
+                {#if active && folder && folder.state !== "available"}<p role="alert">{t(folderNotice(folder.state))}</p><UnlockVault />{/if}
+                <p class="path">{t("vault.label")}: {space.vaultFile ?? t("vault.optional")}</p>
+                <div class="space-actions">
+                  {#if active}<Button variant="neutral" disabled={busy} onclick={() => action(async () => { error = (await choose()) ?? ""; await refreshFolder(); })}>{t("notes.choose")}</Button>{/if}
+                  {#if !primary}<Button variant="neutral" disabled={busy} onclick={() => makePrimary(space)}>{t("spaces.makePrimary")}</Button>{/if}
+                  <Button variant="neutral" disabled={busy} onclick={() => changeVault(space, vaultChoose)}>{t("vault.choose")}</Button>
+                  {#if space.vaultFile}<Button variant="neutral" disabled={busy} onclick={() => changeVault(space, vaultClear)}>{t("vault.clear")}</Button>{/if}
+                </div>
+              </li>
+            {/each}
+          </ul>
+          <Button variant="neutral" disabled={busy} onclick={() => action(async () => spaces.set(await spacesAdd()))}>{t("spaces.add")}</Button>
+        {/if}
       </div>
       <div class="setting"><h3>{t("order.label")}</h3><NoteOrder preferences /><p>{t("order.search")}</p></div>
       <div class="setting">
@@ -559,6 +638,13 @@ p[role="alert"] { color: var(--color-danger); }
 .path { overflow-wrap: anywhere; }
 .setting { padding-bottom: var(--space-4); }
 .update-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.spaces { list-style: none; margin: 0 0 var(--space-3); padding: 0; border-top: 1px solid var(--color-line); }
+.spaces li { padding: var(--space-2) 0; border-bottom: 1px solid var(--color-line); }
+.spaces p { margin: var(--space-1) 0; font-size: var(--font-size-sm); }
+.space-head { display: flex; align-items: center; gap: var(--space-1); }
+.space-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.tags { display: flex; gap: var(--space-1); }
+.tags span { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--color-selected); color: var(--color-accent); font-weight: 600; }
 fieldset { border: 0; padding: 0; margin: var(--space-4) 0; }
 fieldset .hint { margin: var(--space-2) 0 0; }
 label { display: inline-flex; align-items: center; gap: var(--space-1); margin-right: var(--space-4); }

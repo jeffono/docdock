@@ -386,6 +386,18 @@ async function togglePreferences() {
   return true;
 }
 
+/** A primary space change (0017): the Scratchpad saves first and reads the new primary's file after. */
+async function switchScratchpad(change: () => Promise<void>): Promise<boolean> {
+  if (!(await scratchpad.prepareFolderSwitch())) return false;
+  try {
+    await change();
+  } finally {
+    scratchpad.finishFolderSwitch();
+  }
+  await scratchpad.reloadFolder();
+  return true;
+}
+
 async function promoteFromScratchpad(
   content: string,
   afterCreate: () => Promise<void>,
@@ -552,7 +564,7 @@ function togglePin() {
       {#snippet actions()}<IconButton quiet icon="x" label={t("search.close")} onclick={dismissActivationNotice} />{/snippet}
     </Notice>
   {/if}
-  {#if preferences}<Preferences side={focus.side} {width} choose={() => notes.choose()} />{/if}
+  {#if preferences}<Preferences side={focus.side} {width} choose={() => notes.choose()} switchScratchpad={switchScratchpad} />{/if}
   <Scratchpad
     bind:this={scratchpad}
     active={!preferences && activeTab === "scratchpad"}

@@ -3,16 +3,16 @@ import { onMount, tick } from "svelte";
 import { errorText, type MessageKey, t } from "../../i18n";
 import {
   clipboardWrite,
-  type NotesFolder,
-  notesFolder,
-  notesTrust,
   type OpenNote,
   onPanelHidden,
   onScratchpadChanged,
   openExternal,
   panelClose,
+  type ScratchpadFolder,
+  scratchpadFolder,
   scratchpadOpen,
   scratchpadSave,
+  scratchpadTrust,
 } from "../../ipc";
 import Button from "../../ui/Button.svelte";
 import Icon from "../../ui/Icon.svelte";
@@ -21,6 +21,7 @@ import { type Autosave, type AutosaveState, createAutosave } from "../notes/auto
 import { type FolderGone, folderNotice } from "../notes/folder-state";
 import { systemLink } from "../notes/link-actions";
 import MarkdownEditor from "../notes/MarkdownEditor.svelte";
+import { spaces } from "../notes/spaces-store";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { appendDraftEdit } from "./draft";
 import { scratchpadSyncAction } from "./folder-sync";
@@ -39,8 +40,12 @@ let {
   onopenpage: (url: string) => Promise<void>;
 } = $props();
 
-let folder = $state<NotesFolder | null>(null);
+/** The primary space's folder, which holds the Scratchpad whichever space is active (0017). */
+let folder = $state<ScratchpadFolder | null>(null);
 const ready = $derived(folder?.state === "available");
+const primaryName = $derived(
+  $spaces.spaces.find((space) => space.id === folder?.space)?.name ?? "",
+);
 let opened = $state<OpenNote | null>(null);
 let raw = $state("");
 let version = "";
@@ -155,7 +160,7 @@ function setupAutosave(baseVersion: string) {
   });
 }
 
-async function loadFolder(value: NotesFolder | null) {
+async function loadFolder(value: ScratchpadFolder | null) {
   const current = ++generation;
   folder = value;
   clearState();
@@ -200,7 +205,7 @@ async function syncWithDisk() {
     if (current !== generation) again = true;
     return current !== generation;
   };
-  const value = await notesFolder();
+  const value = await scratchpadFolder();
   if (stale()) return;
   switch (scratchpadSyncAction(folder, folderGone, value, opened !== null, dirty())) {
     case "switch":
@@ -224,6 +229,8 @@ async function syncWithDisk() {
       saving?.retry();
       break;
     case "reload":
+      // Same folder; whether its space is the active one may have changed.
+      folder = value;
       break;
   }
   if (!opened) {
@@ -281,14 +288,14 @@ async function discardChanges() {
   if (folder?.state === "available") {
     await loadFolder(folder);
   } else {
-    await loadFolder(await notesFolder().catch(() => folder));
+    await loadFolder(await scratchpadFolder().catch(() => folder));
   }
 }
 
 async function trustFolder() {
   try {
     error = "";
-    const next = await notesTrust();
+    const next = await scratchpadTrust();
     if (opened && dirty()) {
       folder = next;
       folderGone = null;
@@ -459,7 +466,7 @@ onMount(() => {
     clearTimeout(copyTimer);
     if (opened) void flush();
   });
-  void notesFolder()
+  void scratchpadFolder()
     .then(loadFolder)
     .catch((e) => {
       error = errorText(e);
@@ -538,7 +545,7 @@ onMount(() => {
         <div class="notice" role="status">
           <p>{t(goneText[folderGone])}</p>
           <div class="actions">
-            <UnlockVault />
+            <UnlockVault space={folder?.space} />
             {#if folderGone === "unrecognized"}<Button onclick={trustFolder}>{t("notes.trust")}</Button>{/if}
             <button class="discard" onclick={discardChanges}>{t("editor.discard")}</button>
           </div>
@@ -585,10 +592,12 @@ onMount(() => {
     <div class="empty">
       <p>{folder && folder.state !== "available" ? t(folderNotice(folder.state)) : t("notes.chooseHint")}</p>
       {#if folder}<p class="path">{folder.path}</p>{/if}
-      {#if folder}<UnlockVault />{/if}
+      {#if folder && !folder.active}<p>{t("spaces.scratchpadPrimary", { name: primaryName })}</p>{/if}
+      {#if folder}<UnlockVault space={folder.space} />{/if}
       {#if folder?.state === "unrecognized"}<Button variant="neutral" onclick={trustFolder}>{t("notes.trust")}</Button>{/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <Button variant="neutral" onclick={chooseFolder}>{t("notes.choose")}</Button>
+      <!-- Choosing changes the active space's folder: only when that is where the Scratchpad is. -->
+      {#if !folder || folder.active}<Button variant="neutral" onclick={chooseFolder}>{t("notes.choose")}</Button>{/if}
     </div>
   {/if}
 </section>

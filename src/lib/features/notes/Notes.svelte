@@ -78,6 +78,7 @@ import {
   type Referrer,
   type Removal,
   type SaveResult,
+  spacesSwitch,
   webAddresses,
   webCapture,
   webCaptureShown,
@@ -99,6 +100,7 @@ import TextField from "../../ui/TextField.svelte";
 import { normalizePath, openFloating } from "../floating/detach";
 import { imagePreview } from "../image-preview/preview";
 import UnlockVault from "../preferences/UnlockVault.svelte";
+import { loadVault } from "../preferences/vault-store";
 import Permission from "../web/Permission.svelte";
 import Reader from "../web/Reader.svelte";
 import Shield from "../web/Shield.svelte";
@@ -205,6 +207,7 @@ import {
 import { datePresets } from "./query-date";
 import type { EditStart } from "./reading-position";
 import { noteName } from "./render";
+import SpaceSwitcher from "./SpaceSwitcher.svelte";
 import {
   FolderIndex,
   folderTags,
@@ -214,6 +217,8 @@ import {
   search,
 } from "./search";
 import { loadNoteSearchSuggestions, noteSearchSuggestions } from "./search-suggestions-store";
+import { opensSwitcher, spaceAtKey, switcherShown } from "./spaces";
+import { loadSpaces, spaces } from "./spaces-store";
 
 let {
   browser = false,
@@ -1050,7 +1055,18 @@ async function trust() {
     void floatingReleaseEdits(false).catch(() => {});
   }
 }
-export async function choose() {
+export function choose() {
+  return changeFolder(notesChoose);
+}
+/** Switches to the space `id` as choosing its folder would: editors save and leave first. */
+export async function switchSpace(id: string) {
+  if (id === $spaces.active) return;
+  const problem = await changeFolder(() => spacesSwitch(id));
+  if (!problem) await loadVault().catch(() => {});
+  return problem;
+}
+let switcher = $state<SpaceSwitcher>();
+async function changeFolder(change: () => Promise<NotesFolder | null>) {
   // A pending save or capture writes into the folder it started in.
   if (choosing || savingPage || capturing || creating) return;
   choosing = true;
@@ -1070,7 +1086,8 @@ export async function choose() {
       if (!(await beforeChoose())) return;
       locked = true;
     }
-    await refresh(await notesChoose());
+    await refresh(await change());
+    await loadSpaces();
     await onfolderchange?.();
   } catch (e) {
     error = errorText(e);
@@ -3833,6 +3850,17 @@ function shortcut(event: KeyboardEvent) {
     if (!event.repeat) void moveNote(card);
     return;
   }
+  if (!browser && opensSwitcher(event) && switcherShown($spaces)) {
+    event.preventDefault();
+    switcher?.show();
+    return;
+  }
+  const space = browser ? null : spaceAtKey(event, $spaces);
+  if (space) {
+    event.preventDefault();
+    if (!event.repeat) void switchSpace(space);
+    return;
+  }
   if (!browser && ctrl && key === "e") {
     const path = editing ? selected : (cardFor(active)?.hit.path ?? expanded);
     if (!path || cardFor(path)?.url) return;
@@ -3963,6 +3991,7 @@ onMount(() => {
     .catch((e) => {
       error = errorText(e);
     });
+  void loadSpaces().catch(() => {});
   return () => {
     window.clearInterval(clock);
     void finishPointerDrag(false);
@@ -4109,7 +4138,7 @@ onMount(() => {
 
 <section hidden={inactive} aria-label={t("notes.label")}>
     <div class="tools" bind:this={tools} onkeydowncapture={barKey} oninput={typed} role="presentation">
-      {#if browser}<Shield url={pageUrl} onerror={(message) => { error = message; }} />{/if}
+      {#if browser}<Shield url={pageUrl} onerror={(message) => { error = message; }} />{:else}<SpaceSwitcher bind:this={switcher} onswitch={(id) => void switchSpace(id)} />{/if}
       <div class="search-field" class:has-filter={!browser && ready}>
         <TextField
           value={inputQuery}
