@@ -27,18 +27,20 @@ Preferences, Clipboard and a single primary-space Scratchpad unified. Implement 
      `primary_space_id != active_space_id`, `watch.rs` also observes `.docdock/scratchpad.md` (and
      availability) in the primary space without listing its notes. "Promote to note" creates the
      note in the **active** space.
-   - UI: add a compact space switcher in Notes (shown when 2+ spaces are configured, with keyboard
-     shortcut) and a Spaces management block in Preferences > General to add, rename, reorder,
-     remove, set optional `.cryptomator` vault file per space, clearly indicate which space is
-     **Primary**, and change the **Primary** space (with `ConfirmDialog` when `.docdock/scratchpad.md`
-     exists in the old or target space so no Scratchpad text is overwritten).
+   - UI: add a compact space switcher in Notes (shown when 2+ spaces are configured; Ctrl+Shift+K
+     opens it, Alt+1…9 switches to the space at that position) and a Spaces management block in
+     Preferences > General to add, rename, reorder, remove, set optional `.cryptomator` vault file
+     per space, clearly indicate which space is **Primary**, and change the **Primary** space (with
+     `ConfirmDialog` when `.docdock/scratchpad.md` exists in the old or target space so no
+     Scratchpad text is overwritten).
 2. **On-demand stateless cross-space search (`advanced`, M–L):**
-   - Add Rust command `notes_search_other_spaces` running off the main thread: evaluates the current
-     query (`text`, `#tags`, `date:`, `is:link`, `has:gallery`, `is:archived`) across each non-active
-     space whose folder is available and passes `folder_id` verification (`identity`), using
-     `read_resolved` and `MAX_NOTE_BYTES`, returning `{ hits, skipped }` (`spaceId`, `spaceName`,
-     `path`, `title`, `snippet`, `modified`; skipped spaces with `unavailable` / `missing` /
-     `unrecognized`) and dropping all read note text immediately after answering.
+   - Add Rust command `notes_search_other_spaces` running off the main thread: for each non-active
+     space whose folder is available and passes `folder_id` verification (`identity`), read its
+     notes with `read_resolved` and `MAX_NOTE_BYTES` and answer `{ spaces, skipped }` (texts per
+     space; skipped spaces with `unavailable` / `missing` / `unrecognized`), holding nothing after.
+     The UI evaluates the current query with the existing rules (`query.ts`, `search.ts`), keeps
+     only `spaceId`, `spaceName`, `path`, `title`, `snippet`, `modified` per match and drops the
+     texts (see [0017](decisions/0017-named-spaces.md)).
    - UI: show a quiet footer action ("Search other spaces") below active search results when 2+
      spaces exist; display grouped or space-badged matches plus an explicit quiet notice naming any
      locked/unavailable spaces that were not searched; activating a cross-space match switches to
