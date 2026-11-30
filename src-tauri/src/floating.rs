@@ -1925,22 +1925,32 @@ pub fn set_collapsed(label: &str, collapsed: bool) -> Result<(), Error> {
     Ok(())
 }
 
-/// Asks the panel to run `action` on the post-it's note, as for its card, while the notes folder it
-/// opened on lasts: "Open in panel" or an item of the post-it's card menu.
+/// Asks the panel to run `action` for the post-it's note or one of its links, within its folder epoch.
 pub fn note_action(
     label: &str,
     action: NoteAction,
+    href: Option<String>,
     requests: &Sender<Request>,
 ) -> Result<(), Error> {
-    let (kind, path, epoch) = with_live(label, |live| (live.kind, live.path.clone(), live.epoch))?;
+    let (kind, path, epoch, editing) = with_live(label, |live| {
+        (live.kind, live.path.clone(), live.epoch, live.editing)
+    })?;
     if kind != Kind::Note {
         return Err(Error::unexpected("command restricted to post-its"));
+    }
+    if matches!(action, NoteAction::FollowLink | NoteAction::CopyLink)
+        && (editing || href.is_none())
+    {
+        return Err(Error::unexpected(
+            "link action requires a reading post-it and a destination",
+        ));
     }
     requests
         .send(Request::Note(NoteRequest {
             path,
             epoch,
             action,
+            href,
             summoned: false,
         }))
         .map_err(Error::unexpected)

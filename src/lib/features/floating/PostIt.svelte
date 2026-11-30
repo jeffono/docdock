@@ -33,6 +33,7 @@ import Notice from "../../ui/Notice.svelte";
 import { isArchived } from "../notes/archive";
 import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
 import { DateSession } from "../notes/frontmatter-dates";
+import { linkAction } from "../notes/link-actions";
 import type MarkdownEditor from "../notes/MarkdownEditor.svelte";
 import { repairTags } from "../notes/markdown";
 import NoteMenu, { type NoteMenuAction } from "../notes/NoteMenu.svelte";
@@ -79,6 +80,9 @@ const labels = $derived.by(() => {
     keepMine: t("postIt.keepMine"),
     parked: t("postIt.parked"),
     discard: t("postIt.discard"),
+    linkMenu: t("link.menu"),
+    openNote: t("link.openNote"),
+    copyLink: t("link.copy"),
   };
 });
 const name = $derived(path?.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "") ?? "");
@@ -541,10 +545,22 @@ function doubleClick(event: MouseEvent) {
   if (edit.mode !== "read" || theirs(event) || altGr(event)) return;
   event.preventDefault();
   if (event.ctrlKey) setTextScale(1);
-  else if (!gone) dispatch({ type: "begin" });
+  else if (!gone && !(event.target as Element).closest("a[data-note-link]"))
+    dispatch({ type: "begin" });
 }
 
 let menu: Menu;
+let linkMenu: Menu;
+let menuHref = $state<string>();
+
+function readingLink(event: MouseEvent) {
+  const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+  if (!link) return;
+  event.preventDefault();
+  if (link.dataset.noteLink && !gone && edit.mode === "read" && linkAction(event, true) === "here")
+    call(() => floatNoteAction("followLink", link.dataset.noteLink));
+}
+
 /** What the open card menu shows, read when it opened. */
 let menuState = $state<{
   pinned: boolean;
@@ -567,6 +583,16 @@ async function contextMenu(event: MouseEvent) {
   if (!at || menuless()) return;
   const request = ++menuRequests;
   opacityOpen = false;
+  const link = (event.target as Element).closest<HTMLAnchorElement>("a[data-note-link]");
+  if (link?.dataset.noteLink && edit.mode === "read") {
+    menu.close();
+    menuHref = link.dataset.noteLink;
+    await tick();
+    if (request === menuRequests && at === path && !menuless())
+      linkMenu.show({ at: { x: event.clientX, y: event.clientY }, focus: false });
+    return;
+  }
+  linkMenu.close();
   let pinned: boolean;
   try {
     pinned = await floatPinned();
@@ -612,6 +638,7 @@ function menuAction(action: NoteMenuAction) {
 function closeMenu() {
   menuRequests++;
   menu?.close();
+  linkMenu?.close();
 }
 
 /** A menu opened while editing gives the focus back to the editor, if the window still has it. */
@@ -647,17 +674,15 @@ onMount(() => {
   if (session.state.editing) call(floatEndEdit);
   apply(session.state);
   session.listen(apply);
-  // Links are text here: the panel opens them.
-  const click = (event: MouseEvent) => {
-    if ((event.target as Element).closest("a")) event.preventDefault();
-  };
-  body.addEventListener("click", click);
+  body.addEventListener("click", readingLink);
+  body.addEventListener("auxclick", readingLink);
   // Not passive: Ctrl+wheel would otherwise zoom the page itself.
   sheet.parentElement?.addEventListener("wheel", wheel, { passive: false });
   return () => {
     clearTimeout(busyTimer);
     saving?.stop();
-    body.removeEventListener("click", click);
+    body.removeEventListener("click", readingLink);
+    body.removeEventListener("auxclick", readingLink);
     sheet.parentElement?.removeEventListener("wheel", wheel);
   };
 });
@@ -770,6 +795,13 @@ onMount(() => {
         shortcuts={false}
         onaction={menuAction}
       />
+    {/if}
+  </Menu>
+  <Menu bind:this={linkMenu} label={labels.linkMenu} ontoggle={(open) => { if (!open) menuHref = undefined; }}>
+    {#if menuHref}
+      {@const href = menuHref}
+      <button role="menuitem" tabindex="-1" onclick={() => call(() => floatNoteAction("followLink", href))}>{labels.openNote}</button>
+      <button role="menuitem" tabindex="-1" onclick={() => call(() => floatNoteAction("copyLink", href))}>{labels.copyLink}</button>
     {/if}
   </Menu>
 </div>

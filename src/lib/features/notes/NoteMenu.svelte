@@ -2,7 +2,7 @@
 import type { NoteAction } from "../../ipc";
 
 /** A card menu item: a note action, or opening or closing the note's post-it (`float`). */
-export type NoteMenuAction = Exclude<NoteAction, "edit"> | "float";
+export type NoteMenuAction = Exclude<NoteAction, "edit" | "followLink" | "copyLink"> | "float";
 </script>
 
 <script lang="ts">

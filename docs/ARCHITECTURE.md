@@ -217,13 +217,13 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   Inline editing uses the shared `MarkdownEditor` and the `edit-state.ts` state machine.
   The panel and post-its coordinate through the Rust edit lease, and the inline editor saves
   through `float_save_note` ([0014](decisions/0014-app-windows.md)).
-  For "Open in panel" and the items of its card menu (`features/notes/NoteMenu.svelte`, shared
-  with the panel's card), `float_note_action` asks the dock thread for `Request::Note` with the
-  action, which summons the panel as the shortcut does, except for Pin and Unpin, and emits
-  `panel-note` to `main` with the post-it's epoch; the panel runs the card's own handler for the
-  note, shown in the list or not, only while `floating_edit_current` finds that epoch current and
-  no folder was chosen in the panel since it asked, so a request overtaken by a folder change is
-  dropped. Its handlers check again that no post-it edits the note. The menu reads whether the
+  For "Open in panel", note links and the items of its card menu (`features/notes/NoteMenu.svelte`,
+  shared with the panel's card), `float_note_action` asks the dock thread for `Request::Note`.
+  It summons the panel as the shortcut does, except for Pin, Unpin and Copy link, and emits
+  `panel-note` to `main` with the post-it's epoch. The panel drops the request when
+  `floating_edit_current` detects a folder change. Card actions use the card's own handlers,
+  which check again that no post-it edits the note. Link actions carry the destination relative to
+  the post-it's note and use the panel's listing and clipboard. The menu reads whether the
   note is pinned through `float_pinned`; Close stays in the post-it. Commands of one kind refuse
   windows of the other.
   Click-through is `WS_EX_LAYERED | WS_EX_TRANSPARENT`; while any window has it, one worker thread
@@ -542,6 +542,12 @@ image paths, and `Scratchpad.svelte` without them), because its styles must load
 sheets under the CSP. It tracks raw text apart from CodeMirror's offsets so mixed line endings survive
 edits, reloads, undo and redo; no Markdown is serialized. Code fences load local Lezer grammars on
 demand (`code-colors.ts`) for both views.
+
+**Note links** carry their relative Markdown destination as data on an inert reading anchor.
+`notePath` in `features/notes/links.ts` resolves it inside the notes folder and ignores its fragment.
+The panel matches the result against the current listing, ignoring case, and expands that card
+through the editor's save guard. CodeMirror's `[[` completion in the panel uses the listing and
+indexed titles to insert a relative Markdown link with percent-encoded path segments.
 
 **Spelling** uses the Windows Spell Checking API (`spelling.rs`), not WebView2's checker, which drops
 its marks whenever CodeMirror redraws a line and checks only WebView2's languages. The UI sends single

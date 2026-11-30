@@ -1,10 +1,42 @@
-import { decodeMarkdown, frontmatter, noteParser, safeHref } from "./markdown";
+import { decodeMarkdown, frontmatter, imagePath, noteParser, safeHref } from "./markdown";
 
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 /** Characters a destination segment cannot hold as themselves: Markdown or a URL reads them otherwise. */
 const sensitive = (c: string) => c <= " " || c === "\u007f" || `"#%&'()*<>?[\\]^\`{|}`.includes(c);
 
 const folders = (note: string) => note.split("/").slice(0, -1);
+// The same unreserved characters as attachment_link in notes.rs.
+const encodeDestination = (char: string) => /[^\w.~-]/u.test(char);
+
+/** Resolve a decoded Markdown destination. Match the resulting path against the notes listing. */
+export function notePath(href: string, note: string): string | null {
+  const [destination] = href.split("#", 1);
+  // A fragment alone is a local anchor. The final segment must actually name a note file.
+  if (/(?:^|\/)(?:\.|%2e){0,2}$/i.test(destination) || /%2f|\p{Cc}/iu.test(destination))
+    return null;
+  const path = imagePath(destination, note);
+  return path && /\.md$/i.test(path) && !/\p{Cc}/u.test(path) ? path : null;
+}
+
+/** Insert an ordinary Markdown link, with the same segment encoding as pasted attachments. */
+export function noteLink(title: string, from: string, to: string): string {
+  const source = folders(from);
+  const target = to.split("/");
+  // Compare only folders: the destination must always include the file itself.
+  let common = 0;
+  while (
+    common < source.length &&
+    common < target.length - 1 &&
+    source[common].toLowerCase() === target[common].toLowerCase()
+  )
+    common++;
+  const path = [
+    ...source.slice(common).map(() => ".."),
+    ...target.slice(common).map((name) => encodeName(name, encodeDestination)),
+  ].join("/");
+  const label = title.replace(/\s+/g, " ").replace(/[\\[\]<>&`*_~^]/g, "\\$&");
+  return `[${label}](${path})`;
+}
 
 /**
  * The text of a note moved from `from` to `to`, with every relative link and image destination
@@ -167,9 +199,9 @@ function movedTarget(
 }
 
 /** A folder name as a destination segment that reads back as the same name. */
-function encodeName(name: string): string {
+function encodeName(name: string, encode = sensitive): string {
   return Array.from(name, (c) =>
-    sensitive(c)
+    encode(c)
       ? Array.from(
           new TextEncoder().encode(c),
           (b) => `%${b.toString(16).toUpperCase().padStart(2, "0")}`,

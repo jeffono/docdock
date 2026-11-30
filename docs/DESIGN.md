@@ -659,9 +659,10 @@ writing history to disk.
   "Waiting for the notes folder; your changes are kept." offers "Discard changes"; with nothing
   unsaved the window just goes, as others do. Ctrl+wheel sizes the
   text in 10% steps from 50% to 300%, kept with the window, and Ctrl+double-click returns it to
-  100%. Links read as links but open nothing, and outside editing nothing in it takes focus. A
-  right click outside the editor opens the note's card menu at the pointer, with the same items
-  and rules but no shortcuts; a collapsed post-it first expands to make room, as for opacity, and
+  100%. A note link opens its destination in the panel, and its right-click menu can open the note
+  or copy the link. Web links in the post-it are inactive, and outside editing nothing in it takes
+  focus. A right click elsewhere outside the editor opens the note's card menu at the pointer, with
+  the same items and rules but no shortcuts. A collapsed post-it first expands to make room, as for opacity, and
   moving the pointer off the window closes the menu. "Close floating window" closes the post-it as
   its Close does. Pin and Unpin act without opening the panel; the other items open it, which acts
   as from the card: Rename in its editor, Move with its picker, Archive and Delete with their
@@ -675,11 +676,15 @@ writing history to disk.
   muted text where they are written.
 - GitHub alerts show the English kind names without icons; Note, Tip and Important use the accent,
   Warning and Caution the danger color.
-- Links: a click opens a web link in the panel when reading and places the cursor when editing.
-  Shift+click, middle click and, in reading, Ctrl+click open the system browser; email links open the
-  mail handler. A right click, or Shift+F10 / Menu on a focused link or at the editor caret, opens a
-  menu: Open in browser, Copy link and, for web links, Open here. Tab reaches links in the expanded
-  note.
+- Links in reading: a click opens a web link in the panel or expands a linked note, saving any open
+  editor first. A missing note shows a quiet notice. Shift+click, middle click and Ctrl+click open
+  web links in the system browser and leave note links alone. Email links open the mail handler.
+  Right click, or Shift+F10 / Menu on a focused link, offers Open note and Copy link for note links.
+  Web and email links offer Open in browser and Copy link, with Open here for web links. Tab reaches
+  links in the expanded note.
+- Links in editing: a click places the cursor. Shift+click and middle click open web or email links
+  externally, and their menu is available at the caret. In the panel editor, type `[[` to find a note
+  by title and insert a relative Markdown link.
 - Copy and cut in the panel put plain text on the clipboard, kept out of clipboard history (Win+V) and
   cloud clipboard, never cleared later. The web page copies as any browser does.
 

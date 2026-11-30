@@ -185,8 +185,7 @@ struct SearchRequest {
     toggle: bool,
 }
 
-/// What a post-it asks the panel to do with its note: "Open in panel" (`Edit`) or an item of the
-/// card menu, which the panel runs as for the note's card.
+/// What a post-it asks the panel to do: "Open in panel" (`Edit`), a card menu action or a link action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoteAction {
@@ -198,13 +197,14 @@ pub enum NoteAction {
     Archive,
     AddDates,
     Delete,
+    FollowLink,
+    CopyLink,
 }
 
 impl NoteAction {
-    /// Pinning shows in the post-it's own menu; the others need the panel's editor, folder picker
-    /// or notice (with Undo, or a report), so the panel takes focus for them.
+    /// Pinning and copying can run in the background; the other actions show the panel.
     fn summons(self) -> bool {
-        !matches!(self, Self::Pin | Self::Unpin)
+        !matches!(self, Self::Pin | Self::Unpin | Self::CopyLink)
     }
 }
 
@@ -216,6 +216,8 @@ pub struct NoteRequest {
     pub path: String,
     pub epoch: u64,
     pub action: NoteAction,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
     pub summoned: bool,
 }
 

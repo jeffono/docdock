@@ -93,7 +93,7 @@ test("untrusted markup stays text and only safe destinations become links or ima
     '<p class="raw"><script>alert(1)</script><img src=x onerror="alert(1)"></p>',
   );
   expect(out).toContain(
-    '<p>a <a href="https://x.com">b</a> c <a href="http://y.z">http://y.z</a> <a href="#sec">d</a></p>',
+    '<p>a <a href="https://x.com">b</a> <a href="#" data-note-link="other.md">c</a> <a href="http://y.z">http://y.z</a> <a href="#sec">d</a></p>',
   );
   expect(out).toContain(
     '<p>e f <img src="http://note-asset.localhost/sub/img/a%20b.png" alt="g" loading="lazy" data-image="sub/img/a b.png"></img></p>',
