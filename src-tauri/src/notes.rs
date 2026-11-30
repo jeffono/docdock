@@ -1032,11 +1032,9 @@ fn switch_folder(
 /// The user confirms that the folder at the configured path is the notes folder, as choosing it again
 /// would, without leaving an editor whose text waits for it.
 pub fn trust(app: &AppHandle) -> Result<Option<Folder>, Error> {
-    {
-        // As choosing: the folder's identity may change, so floating windows close first.
-        let _switch = crate::floating::begin_switch(app);
-        trust_in(&config(app)?, Which::Active)?;
-    }
+    // A choice: another folder may be accepted at the path, so what was issued on the one before
+    // is refused, and floating windows close first.
+    switch_folder(app, |config| trust_in(config, Which::Active))?;
     folder(app)
 }
 fn trust_in(config: &Path, which: Which) -> Result<(), Error> {
@@ -1338,7 +1336,10 @@ fn still_there(settings: &Settings, answer: &mut OtherSpaces) {
                 settings
                     .space(Which::Id(&read.space_id))
                     .is_some_and(|space| {
+                        // The marker too: a locked vault can leave a readable empty folder.
                         folder_availability(&space.folder) == Availability::Available
+                            && space.folder_id.is_some()
+                            && read_marker(&space.folder).ok().flatten() == space.folder_id
                     })
             });
     answer.spaces = kept;
@@ -1759,6 +1760,13 @@ fn resaved(old: &str, new: &str) {
 static CHOSEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub fn folder_choices() -> u64 {
     CHOSEN.load(std::sync::atomic::Ordering::SeqCst)
+}
+/// Asks the shell, before a delete takes `ISSUED`, whether it reaches the folder, so a slow answer
+/// (seconds on a WinFsp vault) does not hold a choice back; the delete then finds it remembered.
+pub fn warm_bin(app: &AppHandle) {
+    if let Ok(root) = root(app) {
+        bin_reachable(&root);
+    }
 }
 /// Held for reading through each command the panel issues on paths from its listing, and for
 /// writing by a folder choice, before `SAVING` in both: a command never spans a choice.
@@ -3363,9 +3371,20 @@ pub fn scratchpad_trust(app: &AppHandle) -> Result<Option<ScratchpadFolder>, Err
     if settings.primary_space_id == settings.active_space_id {
         trust(app)?;
     } else {
-        trust_in(&config(app)?, Which::Primary)?;
+        accept_in(&config(app)?, Which::Primary, &CHOSEN)?;
+        // The active folder's watch speaks for the count before; the next listing starts another.
+        crate::watch::stop();
     }
     scratchpad_folder(app)
+}
+/// Trusts the folder of a space other than the active one, which holds no listing or window, still
+/// as a choice: under `ISSUED` and `SAVING`, counted in `chosen` (`CHOSEN` outside tests).
+fn accept_in(config: &Path, which: Which, chosen: &AtomicU64) -> Result<(), Error> {
+    let _issued = ISSUED.write().unwrap_or_else(|e| e.into_inner());
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    trust_in(config, which)?;
+    chosen.fetch_add(1, Ordering::SeqCst);
+    Ok(())
 }
 /// The primary space's folder, never created; while another space is active, its Scratchpad gets a
 /// watch of its own.
@@ -8079,6 +8098,7 @@ otes",
     // a choice changing the folder while such a command is under way.
     #[test]
     fn a_panel_command_never_spans_a_folder_choice() {
+        let _serial = deleting();
         let now = folder_choices();
         assert_eq!(
             issued(now.wrapping_sub(1)).err().map(|_| ()),
@@ -8243,6 +8263,35 @@ otes",
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].path, "sub/other.md");
         assert_eq!(notes[0].text.as_deref(), Some("other text"));
+    }
+    // Catches trusting another folder at a space's path not counting as a choice, so a command
+    // issued on the folder before passes `issued`.
+    #[test]
+    fn trusting_another_folder_counts_as_a_choice() {
+        let _serial = deleting();
+        let t = Temp::new();
+        let a = t.0.join("a");
+        let (settings, b) = two_spaces(&t, &a);
+        fs::remove_dir_all(&b).unwrap();
+        fs::create_dir(&b).unwrap();
+        let chosen = AtomicU64::new(7);
+        let second = load(&settings).spaces[1].id.clone();
+        accept_in(&settings, Which::Id(&second), &chosen).unwrap();
+        assert_eq!(chosen.load(Ordering::SeqCst), 8);
+        assert!(space_root(&settings, Which::Id(&second)).is_ok());
+    }
+    // Catches a space whose vault locked once read, leaving a readable empty mount folder, being
+    // answered as searched.
+    #[test]
+    fn a_space_whose_marker_changed_once_read_is_not_searched() {
+        let t = Temp::new();
+        let (settings, b) = two_spaces(&t, &t.0.join("a"));
+        let mut answer = search_other_spaces_in(&settings);
+        assert!(other_space(&answer, "b").is_some());
+        fs::remove_dir_all(b.join(DERIVED)).unwrap();
+        still_there(&load(&settings), &mut answer);
+        assert!(answer.spaces.is_empty());
+        assert_eq!(answer.skipped[0].reason, Availability::Unavailable);
     }
     // Catches the notes of a space that locked once read, while other spaces were still read,
     // reaching the UI after it locked.

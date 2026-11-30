@@ -339,17 +339,21 @@ export type LinkOutcome = {
 /** Writes `changes`, each note on its own and only while the folder is still the one `folder` names. */
 export const notesRewriteLinks = (folder: string, changes: LinkChange[]) =>
   invoke<LinkOutcome[]>("notes_rewrite_links", { folder, changes });
-export const notesSave = (path: string, content: string, base: string) =>
-  invoke<SaveResult>("notes_save", { path, content, base });
+export const notesSave = (chosen: number, path: string, content: string, base: string) =>
+  invoke<SaveResult>("notes_save", { chosen, path, content, base });
 /** As `notesSave`, but a note that is gone answers `conflict` instead of being recreated. */
-export const notesRewrite = (path: string, content: string, base: string) =>
-  invoke<SaveResult>("notes_rewrite", { path, content, base });
+export const notesRewrite = (chosen: number, path: string, content: string, base: string) =>
+  invoke<SaveResult>("notes_rewrite", { chosen, path, content, base });
 /** Complete notes count in no fields; skipped counts active edit leases only. Dry runs count missing dates. */
 export type BackfillReport = { updated: number; skipped: number; conflicted: number };
-export const notesBackfillDates = (path?: string, prefix?: string, dryRun = false) =>
-  invoke<BackfillReport>("notes_backfill_dates", { path, prefix, dryRun });
-export const notesMissingDates = async (path?: string, prefix?: string) =>
-  (await notesBackfillDates(path, prefix, true)).updated;
+export const notesBackfillDates = (
+  chosen: number,
+  path?: string,
+  prefix?: string,
+  dryRun = false,
+) => invoke<BackfillReport>("notes_backfill_dates", { chosen, path, prefix, dryRun });
+export const notesMissingDates = async (chosen: number, path?: string, prefix?: string) =>
+  (await notesBackfillDates(chosen, path, prefix, true)).updated;
 /**
  * Renames a note within its folder if it still holds `base`, never over another file: fails with
  * `renameConflict` otherwise. Pinned items follow; `title` is the old and new title, for their link
@@ -460,10 +464,11 @@ export const notesTrash = () => invoke<TrashItem[]>("notes_trash");
  * the trash. `imagesLeftInTrash`: the item is back at `path`, but `count` images, whose names are
  * taken or which could not move, stay in the trash, as one item.
  */
-export const notesTrashRestore = (id: string, undo = false) =>
-  invoke<string>("notes_trash_restore", { id, undo });
+export const notesTrashRestore = (chosen: number, id: string, undo = false) =>
+  invoke<string>("notes_trash_restore", { chosen, id, undo });
 /** Deletes the entries `ids`, the ones listed, for good; anything synced in since stays. */
-export const notesTrashEmpty = (ids: string[]) => invoke<void>("notes_trash_empty", { ids });
+export const notesTrashEmpty = (chosen: number, ids: string[]) =>
+  invoke<void>("notes_trash_empty", { chosen, ids });
 
 export type UnusedImages = { folderId: string; paths: string[] };
 export const notesUnusedImages = () => invoke<UnusedImages>("notes_unused_images");
@@ -477,9 +482,9 @@ export type PasteTarget = { folder: string; folderId: string; title: string | nu
 /** `dropped`: for something dragged in, named after the window the panel opened over. */
 export const notesPasteTarget = (dropped = false) =>
   invoke<PasteTarget>("notes_paste_target", { dropped });
-export const notesPasteImage = (path: string, bytes: Uint8Array) =>
+export const notesPasteImage = (chosen: number, path: string, bytes: Uint8Array) =>
   invoke<string>("notes_paste_image", bytes, {
-    headers: { "x-note-path": encodeURIComponent(path) },
+    headers: { "x-note-path": encodeURIComponent(path), "x-chosen": String(chosen) },
   });
 /**
  * Creates the note `path` holding `content` and then a link to `image`, put beside it as a pasted
@@ -530,7 +535,7 @@ export const pinnedRemove = (chosen: number, target: string) =>
   invoke<Pinned>("pinned_remove", { chosen, target });
 export const pinnedSetCollapsed = (chosen: number, target: string, collapsed: boolean) =>
   invoke<Pinned>("pinned_set_collapsed", { chosen, target, collapsed });
-export const pinnedRestore = () => invoke<Pinned>("pinned_restore");
+export const pinnedRestore = (chosen: number) => invoke<Pinned>("pinned_restore", { chosen });
 
 export const openExternal = (url: string) => invoke<void>("open_external", { url });
 
@@ -538,7 +543,8 @@ export const openExternal = (url: string) => invoke<void>("open_external", { url
 export const clipboardWrite = (text: string) => invoke<void>("clipboard_write", { text });
 
 /** Something in the notes folder changed outside the app, or a save landed. */
-export type NotesChanges = { renames: [string, string][] };
+/** `chosen`: the folder choices counted for the folder the notice is about (`ActiveFolder`). */
+export type NotesChanges = { renames: [string, string][]; chosen?: number };
 export const onNotesChanged = (handler: (changes: NotesChanges) => void): Promise<UnlistenFn> =>
   listen<NotesChanges>("notes-changed", (event) => handler(event.payload));
 
@@ -619,17 +625,21 @@ export const imagePreviewNote = () => invoke<string | null>("image_preview_note"
  * is the image's size in pixels, `[0, 0]` if unknown.
  */
 export const floatingOpen = (
+  chosen: number,
   path: string,
   rect: [number, number, number, number],
   natural: [number, number],
-) => invoke<void>("floating_open", { path, rect, natural });
+) => invoke<void>("floating_open", { chosen, path, rect, natural });
 
 /** Opens the note at `path` as a post-it beside its card at `rect`, as `floatingOpen` places it. */
-export const floatingOpenNote = (path: string, rect: [number, number, number, number]) =>
-  invoke<void>("floating_open_note", { path, rect });
+export const floatingOpenNote = (
+  chosen: number,
+  path: string,
+  rect: [number, number, number, number],
+) => invoke<void>("floating_open_note", { chosen, path, rect });
 /** Starts a live pointer drag for `path`, showing its post-it ghost or moving its open window. */
-export const floatingDragStart = (id: number, path: string) =>
-  invoke<void>("floating_drag_start", { id, path });
+export const floatingDragStart = (chosen: number, id: number, path: string) =>
+  invoke<void>("floating_drag_start", { chosen, id, path });
 /** Finishes the active note drag; `commit` opens or moves the post-it when outside the panel. */
 export const floatingDragEnd = (
   id: number,
@@ -955,5 +965,5 @@ export const spellingSuggest = (word: string) => invoke<string[]>("spelling_sugg
 export const spellingAdd = (word: string) => invoke<void>("spelling_add", { word });
 
 export const notesCollapsedGroups = () => invoke<string[]>("notes_collapsed_groups");
-export const notesSetGroupCollapsed = (key: string, collapsed: boolean) =>
-  invoke<string[]>("notes_set_group_collapsed", { key, collapsed });
+export const notesSetGroupCollapsed = (chosen: number, key: string, collapsed: boolean) =>
+  invoke<string[]>("notes_set_group_collapsed", { chosen, key, collapsed });

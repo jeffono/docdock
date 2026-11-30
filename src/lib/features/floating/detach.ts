@@ -102,7 +102,7 @@ export function markFloating(
 }
 
 /** Opens `target`'s image as a floating window, where the side preview would show it. */
-export function openFloating(target: HTMLElement): Promise<void> {
+export function openFloating(target: HTMLElement, chosen: number): Promise<void> {
   const path = target.dataset.image;
   if (!path) return Promise.resolve();
   const image = target instanceof HTMLImageElement ? target : target.querySelector("img");
@@ -117,5 +117,5 @@ export function openFloating(target: HTMLElement): Promise<void> {
   const natural: [number, number] = image?.complete
     ? [image.naturalWidth, image.naturalHeight]
     : [0, 0];
-  return floatingOpen(path, rect, natural);
+  return floatingOpen(chosen, path, rect, natural);
 }

@@ -2,11 +2,11 @@
 import { onMount } from "svelte";
 import { dateTime, errorText, type MessageKey, t } from "../../i18n";
 import {
+  type ActiveFolder,
   appAutostart,
   appSetAutostart,
   blockingSetAllowed,
   blockingSites,
-  type NotesFolder,
   notePreviewModes,
   notesBackfillDates,
   notesFolder,
@@ -98,7 +98,9 @@ let {
 const sections = ["general", "appearance", "browser", "shortcuts", "trash", "about"] as const;
 const themes = ["system", "light", "dark"] as const;
 let section = $state<(typeof sections)[number]>("general");
-let folder = $state<NotesFolder | null>(null);
+let folder = $state<ActiveFolder | null>(null);
+/** The folder choices of the folder shown, for the commands on it (`ActiveFolder`). */
+const chosen = () => folder?.choices ?? -1;
 let error = $state("");
 let allowedSites = $state<string[]>([]);
 let sitePermissions = $state<SitePermission[]>([]);
@@ -148,9 +150,10 @@ function trashFolder({ id, path }: TrashItem) {
 async function restore(item: TrashItem) {
   restored = "";
   const load = trashLoads;
+  const issued = chosen();
   await action(async () => {
     try {
-      const path = await notesTrashRestore(item.id);
+      const path = await notesTrashRestore(issued, item.id);
       if (load === trashLoads) restored = path;
     } finally {
       if (load === trashLoads) await loadTrashSection();
@@ -158,6 +161,7 @@ async function restore(item: TrashItem) {
   });
 }
 async function emptyTrash() {
+  const issued = chosen();
   const ids = trash?.map((item) => item.id) ?? [];
   const count = ids.length;
   const text = count === 1 ? t("trash.emptyOne") : t("trash.emptyMany", { count });
@@ -167,7 +171,7 @@ async function emptyTrash() {
   const load = trashLoads;
   await action(async () => {
     try {
-      await notesTrashEmpty(ids);
+      await notesTrashEmpty(issued, ids);
     } finally {
       if (load === trashLoads) await loadTrashSection();
     }
@@ -287,7 +291,7 @@ async function refreshFolder() {
   folder = next;
   missingDates = null;
   if (next?.state !== "available") return;
-  const count = await notesMissingDates();
+  const count = await notesMissingDates(next.choices);
   if (load === datesLoads) missingDates = count;
 }
 /** Each space keeps its own Scratchpad file: asks before the Scratchpad shows another one. */
@@ -333,11 +337,12 @@ function changeVault(space: Space, change: (id: string) => Promise<unknown>) {
 function addDates() {
   return action(async () => {
     const current = folder?.path;
-    const count = await notesMissingDates();
+    const issued = chosen();
+    const count = await notesMissingDates(issued);
     if (!count || folder?.path !== current || folder?.state !== "available") return;
     if (!(await confirm.ask(t("dates.add"), t("dates.confirm", { count }), t("dates.add")))) return;
     if (folder?.path !== current || folder?.state !== "available") return;
-    const report = await notesBackfillDates();
+    const report = await notesBackfillDates(issued);
     if (folder?.path === current) datesNotice = backfillNotice(report);
     await refreshFolder();
   });

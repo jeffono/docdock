@@ -16,6 +16,9 @@ use crate::notes::Availability;
 #[derive(Clone, Default, serde::Serialize)]
 struct Changes {
     renames: Vec<(String, String)>,
+    /// The folder choices counted when the folder they are about was in use: the UI drops a notice
+    /// about a folder chosen before the one it shows (`folder-state.ts`).
+    chosen: u64,
 }
 
 pub const EVENT: &str = "notes-changed";
@@ -51,7 +54,11 @@ pub fn ensure(app: &AppHandle, root: &Path) {
 
 /// Tells the UI that the app itself changed the folder, as the watcher would.
 pub fn notify(app: &AppHandle) {
-    emit(app, Changes::default(), None);
+    let changes = Changes {
+        chosen: crate::notes::folder_choices(),
+        ..Changes::default()
+    };
+    emit(app, changes, None);
 }
 /// `root` is the folder the watcher saw `changes` in; the app's own notices carry no renames.
 fn emit(app: &AppHandle, changes: Changes, root: Option<&Path>) {
@@ -141,12 +148,17 @@ fn start(app: AppHandle, root: &Path) -> notify::Result<RecommendedWatcher> {
     let mut watcher = notify::recommended_watcher(sender)?;
     watcher.watch(root, RecursiveMode::Recursive)?;
     let root = root.to_owned();
+    // Started by a listing under `SAVING` with no choice since it opened the folder (`list_for`).
+    let chosen = crate::notes::folder_choices();
     thread::spawn(move || {
         let mut from: Option<(PathBuf, Option<usize>)> = None;
         while let Ok(first) = events.recv() {
             let mut changed = matters(&root, &first);
             let mut scratchpad = scratchpad_matters(&root, &first);
-            let mut payload = Changes::default();
+            let mut payload = Changes {
+                chosen,
+                ..Changes::default()
+            };
             collect_renames(&root, &first, &mut from, &mut payload);
             let started = Instant::now();
             while started.elapsed() < MAX_WAIT {
