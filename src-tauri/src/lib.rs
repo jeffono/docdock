@@ -136,6 +136,7 @@ pub fn run() {
         commands::notes_open,
         commands::notes_texts,
         commands::notes_referrers,
+        commands::notes_rewrite_links,
         commands::notes_save,
         commands::notes_rewrite,
         commands::notes_backfill_dates,

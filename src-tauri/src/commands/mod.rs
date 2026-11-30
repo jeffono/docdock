@@ -282,8 +282,18 @@ pub fn notes_texts(
 pub fn notes_referrers(
     app: AppHandle,
     names: Vec<String>,
-) -> Result<Vec<crate::notes::referrers::Referrer>, Error> {
+) -> Result<crate::notes::referrers::Referrers, Error> {
     crate::notes::referrers::referrers(&app, &names)
+}
+/// Writes the link rewrites of `changes` in the notes folder the token `folder` names, skipping notes
+/// an editor holds; `async` keeps file I/O off the main thread.
+#[tauri::command(async)]
+pub fn notes_rewrite_links(
+    app: AppHandle,
+    folder: String,
+    changes: Vec<crate::notes::referrers::LinkChange>,
+) -> Result<Vec<crate::notes::referrers::Rewritten>, Error> {
+    crate::notes::referrers::rewrite_links(&app, &folder, changes)
 }
 /// `async` keeps file I/O off the main thread.
 #[tauri::command(async)]

@@ -44,6 +44,7 @@ import {
   notesRename,
   notesRestore,
   notesRewrite,
+  notesRewriteLinks,
   notesSave,
   notesSendPending,
   notesSetGroupCollapsed,
@@ -133,14 +134,7 @@ import {
 } from "./grouping";
 import { type InboundRewrite, inboundChanges, movedName, revertedInbound } from "./inbound";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
-import {
-  inboundLinks,
-  type LinkMove,
-  type LinkRewrite,
-  movedLinks,
-  notePath,
-  revertedLinks,
-} from "./links";
+import { type LinkMove, type LinkRewrite, movedLinks, notePath, revertedLinks } from "./links";
 import {
   arrowScroll,
   buildList,
@@ -1517,7 +1511,7 @@ function rename(
       const said = inboundText(inbound);
       if (!said || !still()) return;
       warning = said;
-      succeeded = inbound.skipped ? "" : said;
+      succeeded = inboundAmber(inbound) ? "" : said;
     });
   })();
   renamingTask = task;
@@ -2059,19 +2053,40 @@ function sameFolder(): () => boolean {
 /**
  * The links a move rewrote in other notes (decision 0018), shown in its notice: `done` ends once every
  * note found was tried, each rewrite made in `rewrites`, which Undo takes back, each note left as it
- * was counted in `skipped`. Its texts go with the notice.
+ * was counted in `skipped`, and `unchecked`, the notes and folders the scan could not examine.
+ * `folder`: the token of the folder scanned, which Undo writes with too. Its texts go with the notice.
  */
-type Inbound = { move: LinkMove; done: Promise<void>; rewrites: InboundRewrite[]; skipped: number };
+type Inbound = {
+  move: LinkMove;
+  folder: string;
+  done: Promise<void>;
+  rewrites: InboundRewrite[];
+  skipped: number;
+  unchecked: number;
+};
 const samePath = (to: string) => (path: string) => normalizePath(path) === normalizePath(to);
 const plural = (count: number) => (count === 1 ? "one" : "other");
-/** What the notice adds for `inbound`: the notes updated, then those skipped. */
+/** What the notice adds for `inbound`: the notes updated, then those skipped and not checked. */
 function inboundText(inbound: Inbound): string {
   const updated = inbound.rewrites.length;
   const parts = [];
   if (updated) parts.push(t(`links.updated.${plural(updated)}`, { count: updated }));
   if (inbound.skipped)
     parts.push(t(`links.skipped.${plural(inbound.skipped)}`, { count: inbound.skipped }));
+  if (inbound.unchecked)
+    parts.push(t(`links.unchecked.${plural(inbound.unchecked)}`, { count: inbound.unchecked }));
   return parts.join(" ");
+}
+const inboundAmber = (inbound: Inbound) => inbound.skipped + inbound.unchecked > 0;
+/**
+ * Inbound rewrites and their Undo run one at a time, in the order of the moves: a later move's scan
+ * sees what an earlier one wrote, and an Undo's revert what its move wrote.
+ */
+let inboundQueue: Promise<void> = Promise.resolve();
+function queueInbound(work: () => Promise<void>): Promise<void> {
+  const run = inboundQueue.then(work);
+  inboundQueue = run.catch(() => {});
+  return inboundQueue;
 }
 /**
  * Points the links other notes hold to the item of `move`, which just moved, at where it is now, after
@@ -2084,8 +2099,16 @@ function rewriteInbound(
   moved: (path: string) => boolean,
   still: () => boolean,
 ): Inbound {
-  const inbound: Inbound = $state({ move, done: Promise.resolve(), rewrites: [], skipped: 0 });
-  inbound.done = (async () => {
+  const inbound: Inbound = $state({
+    move,
+    folder: "",
+    done: Promise.resolve(),
+    rewrites: [],
+    skipped: 0,
+    unchecked: 0,
+  });
+  inbound.done = queueInbound(async () => {
+    if (!still()) return;
     let found;
     try {
       found = await notesReferrers([movedName(move)]);
@@ -2094,61 +2117,76 @@ function rewriteInbound(
       return;
     }
     if (!still()) return;
-    for (const { path, text, version } of inboundChanges(found, move, moved)) {
-      const change = (current: string) => inboundLinks(current, path, [move]);
-      const written = await writeInbound(path, change, still, { text, version });
-      if (!written) inbound.skipped++;
-      else if (written.before !== written.after) inbound.rewrites.push({ path, ...written });
-    }
-  })();
+    inbound.folder = found.folder;
+    inbound.unchecked = found.skipped;
+    const written = await writeInbound(
+      found.folder,
+      inboundChanges(found.notes, move, moved),
+      still,
+    );
+    inbound.rewrites = written.rewrites;
+    inbound.skipped = written.skipped;
+  });
   return inbound;
 }
 /**
  * Takes back the links `inbound` rewrote, once Undo put the item it moved at `back`, with the same
- * checks as the rewrite (`revertedInbound`); the notes left as they were are reported.
+ * checks as the rewrite (`revertedInbound`), in the folder the rewrite wrote to; the notes left as
+ * they were are reported. Queued after the rewrite, so each one is known.
  */
-async function revertInbound(inbound: Inbound, back: string, still: () => boolean) {
-  let skipped = 0;
-  for (const rewrite of inbound.rewrites) {
-    const change = (text: string) => revertedInbound(text, rewrite, inbound.move, back);
-    if (!(await writeInbound(rewrite.path, change, still))) skipped++;
-  }
-  if (skipped && still()) {
-    warning = t(`links.notRestored.${plural(skipped)}`, { count: skipped });
-    succeeded = "";
-  }
+function revertInbound(inbound: Inbound, back: string, still: () => boolean): Promise<void> {
+  return queueInbound(async () => {
+    let skipped = 0;
+    const changes: InboundRewrite[] = [];
+    for (const rewrite of inbound.rewrites) {
+      if (!still()) return;
+      try {
+        const note = await notesOpen(rewrite.path);
+        const after = revertedInbound(note.text, rewrite, inbound.move, back);
+        if (after !== note.text)
+          changes.push({ path: rewrite.path, before: note.text, after, version: note.version });
+      } catch {
+        skipped++;
+      }
+    }
+    if (!still()) return;
+    skipped += (await writeInbound(inbound.folder, changes, still)).skipped;
+    if (skipped && still()) {
+      warning = t(`links.notRestored.${plural(skipped)}`, { count: skipped });
+      succeeded = "";
+    }
+  });
 }
 /**
- * Applies `change` to the note at `path`, one another note's link rewrite, answering its text before
- * and after; null when it was left as it was. In the panel editor it is an edit there; a note a
- * floating window edits is left alone; any other is a versioned save against `read`, the text and
- * version read before, else read now, so a change made since, or a note gone since, is never
- * overwritten.
+ * Writes `changes` in the folder of the token `folder` (`notesRewriteLinks`), answering the rewrites
+ * written and how many notes were left as they were: edited in the panel or a post-it, changed or
+ * gone since they were read, or failed. A note shown in the list gets its new text while `still`.
  */
 async function writeInbound(
-  path: string,
-  change: (text: string) => string,
+  folder: string,
+  changes: InboundRewrite[],
   still: () => boolean,
-  read?: { text: string; version: string },
-): Promise<{ before: string; after: string } | null> {
-  const edited = () =>
-    editing && editor && normalizePath(selected) === normalizePath(path) ? editor : null;
+): Promise<{ rewrites: InboundRewrite[]; skipped: number }> {
+  if (!changes.length) return { rewrites: [], skipped: 0 };
+  let answers;
   try {
-    const note = read ?? (await notesOpen(path));
-    if (!still() || editingInFloat(path)) return null;
-    // The editor holds the newest text, saved or not; one that opened it since included.
-    const open = edited();
-    if (open) return open.edit(change);
-    const after = change(note.text);
-    if (after === note.text) return { before: after, after };
-    const saved = await notesRewrite(path, after, note.version);
-    if (saved.status !== "saved") return null;
-    const shown = contents[path];
-    if (shown) contents[path] = { ...shown, text: after, version: saved.version };
-    return { before: note.text, after };
+    answers = await notesRewriteLinks(
+      folder,
+      changes.map(({ path, after, version }) => ({ path, content: after, base: version })),
+    );
   } catch {
-    return null;
+    return { rewrites: [], skipped: changes.length };
   }
+  const rewrites: InboundRewrite[] = [];
+  changes.forEach((change, i) => {
+    const answer = answers[i];
+    if (answer?.outcome !== "written" || !answer.version) return;
+    rewrites.push(change);
+    const shown = contents[change.path];
+    if (shown && still())
+      contents[change.path] = { ...shown, text: change.after, version: answer.version };
+  });
+  return { rewrites, skipped: changes.length - rewrites.length };
 }
 
 /**
@@ -2593,10 +2631,11 @@ async function undoMove(item: NonNullable<typeof removed>) {
       if (!note) return;
       at = back = note.to;
     }
-    if (moved.inbound) void revertInbound(moved.inbound, at, still);
     removed = null;
     list?.focus({ preventScroll: true });
     selection = back;
+    // Undo ends, and another move can start, only once its links in other notes are back.
+    if (moved.inbound) await revertInbound(moved.inbound, at, still);
   } catch (e) {
     // A note gone from the listing since, such as deleted in Explorer, fails its read before Rust
     // can answer `movedSince`: that Undo can never succeed either. Other failures keep the notice.

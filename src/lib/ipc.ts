@@ -256,14 +256,34 @@ type NoteText = { path: string; text: string; modified: number };
 export const notesTexts = (paths: string[]) => invoke<NoteText[]>("notes_texts", { paths });
 /**
  * A note whose text, raw or percent-decoded, mentions a moved note's or folder's name ignoring case:
- * a candidate for rewriting its links. `version` goes back to `notesRewrite` as `base`.
+ * a candidate for rewriting its links. `version` goes back to `notesRewriteLinks` as `base`.
  */
 export type Referrer = { path: string; text: string; version: string };
 /**
- * Every listed note, `_archived/` included, that mentions any of `names`; unreadable and oversized
- * notes are left out. Drop the texts not rewritten at once.
+ * Every listed note, `_archived/` included, that mentions any of `names`, with `skipped`, how many
+ * notes and subfolders could not be examined (unreadable, oversized), and `folder`, the token
+ * `notesRewriteLinks` writes with. Drop the texts not rewritten at once.
  */
-export const notesReferrers = (names: string[]) => invoke<Referrer[]>("notes_referrers", { names });
+export type Referrers = { folder: string; notes: Referrer[]; skipped: number };
+export const notesReferrers = (names: string[]) => invoke<Referrers>("notes_referrers", { names });
+/** A note's text with its links rewritten, to be written only over the version `base`. */
+export type LinkChange = { path: string; content: string; base: string };
+/**
+ * What became of a `LinkChange`: `editing` when the panel or a post-it edits the note, `gone` when it
+ * no longer exists (never recreated), `conflict` when it changed since it was read. `version`: the
+ * note's version once `written`.
+ */
+export type LinkOutcome = {
+  path: string;
+  outcome: "written" | "conflict" | "editing" | "gone" | "failed";
+  version?: string;
+};
+/**
+ * Writes `changes` only while the notes folder is still the one `folder`, a `notesReferrers` token,
+ * names: otherwise nothing is written and it fails with `folderChanged`.
+ */
+export const notesRewriteLinks = (folder: string, changes: LinkChange[]) =>
+  invoke<LinkOutcome[]>("notes_rewrite_links", { folder, changes });
 export const notesSave = (path: string, content: string, base: string) =>
   invoke<SaveResult>("notes_save", { path, content, base });
 /** As `notesSave`, but a note that is gone answers `conflict` instead of being recreated. */

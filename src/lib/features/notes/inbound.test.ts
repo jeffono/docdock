@@ -11,15 +11,22 @@ describe("inboundChanges", () => {
     expect(inboundChanges([referrer("b/New.md", "[me](../a/Old.md)")], move, moved)).toEqual([]);
   });
 
-  it("answers only the referrers whose text changes", () => {
+  it("answers only the referrers whose text changes, with the version read", () => {
     const found = [referrer("a/x.md", "[o](Old.md)"), referrer("a/y.md", "Old.md, no link")];
-    expect(inboundChanges(found, move, () => false)).toEqual([found[0]]);
+    expect(inboundChanges(found, move, () => false)).toEqual([
+      { path: "a/x.md", before: "[o](Old.md)", after: "[o](../b/New.md)", version: "v" },
+    ]);
   });
 });
 
 describe("revertedInbound", () => {
   const move = { from: "a/Old.md", to: "b/New.md" };
-  const rewrite = { path: "x.md", before: "[o]( a/Old.md )", after: "[o]( b/New.md )" };
+  const rewrite = {
+    path: "x.md",
+    before: "[o]( a/Old.md )",
+    after: "[o]( b/New.md )",
+    version: "v",
+  };
 
   it("puts the exact text back while the note still holds what the move wrote", () => {
     expect(revertedInbound(rewrite.after, rewrite, move, "a/Old.md")).toBe(rewrite.before);
@@ -38,7 +45,7 @@ describe("revertedInbound", () => {
 
   it("reverses a folder move below the folder", () => {
     const folder = { from: "a", to: "z/a", folder: true };
-    const moved = { path: "x.md", before: "[n](a/n.md)", after: "[n](z/a/n.md)" };
+    const moved = { path: "x.md", before: "[n](a/n.md)", after: "[n](z/a/n.md)", version: "v" };
     expect(revertedInbound("Edited [n](z/a/n.md)", moved, folder, "a")).toBe("Edited [n](a/n.md)");
   });
 });

@@ -1047,12 +1047,14 @@ fn read_note(path: &Path) -> Result<String, Error> {
 }
 /// Reads the file `relative` names in the notes folder whose real path, links resolved, is `real`
 /// (`Root::real`), only if the file opened is the one `resolve` found there: a folder on the way
-/// swapped for a junction in between is refused, wherever it points. `limit` checks the size.
+/// swapped for a junction in between is refused, wherever it points. `bounded`: a note, refused over
+/// `MAX_NOTE_BYTES` (`too_large`) and never read past it, so a file growing during the read is
+/// refused too; otherwise the file is read whole.
 fn read_resolved(
     real: &Path,
     relative: &str,
     allowed: fn(&Path) -> bool,
-    limit: fn(u64) -> Result<(), Error>,
+    bounded: bool,
 ) -> Result<(PathBuf, Vec<u8>), Error> {
     let target = resolve_below(real, relative, allowed)?;
     let _reading = reading();
@@ -1060,15 +1062,19 @@ fn read_resolved(
     if platform::final_path(&file)? != target {
         return Err(Error::OutsideFolder);
     }
-    limit(file.metadata()?.len())?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+    if bounded {
+        too_large(file.metadata()?.len())?;
+        file.take(MAX_NOTE_BYTES + 1).read_to_end(&mut bytes)?;
+        too_large(bytes.len() as u64)?;
+    } else {
+        file.read_to_end(&mut bytes)?;
+    }
     Ok((target, bytes))
 }
 /// A note as `read_resolved` reads it.
 fn read_resolved_note(real: &Path, relative: &str) -> Result<String, Error> {
-    String::from_utf8(read_resolved(real, relative, markdown, too_large)?.1)
-        .map_err(|_| Error::NotUtf8)
+    String::from_utf8(read_resolved(real, relative, markdown, true)?.1).map_err(|_| Error::NotUtf8)
 }
 /// Identifies the exact bytes the editor loaded. Hashing the content, rather than using mtime and size,
 /// also catches same-size edits and tools that preserve mtime. Tokens are never persisted, so the
@@ -3871,7 +3877,7 @@ fn read_image(real: &Path, uri_path: &str) -> Option<(Vec<u8>, &'static str)> {
     let relative = percent_decode_str(uri_path.strip_prefix('/')?)
         .decode_utf8()
         .ok()?;
-    let (target, bytes) = read_resolved(real, &relative, is_image, |_| Ok(())).ok()?;
+    let (target, bytes) = read_resolved(real, &relative, is_image, false).ok()?;
     Some((bytes, image_type(&target)?))
 }
 fn empty_response(status: StatusCode) -> Response<Vec<u8>> {

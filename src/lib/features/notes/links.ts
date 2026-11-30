@@ -80,7 +80,7 @@ export function inboundLinks(text: string, note: string, moves: LinkMove[]): str
     folder: !!move.folder,
   }));
   return rewriteDestinations(text, (raw) => {
-    const link = destination(raw);
+    const link = destination(raw, note);
     if (!link) return null;
     const parts = resolved(link.path, base);
     if (!parts?.length || parts.some((part) => /[:\\]/.test(part.name))) return null;
@@ -237,18 +237,31 @@ function movedTarget(
 
 /**
  * A relative destination as written, `<...>` or bare, split into its path and the query or fragment
- * kept exactly as written; null for web, email, `#` and absolute targets.
+ * kept exactly as written; null for web, email, `#` and absolute targets. With `note`, the one whose
+ * text holds it, a destination counts as relative only as the reader takes it: one `notePath` or
+ * `imagePath` resolves from `note`, so `www.x.md` is a note beside it and `a%2Fb.md` is nothing.
  */
-function destination(raw: string): { angle: boolean; path: string; suffix: string } | null {
+function destination(
+  raw: string,
+  note?: string,
+): { angle: boolean; path: string; suffix: string } | null {
   const angle = raw.startsWith("<");
   const body = angle ? raw.slice(1, -1) : raw;
   const target = decodeMarkdown(body);
-  if (!target || safeHref(target) !== null || SCHEME.test(target)) return null;
+  if (!target) return null;
+  if (
+    note === undefined ? safeHref(target) !== null || SCHEME.test(target) : !readable(target, note)
+  )
+    return null;
   if (/^[/\\#?]/.test(target) || target.includes("\\")) return null;
   const cut = body.search(/[?#]/);
   const path = cut < 0 ? body : body.slice(0, cut);
   return { angle, path, suffix: body.slice(path.length) };
 }
+
+/** Whether the reader follows `url`, a destination decoded, from `note`: as a note or an image. */
+const readable = (url: string, note: string) =>
+  notePath(url, note) !== null || imagePath(url, note) !== null;
 
 /**
  * `parts` reached from the folder `base`: leading `..` segments, then the segments past the folders

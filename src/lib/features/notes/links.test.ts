@@ -218,6 +218,17 @@ describe("inboundLinks", () => {
     expect(inboundLinks(text, "n.md", rename)).toBe(text);
   });
 
+  it("follows a note named like a web address, as the reader does", () => {
+    expect(inboundLinks("[w](www.x.md)", "n.md", [{ from: "www.x.md", to: "s/www.x.md" }])).toBe(
+      "[w](s/www.x.md)",
+    );
+  });
+
+  it("leaves a destination with an encoded slash, which the reader does not follow", () => {
+    const text = "[s](sub%2Fa.md)";
+    expect(inboundLinks(text, "n.md", [{ from: "sub", to: "s", folder: true }])).toBe(text);
+  });
+
   it("gives the text back when undone with the moves reversed", () => {
     const text =
       "[a](../a.md#x) ![](../sub/attachments/p%20q.png)\r\n\r\n[r]: <../sub/deep/d.md> 'T'\r\n";

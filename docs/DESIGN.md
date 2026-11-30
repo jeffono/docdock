@@ -310,10 +310,12 @@ notes differ only in section and starting state.
   delete notice; Undo, until the panel hides, takes the note back to its folder (" 2" if its name was
   taken meanwhile, the folder created again if removed) with its pinned items and floating window,
   and its links as they were, unless it was edited since: then only its links are pointed back. It
-  selects the note. Links in other notes to it follow the move without asking, in the panel editor as
-  an edit; once done the notice adds "Updated links in N notes." and, when some note was edited in a
-  post-it or changed meanwhile, how many kept their old links. Undo points them back the same way, and
-  an amber list notice counts the notes it could not restore. A note moved away or replaced by another since is not taken: an error says Undo
+  selects the note. Links in other notes to it follow the move without asking; once done the notice
+  adds "Updated links in N notes." and, when some note was being edited (in the panel or a post-it)
+  or changed meanwhile, how many kept their old links, and how many notes or folders could not be
+  checked. Undo points them back the same way, and an amber list notice counts the notes it could not
+  restore. A rename reports the same counts in the list notice, green when nothing was skipped, and
+  has no Undo: renaming back points the links back, in canonical form. A note moved away or replaced by another since is not taken: an error says Undo
   can no longer take it back, and the notice closes. `_archived` and its
   folders are not listed, nor offered to create: Archive and Unarchive take notes there.
 - **Moving a folder:** "Move folder", or Ctrl+M on a selected folder label, opens the same picker,

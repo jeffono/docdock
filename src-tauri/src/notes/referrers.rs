@@ -1,10 +1,11 @@
-//! Preselecting the notes that may link to a moved note or folder (decision 0018): every listed note
-//! whose text mentions a moved name, so the UI's rule, with the one Markdown parser, decides what to
-//! rewrite.
+//! Rewriting the links other notes hold to a moved note or folder (decision 0018). Rust preselects
+//! every listed note whose text mentions a moved name, so the UI's rule, with the one Markdown parser,
+//! decides what to rewrite; the rewrites come back here to be written only in the folder scanned and
+//! never into a note an editor holds.
 use super::*;
 use crate::attachments::Folded;
 
-/// A note that mentions a moved name, with the version `notes_rewrite` expects as its base.
+/// A note that mentions a moved name, with the version `rewrite_links` expects as its base.
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Referrer {
@@ -13,40 +14,182 @@ pub struct Referrer {
     version: String,
 }
 
-pub fn referrers(app: &AppHandle, names: &[String]) -> Result<Vec<Referrer>, Error> {
-    referrers_in(&root(app)?.real()?, names)
+/// What a scan found: the notes that mention a moved name, how many notes or subfolders it could not
+/// examine (unreadable, too large, not UTF-8), and `folder`, the token `rewrite_links` writes with.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Referrers {
+    folder: String,
+    notes: Vec<Referrer>,
+    skipped: usize,
+}
+
+/// The notes folder now, as a token that names it only while it stays chosen: the choices counted
+/// (`folder_choices`) and its marker id. Choosing again, even the same folder, makes another.
+fn folder_token(chosen: u64, root: &Path) -> Result<String, Error> {
+    let id = read_marker(root)?.ok_or(Error::FolderUnrecognized)?;
+    Ok(format!("{chosen}:{id}"))
+}
+
+pub fn referrers(app: &AppHandle, names: &[String]) -> Result<Referrers, Error> {
+    let chosen = folder_choices();
+    let root = root(app)?;
+    let folder = folder_token(chosen, &root)?;
+    let (notes, skipped) = referrers_in(&root.real()?, names)?;
+    Ok(Referrers {
+        folder,
+        notes,
+        skipped,
+    })
 }
 
 /// The notes below `real` (`Root::real`), as the listing finds them, whose text, raw or
-/// percent-decoded, contains any of `names` ignoring case. Each is read as `open` reads it; one that
-/// cannot be (gone, too large, not UTF-8, swapped for a link) is left out, and a text that mentions
-/// no name is dropped as soon as it is read.
-fn referrers_in(real: &Path, names: &[String]) -> Result<Vec<Referrer>, Error> {
+/// percent-decoded, contains any of `names` ignoring case, and how many notes and subfolders could
+/// not be examined. Each note is read as `open` reads it; one that cannot be (too large, not UTF-8,
+/// swapped for a link) counts as not examined, unless it is gone, and a text that mentions no name is
+/// dropped as soon as it is read.
+fn referrers_in(real: &Path, names: &[String]) -> Result<(Vec<Referrer>, usize), Error> {
     let names: Vec<String> = names
         .iter()
         .filter(|name| !name.is_empty())
         .map(|name| name.to_lowercase())
         .collect();
     if names.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
-    let notes = list(real)?.notes;
-    Ok(notes
-        .into_iter()
-        .filter_map(|note| {
-            let (_, bytes) = read_resolved(real, &note.path, markdown, too_large).ok()?;
-            let text = String::from_utf8(bytes).ok()?;
-            let folded = Folded::new(&text);
-            if !names.iter().any(|name| folded.mentions(name)) {
-                return None;
+    let listing = list(real)?;
+    let mut skipped = listing.skipped.len();
+    let mut found = Vec::new();
+    for note in listing.notes {
+        let text = read_resolved(real, &note.path, markdown, true)
+            .and_then(|(_, bytes)| String::from_utf8(bytes).map_err(|_| Error::NotUtf8));
+        let text = match text {
+            Ok(text) => text,
+            Err(_) => {
+                if exists(&real.join(&note.path)) {
+                    skipped += 1;
+                }
+                continue;
             }
-            Some(Referrer {
+        };
+        let folded = Folded::new(&text);
+        if names.iter().any(|name| folded.mentions(name)) {
+            found.push(Referrer {
                 version: version(text.as_bytes()),
                 path: note.path,
                 text,
-            })
+            });
+        }
+    }
+    Ok((found, skipped))
+}
+
+/// One note's new text from the UI, to be written only over the version `base` read by the scan.
+#[derive(Deserialize, Debug)]
+pub struct LinkChange {
+    path: String,
+    content: String,
+    base: String,
+}
+
+/// What became of one `LinkChange`: `editing` when the panel or a post-it holds the note's edit
+/// lease, `gone` when the note no longer exists (it is never recreated), `conflict` when it changed
+/// since it was read.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Rewritten {
+    path: String,
+    outcome: Outcome,
+    /// The note's version once `written`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
+}
+#[derive(Serialize, Debug, PartialEq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    Written,
+    Conflict,
+    Editing,
+    Gone,
+    Failed,
+}
+
+pub fn rewrite_links(
+    app: &AppHandle,
+    folder: &str,
+    changes: Vec<LinkChange>,
+) -> Result<Vec<Rewritten>, Error> {
+    let root = root(app)?;
+    rewrite_links_in(&root, &root.real()?, folder, changes, &|path, write| {
+        crate::floating::with_unedited(path, write)
+    })
+}
+
+/// How a rewrite runs `write` only while no editor holds the note's edit lease, answering `None`
+/// otherwise (`floating::with_unedited`).
+type Unedited<'a> = &'a dyn Fn(&str, &mut dyn FnMut() -> Outcome) -> Option<Outcome>;
+
+/// Writes `changes` in the notes folder `root`, whose real path is `real`, all under `SAVING` and
+/// only while it is the folder `folder` names (`folder_token`): another chosen since writes nothing
+/// and answers `FolderChanged`. Each note is a versioned save against its `base` that never recreates
+/// a missing note, inside `unedited`, checked on its real path as the editors name it.
+fn rewrite_links_in(
+    root: &Path,
+    real: &Path,
+    folder: &str,
+    changes: Vec<LinkChange>,
+    unedited: Unedited,
+) -> Result<Vec<Rewritten>, Error> {
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    if folder_token(folder_choices(), root)? != folder {
+        return Err(Error::FolderChanged);
+    }
+    Ok(changes
+        .into_iter()
+        .map(|change| {
+            let (outcome, version) = match rewrite_one(root, real, &change, unedited) {
+                Ok(version) => (Outcome::Written, Some(version)),
+                Err(outcome) => (outcome, None),
+            };
+            Rewritten {
+                path: change.path,
+                outcome,
+                version,
+            }
         })
         .collect())
+}
+
+/// The version written, else what kept the note as it was. Caller holds `SAVING`.
+fn rewrite_one(
+    root: &Path,
+    real: &Path,
+    change: &LinkChange,
+    unedited: Unedited,
+) -> Result<String, Outcome> {
+    too_large(change.content.len() as u64).map_err(|_| Outcome::Failed)?;
+    let gone = || !exists(&real.join(&change.path));
+    let target = match resolve_below(real, &change.path, markdown) {
+        Ok(target) => target,
+        Err(_) if checked(&change.path, markdown).is_ok() && gone() => return Err(Outcome::Gone),
+        Err(_) => return Err(Outcome::Failed),
+    };
+    let mut written = None;
+    let mut write =
+        || match write_note_locked(root, &change.path, &change.content, &change.base, false) {
+            Ok(Saved::Saved { version }) => {
+                written = Some(version);
+                Outcome::Written
+            }
+            Ok(Saved::Conflict) if gone() => Outcome::Gone,
+            Ok(Saved::Conflict) => Outcome::Conflict,
+            Err(_) => Outcome::Failed,
+        };
+    match unedited(&relative(real, &target), &mut write) {
+        None => Err(Outcome::Editing),
+        Some(Outcome::Written) => written.ok_or(Outcome::Failed),
+        Some(outcome) => Err(outcome),
+    }
 }
 
 #[cfg(test)]
@@ -55,13 +198,15 @@ mod tests {
     use super::*;
 
     fn found(root: &Path, names: &[&str]) -> Vec<String> {
-        let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
-        let real = root.canonicalize().unwrap();
-        referrers_in(&real, &names)
-            .unwrap()
+        scan(root, names)
+            .0
             .into_iter()
             .map(|referrer| referrer.path)
             .collect()
+    }
+    fn scan(root: &Path, names: &[&str]) -> (Vec<Referrer>, usize) {
+        let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        referrers_in(&root.canonicalize().unwrap(), &names).unwrap()
     }
     fn write(root: &Path, path: &str, text: &[u8]) {
         let path = root.join(path);
@@ -82,10 +227,11 @@ mod tests {
         assert_eq!(found(&t.0, &["férias 2025.md"]), ["a.md"]);
     }
     #[test]
-    fn notes_that_mention_no_name_are_left_out() {
+    fn notes_that_mention_no_name_are_left_out_and_not_counted() {
         let t = Temp::new();
         write(&t.0, "a.md", b"[x](other.md)");
         write(&t.0, "b.md", b"[x](plans.md)");
+        assert_eq!(scan(&t.0, &["plans.md", "trip"]).1, 0);
         assert_eq!(found(&t.0, &["plans.md", "trip"]), ["b.md"]);
         assert!(found(&t.0, &[]).is_empty());
     }
@@ -103,23 +249,92 @@ mod tests {
         assert_eq!(found(&t.0, &["plans"]), ["_archived/old/a.md", "d.md"]);
     }
     #[test]
-    fn notes_over_the_size_limit_are_skipped() {
+    fn notes_that_cannot_be_examined_are_counted() {
         let t = Temp::new();
         let mut large = b"plans.md ".to_vec();
         large.resize(MAX_NOTE_BYTES as usize + 1, b' ');
         write(&t.0, "large.md", &large);
+        write(&t.0, "binary.md", b"plans.md \xff");
         write(&t.0, "small.md", b"plans.md");
-        assert_eq!(found(&t.0, &["plans"]), ["small.md"]);
+        let (notes, skipped) = scan(&t.0, &["plans"]);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].path, "small.md");
+        assert_eq!(skipped, 2);
+    }
+
+    /// A folder chosen and marked, with the token a scan of it answers.
+    fn marked(t: &Temp) -> String {
+        stamp(&t.0).unwrap();
+        folder_token(folder_choices(), &t.0).unwrap()
+    }
+    fn change(path: &str, content: &str, base: &str) -> LinkChange {
+        LinkChange {
+            path: path.to_owned(),
+            content: content.to_owned(),
+            base: base.to_owned(),
+        }
+    }
+    /// No editor holds any note but `leased`.
+    fn rewrite(t: &Temp, folder: &str, changes: Vec<LinkChange>, leased: &str) -> Vec<Outcome> {
+        let unedited: Unedited = &|path, write| (!path.eq_ignore_ascii_case(leased)).then(write);
+        let real = t.0.canonicalize().unwrap();
+        rewrite_links_in(&t.0, &real, folder, changes, unedited)
+            .unwrap()
+            .into_iter()
+            .map(|rewritten| rewritten.outcome)
+            .collect()
+    }
+
+    #[test]
+    fn a_rewrite_writes_over_the_version_scanned() {
+        let t = Temp::new();
+        let folder = marked(&t);
+        write(&t.0, "a.md", b"[x](plans.md)");
+        let base = scan(&t.0, &["plans"]).0.remove(0).version;
+        let outcomes = rewrite(&t, &folder, vec![change("a.md", "[x](new.md)", &base)], "");
+        assert_eq!(outcomes, [Outcome::Written]);
+        assert_eq!(fs::read_to_string(t.0.join("a.md")).unwrap(), "[x](new.md)");
     }
     #[test]
-    fn the_version_is_the_base_a_rewrite_accepts() {
+    fn another_folder_chosen_since_the_scan_writes_nothing() {
         let t = Temp::new();
-        write(&t.0, "a.md", b"[x](plans.md)");
+        stamp(&t.0).unwrap();
+        write(&t.0, "a.md", b"old");
+        // A count from before a choice; changing the real one would race the other tests.
+        let before = folder_token(folder_choices().wrapping_sub(1), &t.0).unwrap();
         let real = t.0.canonicalize().unwrap();
-        let referrer = referrers_in(&real, &["plans".to_owned()])
-            .unwrap()
-            .remove(0);
-        let saved = write_note_in(&t.0, "a.md", "[x](new.md)", &referrer.version, false).unwrap();
-        assert!(matches!(saved, Saved::Saved { .. }), "{saved:?}");
+        let changes = vec![change("a.md", "new", &version(b"old"))];
+        let unedited: Unedited = &|_, write| Some(write());
+        assert_eq!(
+            rewrite_links_in(&t.0, &real, &before, changes, unedited),
+            Err(Error::FolderChanged)
+        );
+        assert_eq!(fs::read_to_string(t.0.join("a.md")).unwrap(), "old");
+    }
+    #[test]
+    fn a_note_an_editor_holds_is_left_as_it_is() {
+        let t = Temp::new();
+        let folder = marked(&t);
+        write(&t.0, "a.md", b"old");
+        let changes = vec![change("a.md", "new", &version(b"old"))];
+        assert_eq!(rewrite(&t, &folder, changes, "a.md"), [Outcome::Editing]);
+        assert_eq!(fs::read_to_string(t.0.join("a.md")).unwrap(), "old");
+    }
+    #[test]
+    fn a_note_gone_since_the_scan_is_not_recreated() {
+        let t = Temp::new();
+        let folder = marked(&t);
+        let changes = vec![change("a.md", "new", &version(b"old"))];
+        assert_eq!(rewrite(&t, &folder, changes, ""), [Outcome::Gone]);
+        assert!(!exists(&t.0.join("a.md")));
+    }
+    #[test]
+    fn a_note_changed_since_the_scan_keeps_the_change() {
+        let t = Temp::new();
+        let folder = marked(&t);
+        write(&t.0, "a.md", b"edited");
+        let changes = vec![change("a.md", "new", &version(b"old"))];
+        assert_eq!(rewrite(&t, &folder, changes, ""), [Outcome::Conflict]);
+        assert_eq!(fs::read_to_string(t.0.join("a.md")).unwrap(), "edited");
     }
 }
