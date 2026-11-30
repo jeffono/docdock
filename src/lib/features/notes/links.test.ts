@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { movedLinks, revertedLinks } from "./links";
+import { movedLinks, notePath, revertedLinks } from "./links";
 import { imageUrl } from "./markdown";
 
 describe("movedLinks", () => {
@@ -120,5 +120,36 @@ describe("revertedLinks", () => {
     expect(revertedLinks(moved, rewrite, "x/b/n.md", "a/b 2/n.md", back)).toBe(
       "[c](c.md) [o](../o.md)",
     );
+  });
+});
+
+describe("notePath", () => {
+  it.each([
+    ["next.MD", "a/b/next.MD"],
+    ["../../next.md", "next.md"],
+    ["../Caf%C3%A9%20%23%25.md#section", "a/Café #%.md"],
+    ["./nested/note%2Emd", "a/b/nested/note.md"],
+  ])("resolves %s from a nested note", (href, path) => {
+    expect(notePath(href, "a/b/source.md")).toBe(path);
+  });
+
+  it.each([
+    "../../../outside.md",
+    "%2e%2e/%2e%2e/%2e%2e/outside.md",
+    "/root.md",
+    "//host/note.md",
+    "https://host/note.md",
+    "C%3A/note.md",
+    "folder%5Cnote.md",
+    "folder%2Fnote.md",
+    "note%00.md",
+    "bad%FF.md",
+    "note.md?query",
+    "#note.md",
+    "note.md/",
+    "note.md/.",
+    "file.txt",
+  ])("rejects %s as a note destination", (href) => {
+    expect(notePath(href, "a/b/source.md")).toBeNull();
   });
 });
