@@ -58,6 +58,58 @@ export function movedLinks(
   const after = folders(to);
   const moved = folder && { from: folder.from.split("/"), to: folder.to.split("/") };
   if (before.join("/").toLowerCase() === after.join("/").toLowerCase()) return text;
+  return rewriteDestinations(text, (raw) => movedTarget(raw, before, after, moved));
+}
+
+/** A note or, with `folder`, a folder and everything below it, moved from `from` to `to`. */
+export type LinkMove = { from: string; to: string; folder?: boolean };
+
+/**
+ * The text of `note` with every relative link and image destination (inline, and reference
+ * definitions) that resolves to a moved note, or for a folder move to any path below `from`,
+ * pointed at its new path from `note`'s folder. Matching ignores case, as Windows does. Segments the
+ * move left as they were keep the link's spelling; new names are encoded as `movedLinks` encodes
+ * folder names. Everything `movedLinks` leaves alone stays, and so does every unmatched link; with
+ * nothing matched, `text` itself comes back. Undo passes the moves reversed.
+ */
+export function inboundLinks(text: string, note: string, moves: LinkMove[]): string {
+  const base = folders(note);
+  const plans = moves.map((move) => ({
+    from: move.from.split("/"),
+    to: move.to.split("/"),
+    folder: !!move.folder,
+  }));
+  return rewriteDestinations(text, (raw) => {
+    const link = destination(raw);
+    if (!link) return null;
+    const parts = resolved(link.path, base);
+    if (!parts?.length || parts.some((part) => /[:\\]/.test(part.name))) return null;
+    const move = plans.find(({ from, folder }) =>
+      folder ? startsWith(parts, from) : parts.length === from.length && startsWith(parts, from),
+    );
+    if (!move) return null;
+    // A name the move kept exactly keeps the link's spelling, whatever its case: the last one when
+    // both paths end in it, the folders above where both paths start with them.
+    const last = move.from.length - 1;
+    const target = [
+      ...move.to.map((name, i) => {
+        const at = i === move.to.length - 1 ? last : i < last ? i : -1;
+        return at >= 0 && move.from[at] === name ? parts[at] : { name, raw: encodeName(name) };
+      }),
+      ...parts.slice(move.from.length),
+    ];
+    const next = relative(target, base, link.path);
+    if (next === link.path) return null;
+    return link.angle ? `<${next}${link.suffix}>` : next + link.suffix;
+  });
+}
+
+/**
+ * `text` with each link and image destination (inline, and reference definitions) replaced by what
+ * `edit` answers for it as written, or kept where it answers null. Code, the frontmatter and raw HTML
+ * are never offered, and every other byte stays, line endings and a byte order mark included.
+ */
+function rewriteDestinations(text: string, edit: (raw: string) => string | null): string {
   // Same length as `text`, so offsets match: the parser sees `\n` line ends.
   const flat = text.replace(/\r(?!\n)/g, "\n").replace(/\r/g, " ");
   // A byte order mark is ignored for detection only; the offsets below still count it.
@@ -76,7 +128,7 @@ export function movedLinks(
       const parent = node.node.parent?.name ?? "";
       if (!/^(Link|Image|LinkReference)$/.test(parent)) return;
       const raw = text.slice(start + node.from, start + node.to);
-      const next = movedTarget(raw, before, after, moved);
+      const next = edit(raw);
       if (next !== null) edits.push({ from: start + node.from, to: start + node.to, text: next });
     },
   });
@@ -156,15 +208,9 @@ function movedTarget(
   after: string[],
   folder?: { from: string[]; to: string[] },
 ): string | null {
-  const angle = raw.startsWith("<");
-  const body = angle ? raw.slice(1, -1) : raw;
-  const target = decodeMarkdown(body);
-  if (!target || safeHref(target) !== null || SCHEME.test(target)) return null;
-  if (/^[/\\#?]/.test(target) || target.includes("\\")) return null;
-  // The query or fragment stays exactly as written.
-  const cut = body.search(/[?#]/);
-  const path = cut < 0 ? body : body.slice(0, cut);
-  const suffix = body.slice(path.length);
+  const link = destination(raw);
+  if (!link) return null;
+  const { path } = link;
   let parts = resolved(path, before);
   if (!parts) return null;
   if (folder && startsWith(parts, folder.from)) {
@@ -184,18 +230,41 @@ function movedTarget(
     )
       return null;
   }
+  const moved = relative(parts, after, path);
+  if (moved === path) return null;
+  return link.angle ? `<${moved}${link.suffix}>` : moved + link.suffix;
+}
+
+/**
+ * A relative destination as written, `<...>` or bare, split into its path and the query or fragment
+ * kept exactly as written; null for web, email, `#` and absolute targets.
+ */
+function destination(raw: string): { angle: boolean; path: string; suffix: string } | null {
+  const angle = raw.startsWith("<");
+  const body = angle ? raw.slice(1, -1) : raw;
+  const target = decodeMarkdown(body);
+  if (!target || safeHref(target) !== null || SCHEME.test(target)) return null;
+  if (/^[/\\#?]/.test(target) || target.includes("\\")) return null;
+  const cut = body.search(/[?#]/);
+  const path = cut < 0 ? body : body.slice(0, cut);
+  return { angle, path, suffix: body.slice(path.length) };
+}
+
+/**
+ * `parts` reached from the folder `base`: leading `..` segments, then the segments past the folders
+ * they share as spelled in `parts`, keeping the trailing slash `written` had.
+ */
+function relative(parts: Part[], base: string[], written: string): string {
   let common = 0;
   while (
-    common < after.length &&
+    common < base.length &&
     common < parts.length &&
-    after[common].toLowerCase() === parts[common].name.toLowerCase()
+    base[common].toLowerCase() === parts[common].name.toLowerCase()
   )
     common++;
-  const trailing = path.endsWith("/") ? "/" : "";
-  const ups = after.slice(common).map(() => "..");
-  const moved = [...ups, ...parts.slice(common).map((p) => p.raw)].join("/") + trailing || ".";
-  if (moved === path) return null;
-  return angle ? `<${moved}${suffix}>` : moved + suffix;
+  const trailing = written.endsWith("/") ? "/" : "";
+  const ups = base.slice(common).map(() => "..");
+  return [...ups, ...parts.slice(common).map((p) => p.raw)].join("/") + trailing || ".";
 }
 
 /** A folder name as a destination segment that reads back as the same name. */

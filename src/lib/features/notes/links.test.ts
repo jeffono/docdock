@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { movedLinks, notePath, revertedLinks } from "./links";
+import { inboundLinks, movedLinks, notePath, revertedLinks } from "./links";
 import { imageUrl } from "./markdown";
 
 describe("movedLinks", () => {
@@ -151,5 +151,83 @@ describe("notePath", () => {
     "file.txt",
   ])("rejects %s as a note destination", (href) => {
     expect(notePath(href, "a/b/source.md")).toBeNull();
+  });
+});
+
+describe("inboundLinks", () => {
+  const rename = [{ from: "a.md", to: "b.md" }];
+
+  it("follows a rename in the same folder", () => {
+    expect(inboundLinks("[a](a.md)", "n.md", rename)).toBe("[a](b.md)");
+  });
+
+  it("points at a note moved to another depth from the linking note's folder", () => {
+    expect(inboundLinks("[a](../a.md)", "x/n.md", [{ from: "a.md", to: "p/q/a.md" }])).toBe(
+      "[a](../p/q/a.md)",
+    );
+    expect(inboundLinks("[a](y/a.md)", "x/n.md", [{ from: "x/y/a.md", to: "a.md" }])).toBe(
+      "[a](../a.md)",
+    );
+  });
+
+  it("follows a folder move to notes and images anywhere below it", () => {
+    const move = [{ from: "sub", to: "arch/sub 2", folder: true }];
+    expect(
+      inboundLinks("[d](../sub/deep/d.md) ![](../sub/attachments/i.png)", "o/n.md", move),
+    ).toBe("[d](../arch/sub%202/deep/d.md) ![](../arch/sub%202/attachments/i.png)");
+  });
+
+  it("keeps the encoding of names the move kept and encodes new ones", () => {
+    expect(inboundLinks("[c](Caf%C3%A9.md)", "n.md", [{ from: "Café.md", to: "x/Café.md" }])).toBe(
+      "[c](x/Caf%C3%A9.md)",
+    );
+    expect(
+      inboundLinks("[m](my%20note.md)", "n.md", [{ from: "my note.md", to: "my #2.md" }]),
+    ).toBe("[m](my%20%232.md)");
+  });
+
+  it("keeps angle brackets", () => {
+    expect(
+      inboundLinks("[m](<my note.md>)", "n.md", [{ from: "my note.md", to: "s/my note.md" }]),
+    ).toBe("[m](<s/my note.md>)");
+  });
+
+  it("keeps fragments and titles, in reference definitions too", () => {
+    expect(inboundLinks("[a](a.md#part \"T\")\n\n[r]: a.md 'U'\n", "n.md", rename)).toBe(
+      "[a](b.md#part \"T\")\n\n[r]: b.md 'U'\n",
+    );
+  });
+
+  it("matches moves ignoring case", () => {
+    expect(inboundLinks("[a](A.MD)", "n.md", rename)).toBe("[a](b.md)");
+    expect(inboundLinks("[x](SUB/x.md)", "n.md", [{ from: "sub", to: "Sub2", folder: true }])).toBe(
+      "[x](Sub2/x.md)",
+    );
+  });
+
+  it("returns the same text when no destination resolves to a moved path", () => {
+    const text = "[o](other.md) [p](a.md.bak) [q](sub/a.md) [w](subway/x.md)";
+    const moves = [...rename, { from: "sub", to: "s", folder: true }];
+    expect(inboundLinks(text, "x/n.md", moves)).toBe(text);
+    expect(inboundLinks("[w](subway/x.md)", "n.md", moves)).toBe("[w](subway/x.md)");
+  });
+
+  it("leaves web, absolute, anchor, code, frontmatter and raw HTML links alone", () => {
+    const text =
+      '﻿---\r\nsee: [f](a.md)\r\n---\r\n[w](https://x.org/a.md) [s](/a.md) [h](#a.md) `[c](a.md)`\r\n\r\n```\r\n[e](a.md)\r\n```\r\n<a href="a.md">x</a>\r\n';
+    expect(inboundLinks(text, "n.md", rename)).toBe(text);
+  });
+
+  it("gives the text back when undone with the moves reversed", () => {
+    const text =
+      "[a](../a.md#x) ![](../sub/attachments/p%20q.png)\r\n\r\n[r]: <../sub/deep/d.md> 'T'\r\n";
+    const moves = [
+      { from: "a.md", to: "z/Á.md" },
+      { from: "sub", to: "x/sub", folder: true },
+    ];
+    const back = moves.map(({ from, to, folder }) => ({ from: to, to: from, folder })).reverse();
+    const moved = inboundLinks(text, "o/n.md", moves);
+    expect(moved).not.toBe(text);
+    expect(inboundLinks(moved, "o/n.md", back)).toBe(text);
   });
 });
