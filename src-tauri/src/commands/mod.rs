@@ -1233,7 +1233,7 @@ pub fn scratchpad_trust(
     crate::notes::scratchpad_trust(&app, &space)
 }
 #[tauri::command(async)]
-pub fn scratchpad_open(app: AppHandle) -> Result<crate::notes::OpenNote, Error> {
+pub fn scratchpad_open(app: AppHandle) -> Result<crate::notes::ScratchpadNote, Error> {
     crate::notes::scratchpad_open(&app)
 }
 #[tauri::command(async)]

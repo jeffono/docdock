@@ -352,11 +352,12 @@ at the first or the active space.
   the switch. The Scratchpad's trust runs the same way (`exclusive`). No space switch before the
   folder shown was first read, and a folder read answered before a later choice is dropped. Deletes
   also drop their answer once the folder left (`sameFolder`), which no drain covers.
-- Every change of the folder or marker accepted (choosing, switching, trusting, also the primary
-  space's) is a choice: it takes `ISSUED` for writing, then `SAVING`, decides under them with the
-  space id the user confirmed (`FolderChanged` if it is no longer that one), and counts in
-  `CHOSEN`. A primary change takes `ISSUED` for writing too, and the Scratchpad's trust checks
-  under the locks that its space is still the primary one. As a backstop for anything not drained, every panel command that writes in the active
+- Every change of the active folder or the marker accepted for it (choosing, switching, trusting)
+  is a choice: it takes `ISSUED` for writing, then `SAVING`, decides under them with the space id
+  the user confirmed (`FolderChanged` if it is no longer that one), and counts in `CHOSEN`.
+  Trusting the primary space while another is active, and a primary change, take `ISSUED` for
+  writing but are not counted: the active folder's work stays valid, and the Scratchpad's trust
+  checks under the locks that its space is still the primary one. As a backstop for anything not drained, every panel command that writes in the active
   folder carries the count read with the folder shown (`Folder.choices`); `notes::issued` refuses it
   once another choice came and holds `ISSUED` for reading through the command. Reads are not bound:
   the UI drops their late answers by `generation`. Link rewrites carry their folder token, captures
@@ -371,12 +372,14 @@ at the first or the active space.
   as `root` does and never created. While another space is active, `watch::scratchpad` watches only
   the primary's `.docdock`, not recursively, and `watch::monitor` polls its availability; both emit
   `scratchpad-changed`. The UI reads `scratchpad_folder` rather than `notes_folder`, trusts with
-  `scratchpad_trust` and unlocks the primary's vault file.
+  `scratchpad_trust` and unlocks the primary's vault file. `scratchpad_open` answers the folder it
+  read with the text, and every save names that folder: a save refused once the primary is elsewhere.
 - A primary change only changes `primary_space_id`: each folder keeps its own
   `.docdock/scratchpad.md`, none moved or overwritten. The UI saves the Scratchpad first and asks
   when either space may hold one (`spaces_has_scratchpad`, true when it cannot tell).
 - Removing a space only forgets it; the active and primary spaces are refused (`spaceInUse`), as is
-  adding a folder that is already a space (`spaceExists`).
+  adding a folder that is already a space, or a copy carrying another space's marker id
+  (`spaceExists`).
 - Cross-space search is stateless: `notes_search_other_spaces` (off the main thread) opens each
   space but the active one with `open_chosen`, lists it as `list` does and reads each note with
   `read_resolved` (a note it cannot read, such as one over `MAX_NOTE_BYTES`, answers its name only);

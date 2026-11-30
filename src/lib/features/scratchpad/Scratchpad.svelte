@@ -142,10 +142,9 @@ function clearState() {
   closeLinkMenu();
 }
 
-function setupAutosave(baseVersion: string) {
+/** `from`: the folder the text was read from, the only one its saves go to. */
+function setupAutosave(baseVersion: string, from: string) {
   saving?.stop();
-  // Saves go only to the folder this text was read from.
-  const from = folder?.path ?? "";
   version = baseVersion;
   status = "saved";
   error = "";
@@ -175,7 +174,7 @@ async function loadFolder(value: ScratchpadFolder | null) {
     if (current !== generation) return;
     opened = note;
     raw = note.text;
-    setupAutosave(note.version);
+    setupAutosave(note.version, note.folder);
   } catch (e) {
     if (current === generation) error = failure(e);
   }
@@ -256,7 +255,7 @@ async function syncWithDisk() {
   if (note.version !== version) {
     const changed = note.text !== raw;
     revision++;
-    setupAutosave(note.version);
+    setupAutosave(note.version, note.folder);
     editorCore?.reloadText(note.text);
     raw = note.text;
     updated = changed;
@@ -270,12 +269,12 @@ async function resolve(keep: boolean) {
     const disk = await scratchpadOpen();
     if (keep) {
       saving?.stop();
-      setupAutosave(disk.version);
+      setupAutosave(disk.version, disk.folder);
       saving?.edit(raw);
       await saving?.flush();
     } else {
       revision++;
-      setupAutosave(disk.version);
+      setupAutosave(disk.version, disk.folder);
       editorCore?.reloadText(disk.text);
       raw = disk.text;
       updated = false;
@@ -301,9 +300,16 @@ async function trustFolder() {
   try {
     error = "";
     const space = folder?.space ?? "";
+    const current = generation;
     const next = await exclusive(() => scratchpadTrust(space));
     if (next === undefined) {
       error = t("notes.exitBusy");
+      return;
+    }
+    // The primary changed meanwhile: what this answer names is no longer what is shown.
+    if (current !== generation) {
+      scheduleReload();
+      await onfoldertrusted();
       return;
     }
     if (opened && dirty()) {

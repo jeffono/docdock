@@ -924,7 +924,8 @@ export const scratchpadFolder = () => invoke<ScratchpadFolder | null>("scratchpa
 /** As `notesTrust`, for the primary space's folder. */
 export const scratchpadTrust = (space: string) =>
   invoke<ScratchpadFolder | null>("scratchpad_trust", { space });
-export const scratchpadOpen = () => invoke<OpenNote>("scratchpad_open");
+/** The Scratchpad's text and the folder it was read from, which its saves name. */
+export const scratchpadOpen = () => invoke<OpenNote & { folder: string }>("scratchpad_open");
 /** `folder`: the primary space's folder the text was read from; refused once the primary is elsewhere. */
 export const scratchpadSave = (folder: string, content: string, base: string) =>
   invoke<SaveResult>("scratchpad_save", { folder, content, base });

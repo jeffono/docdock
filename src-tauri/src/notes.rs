@@ -3439,17 +3439,15 @@ pub fn scratchpad_trust(app: &AppHandle, space: &str) -> Result<Option<Scratchpa
     if settings.active_space_id.as_deref() == Some(space) {
         trust_active(app, space, true)?;
     } else {
-        accept_in(&config(app)?, space, &CHOSEN)?;
-        // The active folder's watch speaks for the count before.
-        crate::watch::stop();
-        rewatch(app);
+        accept_in(&config(app)?, space)?;
     }
     scratchpad_folder(app)
 }
-/// Trusts the folder of the primary space `space` while another is active, which holds no listing
-/// or window, still as a choice: under `ISSUED` and `SAVING`, where `space` must still be the
-/// primary and not the active one, counted in `chosen` (`CHOSEN` outside tests).
-fn accept_in(config: &Path, space: &str, chosen: &AtomicU64) -> Result<(), Error> {
+/// Trusts the folder of the primary space `space` while another is active, under `ISSUED` and
+/// `SAVING`, where `space` must still be the primary and not the active one. Not counted as a
+/// choice: the active folder, its listing, watch and windows stay what they were, and the
+/// Scratchpad's saves name the folder they read from.
+fn accept_in(config: &Path, space: &str) -> Result<(), Error> {
     let _issued = ISSUED.write().unwrap_or_else(|e| e.into_inner());
     let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let settings = load(config);
@@ -3458,9 +3456,7 @@ fn accept_in(config: &Path, space: &str, chosen: &AtomicU64) -> Result<(), Error
     {
         return Err(Error::FolderChanged);
     }
-    trust_in(config, Which::Id(space))?;
-    chosen.fetch_add(1, Ordering::SeqCst);
-    Ok(())
+    trust_in(config, Which::Id(space))
 }
 /// The primary space's folder, never created; while another space is active, its Scratchpad gets a
 /// watch of its own.
@@ -3481,8 +3477,20 @@ fn primary_root_in(config: &Path, expected: Option<&Path>) -> Result<Root, Error
     }
     Ok(root)
 }
-pub fn scratchpad_open(app: &AppHandle) -> Result<OpenNote, Error> {
-    scratchpad_open_at(&scratchpad_root(app, None)?.real()?)
+/// The Scratchpad's text with the folder it was read from, which its saves name: the two come
+/// from the same answer, whatever the primary space became meanwhile.
+#[derive(Serialize)]
+pub struct ScratchpadNote {
+    #[serde(flatten)]
+    note: OpenNote,
+    folder: String,
+}
+pub fn scratchpad_open(app: &AppHandle) -> Result<ScratchpadNote, Error> {
+    let root = scratchpad_root(app, None)?;
+    Ok(ScratchpadNote {
+        note: scratchpad_open_at(&root.real()?)?,
+        folder: root.path.to_string_lossy().into_owned(),
+    })
 }
 
 fn scratchpad_save_in(root: &Path, content: &str, base: &str) -> Result<Saved, Error> {
@@ -8353,20 +8361,20 @@ otes",
         assert_eq!(notes[0].path, "sub/other.md");
         assert_eq!(notes[0].text.as_deref(), Some("other text"));
     }
-    // Catches trusting another folder at a space's path not counting as a choice, so a command
-    // issued on the folder before passes `issued`.
+    // Catches trusting the primary space while another is active invalidating the active
+    // folder's work, such as a watcher's rename its post-its follow, and the space checked
+    // outside the locks.
     #[test]
-    fn trusting_another_folder_counts_as_a_choice() {
+    fn trusting_a_primary_that_is_not_active_is_no_choice() {
         let _serial = deleting();
         let t = Temp::new();
         let a = t.0.join("a");
         let (settings, b) = two_spaces(&t, &a);
         fs::remove_dir_all(&b).unwrap();
         fs::create_dir(&b).unwrap();
-        let chosen = AtomicU64::new(7);
         let second = load(&settings).spaces[1].id.clone();
         assert_eq!(
-            accept_in(&settings, &second, &chosen),
+            accept_in(&settings, &second),
             Err(Error::FolderChanged),
             "not the primary space"
         );
@@ -8375,8 +8383,9 @@ otes",
             Ok(())
         })
         .unwrap();
-        accept_in(&settings, &second, &chosen).unwrap();
-        assert_eq!(chosen.load(Ordering::SeqCst), 8);
+        let before = folder_choices();
+        accept_in(&settings, &second).unwrap();
+        assert_eq!(folder_choices(), before);
         assert!(space_root(&settings, Which::Id(&second)).is_ok());
     }
     // Catches a folder copied with its `.docdock` becoming a second space that passes as the first

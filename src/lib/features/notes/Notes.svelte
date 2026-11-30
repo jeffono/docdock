@@ -1211,12 +1211,14 @@ export function choose() {
 /** Switches to the space `id` as choosing its folder would: editors save and leave first. */
 export async function switchSpace(id: string) {
   // Not before the folder shown was first read, which a late answer would otherwise replace.
-  if (id === $spaces.active || latestChoices < 0) return;
+  if (id === $spaces.active || !folderRead) return;
   const problem = await changeFolder(() => spacesSwitch(id));
   if (!problem) await loadVault().catch(() => {});
   return problem;
 }
 let switcher = $state<SpaceSwitcher>();
+/** The first read of the folder shown ended, so a later answer cannot replace a switch's. */
+let folderRead = false;
 /**
  * From the settings change until the new folder is listed: the list showed the folder before, whose
  * paths an action would resolve in the new one, such as deleting a note of the same name there.
@@ -2720,14 +2722,11 @@ async function moveNote(card: Card) {
     const still = sameFolder();
     try {
       const header = list?.querySelector(`.card[data-path="${CSS.escape(from)}"] header`);
+      const all = (await notesFolders()).map((folder) => folder.path);
+      // A switch that began meanwhile waits for this action: no dialog opens on it.
+      if (choosing) return;
       const choice = await overNotice(
-        movePicker.ask(
-          card.hit.title,
-          (await notesFolders()).map((folder) => folder.path),
-          folderOf(from),
-          header?.getBoundingClientRect(),
-          list,
-        ),
+        movePicker.ask(card.hit.title, all, folderOf(from), header?.getBoundingClientRect(), list),
       );
       if (!choice || !notes.some((note) => note.path === from)) return;
       if (blockFloatingChange(from)) return;
@@ -3025,6 +3024,7 @@ async function addDates(path?: string, prefix?: string) {
           warning = succeeded = t("dates.missing", { count });
           return;
         }
+        if (choosing) return;
         if (
           !(await datesConfirm.ask(t("dates.add"), t("dates.confirm", { count }), t("dates.add")))
         )
@@ -3149,6 +3149,7 @@ async function moveFolder(path: string) {
       const label = Array.from(list?.querySelectorAll<HTMLElement>("[data-folder]") ?? []).find(
         (element) => element.dataset.folder === path,
       );
+      if (choosing) return;
       const choice = await overNotice(
         movePicker.ask(path, all, folderOf(path), label?.getBoundingClientRect(), list, path),
       );
@@ -4283,6 +4284,10 @@ onMount(() => {
     .then(refresh)
     .catch((e) => {
       error = errorText(e);
+    })
+    // Failed, a switch is still a fresh read.
+    .finally(() => {
+      folderRead = true;
     });
   void loadSpaces().catch(() => {});
   return () => {
