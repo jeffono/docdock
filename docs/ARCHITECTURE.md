@@ -342,8 +342,18 @@ at the first or the active space.
   windows are its own. Preferences, Clipboard, Browser, theme, side, width and shortcuts stay global.
 - Switching (`spaces_switch`) is a folder choice (`notes::switch_folder`): the UI leaves editors and
   finishes post-it edits, Rust revokes floating windows (`floating::begin_switch`), changes
-  `active_space_id` under `SAVING`, counts the choice, resets the watch and preview, and reopens the
-  target's windows on a new epoch.
+  `active_space_id` under `SAVING`, counts the choice, forgets the Undo state and other memory of
+  the folder before as when it leaves, resets the watch and preview, and reopens the target's
+  windows on a new epoch.
+- Panel commands on listed paths (delete, rename, move, archive, folder moves and creation, Undo
+  of a delete, leftovers, pinned edits) carry the folder choices counted when the shown folder was
+  read (`Folder.choices`), taken as the action begins. `notes::issued` refuses them with
+  `folderChanged` once another folder or space was chosen and holds a read lock through the
+  command, which a choice takes for writing first: an action begun in one space never acts on a
+  same-named path in the next, and a command under way finishes before the choice forgets its
+  folder. Versioned saves and rewrites rely on their `base` instead. A late listing restarts the
+  watch only if no choice came since, and a watcher still flushing for a folder no longer chosen
+  emits nothing.
 - The Scratchpad lives in the primary space (`scratchpad_root`), opened and checked by its marker
   as `root` does and never created. While another space is active, `watch::scratchpad` watches only
   the primary's `.docdock`, not recursively, and `watch::monitor` polls its availability; both emit
@@ -361,7 +371,10 @@ at the first or the active space.
   created. Nothing is kept once it answers. The UI matches the texts with the active search's
   rules (`matchOtherSpaces` in `features/notes/other-spaces.ts`, through `syncIndex` and `search`),
   keeps only `spaceId`, `spaceName`, `path`, `title`, `snippet` and `modified`, and drops them when
-  the query or the folder changes. Opening a match goes through `switchSpace` and opens the note only
+  the query or the folder changes or the panel hides. A space that is no longer available once all
+  are read is answered as skipped. Inactive spaces are not watched, so a vault that locks while the
+  panel stays open with the same query keeps its matches on screen until one of those happens: an
+  accepted gap, as they were read while it was open. Opening a match goes through `switchSpace` and opens the note only
   once its space is active and available.
 
 ### Writing without losing content

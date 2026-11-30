@@ -226,9 +226,15 @@ export const onToggleMode = (handler: (step: 1 | -1) => void) =>
  */
 export type FolderState = "available" | "unavailable" | "missing" | "unrecognized";
 export type NotesFolder = { path: string; state: FolderState };
+/**
+ * The active space's folder, with the folder choices counted before it was read: commands on paths
+ * from its listing pass the count the action began under (`chosen`), and Rust refuses them with
+ * `folderChanged` once another folder or space was chosen, as by a switch that came in between.
+ */
+export type ActiveFolder = NotesFolder & { choices: number };
 /** `modified` is in ms since the Unix epoch; 0 if unknown. */
 export type Note = { path: string; name: string; modified: number; created: number };
-export const notesFolder = () => invoke<NotesFolder | null>("notes_folder");
+export const notesFolder = () => invoke<ActiveFolder | null>("notes_folder");
 /**
  * Only the saved, validated Cryptomator file can be opened; no launch path comes from the UI. Each
  * acts on the space `space`, or on the active one without it.
@@ -237,9 +243,9 @@ export const vaultFile = (space?: string) => invoke<string | null>("vault_file",
 export const vaultChoose = (space?: string) => invoke<string | null>("vault_choose", { space });
 export const vaultClear = (space?: string) => invoke<void>("vault_clear", { space });
 export const vaultUnlock = (space?: string) => invoke<void>("vault_unlock", { space });
-export const notesChoose = () => invoke<NotesFolder | null>("notes_choose");
+export const notesChoose = () => invoke<ActiveFolder | null>("notes_choose");
 /** Confirms the folder at the configured path, as choosing it again would; an open editor stays. */
-export const notesTrust = () => invoke<NotesFolder | null>("notes_trust");
+export const notesTrust = () => invoke<ActiveFolder | null>("notes_trust");
 /** A user-named notes folder (decision 0017). */
 export type Space = { id: string; name: string; folder: string; vaultFile: string | null };
 /** The spaces in order; `active` is listed and edited in Notes, `primary` holds the Scratchpad. */
@@ -257,7 +263,7 @@ export const spacesSetPrimary = (id: string) => invoke<Spaces>("spaces_set_prima
 /** Whether the space may hold a Scratchpad file; true when its folder cannot be read. */
 export const spacesHasScratchpad = (id: string) => invoke<boolean>("spaces_has_scratchpad", { id });
 /** Switches the active space; leave editors first, as for `notesChoose`. */
-export const spacesSwitch = (id: string) => invoke<NotesFolder | null>("spaces_switch", { id });
+export const spacesSwitch = (id: string) => invoke<ActiveFolder | null>("spaces_switch", { id });
 /**
  * `skipped`: subfolders that could not be read, relative with `/`. Notes in them may be left out, or
  * only some listed: their absence does not mean they are gone.
@@ -349,38 +355,50 @@ export const notesMissingDates = async (path?: string, prefix?: string) =>
  * `renameConflict` otherwise. Pinned items follow; `title` is the old and new title, for their link
  * text. `pinnedNotRenamed`: the note moved but its pinned items did not.
  */
-export const notesRename = (from: string, to: string, base: string, title: [string, string]) =>
-  invoke<void>("notes_rename", { from, to, base, title });
+export const notesRename = (
+  chosen: number,
+  from: string,
+  to: string,
+  base: string,
+  title: [string, string],
+) => invoke<void>("notes_rename", { chosen, from, to, base, title });
 /**
  * Moves a note to `to` in another existing folder, as `notesRename` does, keeping the link text of its
  * pinned items. Hidden folders and the note's own folder are refused. Answers the note's identity,
  * null if unknown. `undo`, that identity, makes it the Undo of that move: `movedSince` unless the same
  * note, as the app's saves left it, is still at `from`, and the folder is created again if removed.
  */
-export const notesMove = (from: string, to: string, base: string, undo: string | null = null) =>
-  invoke<string | null>("notes_move", { from, to, base, undo });
+export const notesMove = (
+  chosen: number,
+  from: string,
+  to: string,
+  base: string,
+  undo: string | null = null,
+) => invoke<string | null>("notes_move", { chosen, from, to, base, undo });
 /**
  * Moves a note into `_archived/` as `to`, keeping its folders (`a/n.md` to `_archived/a/n.md`, or a
  * free name there), as `notesMove` does, and removes its pinned items (decision 0016).
  * `pinnedNotRenamed`: the note is archived but still pinned. Answers its identity, as `notesMove`.
  */
-export const notesArchive = (from: string, to: string, base: string) =>
-  invoke<string | null>("notes_archive", { from, to, base });
+export const notesArchive = (chosen: number, from: string, to: string, base: string) =>
+  invoke<string | null>("notes_archive", { chosen, from, to, base });
 /**
  * Moves an archived note back out of `_archived/` as `to`, its folders without `_archived/`, answering
  * its identity and taking `undo` as `notesMove` does. After an archive in this panel session, it gets
  * its pinned items again under `to` (`pinnedNotRestored` if not).
  */
 export const notesUnarchive = (
+  chosen: number,
   from: string,
   to: string,
   base: string,
   undo: string | null = null,
-) => invoke<string | null>("notes_unarchive", { from, to, base, undo });
+) => invoke<string | null>("notes_unarchive", { chosen, from, to, base, undo });
 /** Every folder listing visits, as `/` paths; the root is not included. */
 export const notesFolders = () => invoke<{ path: string; empty: boolean }[]>("notes_folders");
 /** Creates a folder, nested with `/`, keeping one that exists; `invalidFolderName` otherwise. */
-export const notesCreateFolder = (path: string) => invoke<void>("notes_create_folder", { path });
+export const notesCreateFolder = (chosen: number, path: string) =>
+  invoke<void>("notes_create_folder", { chosen, path });
 /**
  * Moves the folder `from` with everything in it to `to`, a new name in another existing folder: a
  * taken name answers `renameConflict`; itself, a folder below it and `_archived` are refused. Pinned
@@ -389,8 +407,12 @@ export const notesCreateFolder = (path: string) => invoke<void>("notes_create_fo
  * `undo`, that identity, makes it the Undo of that move: `movedSince` unless the same folder is still
  * at `from`, and the folders above `to` are created again if removed since.
  */
-export const notesMoveFolder = (from: string, to: string, undo: string | null = null) =>
-  invoke<string | null>("notes_move_folder", { from, to, undo });
+export const notesMoveFolder = (
+  chosen: number,
+  from: string,
+  to: string,
+  undo: string | null = null,
+) => invoke<string | null>("notes_move_folder", { chosen, from, to, undo });
 /**
  * Where a deleted note or folder went. `undo`: `notesUndoDelete` can bring the note back from the
  * Recycle Bin until the panel closes. `trash`: the Recycle Bin could not take it, as on an encrypted
@@ -404,15 +426,18 @@ export type Removal = { undo: boolean; trash: string | null; images: number };
  * Deletes a folder and everything in it at once. Its notes' pinned items are removed;
  * `pinnedNotRemoved` (with the `Removal` fields): the folder was deleted all the same.
  */
-export const notesDeleteFolder = (path: string) => invoke<Removal>("notes_delete_folder", { path });
+export const notesDeleteFolder = (chosen: number, path: string) =>
+  invoke<Removal>("notes_delete_folder", { chosen, path });
 /**
  * Deletes a note and removes its pinned items. While `notesUndoDelete` can bring it back, saves or
  * renames to its path answer a conflict. `pinnedNotRemoved` (with the `Removal` fields): the note was
  * deleted all the same.
  */
-export const notesDelete = (path: string) => invoke<Removal>("notes_delete", { path });
+export const notesDelete = (chosen: number, path: string) =>
+  invoke<Removal>("notes_delete", { chosen, path });
 /** `restoreTaken`: a file took the name; nothing changed and undoing stays possible. */
-export const notesUndoDelete = (path: string) => invoke<void>("notes_undo_delete", { path });
+export const notesUndoDelete = (chosen: number, path: string) =>
+  invoke<void>("notes_undo_delete", { chosen, path });
 /**
  * Once the panel hid and the editor it left saved: the images of the notes deleted in ended panel
  * sessions follow them, if no note uses them by then (`Removal.images`).
@@ -499,11 +524,12 @@ export type PinnedItem = {
 export type Pinned = { version: string; items: PinnedItem[]; restorable: boolean };
 /** Every pinned call resolves to the state after the change. Reread on `onNotesChanged`. */
 export const pinnedList = () => invoke<Pinned>("pinned_list");
-export const pinnedAdd = (target: string, title: string) =>
-  invoke<Pinned>("pinned_add", { target, title });
-export const pinnedRemove = (target: string) => invoke<Pinned>("pinned_remove", { target });
-export const pinnedSetCollapsed = (target: string, collapsed: boolean) =>
-  invoke<Pinned>("pinned_set_collapsed", { target, collapsed });
+export const pinnedAdd = (chosen: number, target: string, title: string) =>
+  invoke<Pinned>("pinned_add", { chosen, target, title });
+export const pinnedRemove = (chosen: number, target: string) =>
+  invoke<Pinned>("pinned_remove", { chosen, target });
+export const pinnedSetCollapsed = (chosen: number, target: string, collapsed: boolean) =>
+  invoke<Pinned>("pinned_set_collapsed", { chosen, target, collapsed });
 export const pinnedRestore = () => invoke<Pinned>("pinned_restore");
 
 export const openExternal = (url: string) => invoke<void>("open_external", { url });
@@ -789,7 +815,8 @@ export const floatResize = (direction: ResizeDirection) =>
 
 export const notesLeftovers = () => invoke<Leftover[]>("notes_leftovers");
 /** Resolves to the path of the restored note. */
-export const notesRestore = (path: string) => invoke<string>("notes_restore", { path });
+export const notesRestore = (chosen: number, path: string) =>
+  invoke<string>("notes_restore", { chosen, path });
 
 export const searchEngines = [
   "duckduckgo",
@@ -833,8 +860,8 @@ export type Grouping = "none" | "date" | "folder";
 export const notesGrouping = () => invoke<Grouping>("notes_grouping");
 export const notesSetGrouping = (grouping: Grouping) =>
   invoke<void>("notes_set_grouping", { grouping });
-export const pinnedMove = (target: string, to: string, base: string) =>
-  invoke<Pinned>("pinned_move", { target, to, base });
+export const pinnedMove = (chosen: number, target: string, to: string, base: string) =>
+  invoke<Pinned>("pinned_move", { chosen, target, to, base });
 
 export type BlockingStatus = { site: string; allowed: boolean };
 export const blockingStatus = (url: string) =>

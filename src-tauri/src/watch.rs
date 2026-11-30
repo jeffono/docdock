@@ -182,19 +182,18 @@ enum Transition {
     Returned,
 }
 /// What the folder in use did between two polls. The same folder changing state left or returned.
-/// Another folder is a choice, which the UI already follows, unless it is already away: it may have
-/// left right after the choice, before this poll saw it, with its notes and windows already open.
+/// Another folder, or the first one, is a choice, which the UI already follows, unless it is already
+/// away: it may have left right after the choice, before this poll saw it, with its notes and
+/// windows already open.
 fn transition(
     last: Option<&(PathBuf, Availability)>,
     now: Option<&(PathBuf, Availability)>,
 ) -> Option<Transition> {
-    let (Some((was_at, was)), Some((at, is))) = (last, now) else {
-        return None;
-    };
+    let (at, is) = now?;
     let away = *is != Availability::Available;
-    if was_at != at {
+    let Some((_, was)) = last.filter(|(was_at, _)| was_at == at) else {
         return away.then_some(Transition::Left);
-    }
+    };
     (was != is).then_some(if away {
         Transition::Left
     } else {
@@ -394,6 +393,9 @@ mod tests {
             Some(Transition::Returned)
         );
         assert_eq!(transition(b.as_ref(), b.as_ref()), None);
+        // The first folder chosen, away before the first poll that sees it.
+        assert_eq!(transition(None, b.as_ref()), Some(Transition::Left));
+        assert_eq!(transition(None, b_up.as_ref()), None);
     }
 
     #[test]

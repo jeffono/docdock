@@ -183,11 +183,11 @@ struct Space {
     )]
     vault_file: Option<String>,
 }
-/// A recorded marker id that does not read as a string stays recorded, as one no marker holds: the
-/// folder is then unrecognized until the user confirms it, never adopted from whatever marker it has.
+/// A recorded marker id that does not read as a string, `null` included (absence is written by
+/// leaving the field out), stays recorded as one no marker holds: the folder is then unrecognized
+/// until the user confirms it, never adopted from whatever marker it has.
 fn recorded_id<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
     Ok(match serde_json::Value::deserialize(value)? {
-        serde_json::Value::Null => None,
         serde_json::Value::String(id) => Some(id),
         _ => Some(String::new()),
     })
@@ -469,6 +469,9 @@ pub fn set_grouping(app: &AppHandle, grouping: Grouping) -> Result<(), Error> {
 pub struct Folder {
     path: String,
     state: Availability,
+    /// The folder choices counted before it was read, for the commands the panel issues on what it
+    /// lists (`issued`).
+    choices: u64,
 }
 /// Whether the notes folder can be used. Neither `Unavailable` nor `Missing` is ever created: under a
 /// locked vault's mount point, a new folder would put plaintext on the unencrypted disk.
@@ -786,10 +789,14 @@ fn folder_in(config: &Path, which: Which) -> Option<(PathBuf, Availability)> {
     ))
 }
 pub fn folder(app: &AppHandle) -> Result<Option<Folder>, Error> {
+    // Counted first: a choice in between only makes the panel's commands refused until it lists
+    // again, never accepted in the folder after.
+    let choices = folder_choices();
     Ok(
         folder_in(&config(app)?, Which::Active).map(|(path, state)| Folder {
             path: path.to_string_lossy().into_owned(),
             state,
+            choices,
         }),
     )
 }
@@ -995,6 +1002,9 @@ fn switch_folder(
     app: &AppHandle,
     change: impl FnOnce(&Path) -> Result<(), Error>,
 ) -> Result<(), Error> {
+    // Waits for the panel's commands under way on the folder before, and refuses those issued on
+    // it that come after (`issued`).
+    let _issued = ISSUED.write().unwrap_or_else(|e| e.into_inner());
     // Before the settings change, and until it is done: no floating window, nor one still
     // opening, outlives the folder it showed, and none opens meanwhile. They reopen from
     // whichever folder is configured once this ends.
@@ -1315,7 +1325,30 @@ fn search_other_spaces_in(config: &Path) -> OtherSpaces {
             }),
         }
     }
+    still_there(&settings, &mut answer);
     answer
+}
+/// A space that left once read, such as a vault locked while the other spaces were read, is answered
+/// as not searched: what it held never reaches the UI after it locked (0009).
+fn still_there(settings: &Settings, answer: &mut OtherSpaces) {
+    let (kept, gone): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut answer.spaces)
+            .into_iter()
+            .partition(|read| {
+                settings
+                    .space(Which::Id(&read.space_id))
+                    .is_some_and(|space| {
+                        folder_availability(&space.folder) == Availability::Available
+                    })
+            });
+    answer.spaces = kept;
+    answer
+        .skipped
+        .extend(gone.into_iter().map(|read| SkippedSpace {
+            space_id: read.space_id,
+            space_name: read.space_name,
+            reason: Availability::Unavailable,
+        }));
 }
 /// The notes `list` finds in `root`, each read as `read_resolved` reads a note.
 fn space_notes(root: &Root) -> Result<Vec<OtherNote>, Error> {
@@ -1726,6 +1759,22 @@ fn resaved(old: &str, new: &str) {
 static CHOSEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub fn folder_choices() -> u64 {
     CHOSEN.load(std::sync::atomic::Ordering::SeqCst)
+}
+/// Held for reading through each command the panel issues on paths from its listing, and for
+/// writing by a folder choice, before `SAVING` in both: a command never spans a choice.
+static ISSUED: RwLock<()> = RwLock::new(());
+/// A panel command on paths it listed while `chosen` folder choices were counted (`Folder`). Held
+/// until the command ends; `FolderChanged` if a folder was chosen since, as a space switch that
+/// came between the action and its command: its paths would name notes of the folder now chosen.
+pub struct Issued {
+    _held: RwLockReadGuard<'static, ()>,
+}
+pub fn issued(chosen: u64) -> Result<Issued, Error> {
+    let guard = ISSUED.read().unwrap_or_else(|e| e.into_inner());
+    if folder_choices() != chosen {
+        return Err(Error::FolderChanged);
+    }
+    Ok(Issued { _held: guard })
 }
 /// Writes `content` only if the file still holds the version identified by `base`. The early check
 /// avoids a write in the common cases; `replace_note` confirms it against the version actually replaced.
@@ -8008,6 +8057,7 @@ otes",
         let mut value = load_value(&settings);
         value["spaces"][0]["name"] = serde_json::json!(42);
         value["spaces"][0]["folder_id"] = serde_json::json!(42);
+        value["spaces"][1]["folder_id"] = serde_json::Value::Null;
         value["spaces"][0]["vault_file"] = serde_json::json!("C:/v/vault.cryptomator");
         fs::write(&settings, serde_json::to_vec(&value).unwrap()).unwrap();
         let space = active(&settings);
@@ -8020,6 +8070,25 @@ otes",
             space_root(&settings, Which::Active).err(),
             Some(Error::FolderUnrecognized)
         );
+        assert_eq!(
+            space_root(&settings, Which::Id(&load(&settings).spaces[1].id)).err(),
+            Some(Error::FolderUnrecognized)
+        );
+    }
+    // Catches a panel command issued on the folder before a choice acting in the folder after, and
+    // a choice changing the folder while such a command is under way.
+    #[test]
+    fn a_panel_command_never_spans_a_folder_choice() {
+        let now = folder_choices();
+        assert_eq!(
+            issued(now.wrapping_sub(1)).err().map(|_| ()),
+            Some(()),
+            "a command issued before a choice is refused"
+        );
+        let under_way = issued(now).unwrap();
+        assert!(ISSUED.try_write().is_err());
+        drop(under_way);
+        assert!(ISSUED.try_write().is_ok());
     }
     // Catches settings written before spaces losing their folder, id or vault file, or the space
     // they become changing id between reads before a save records it.
@@ -8174,6 +8243,21 @@ otes",
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].path, "sub/other.md");
         assert_eq!(notes[0].text.as_deref(), Some("other text"));
+    }
+    // Catches the notes of a space that locked once read, while other spaces were still read,
+    // reaching the UI after it locked.
+    #[test]
+    fn a_space_that_left_once_read_is_answered_as_not_searched() {
+        let t = Temp::new();
+        let (settings, b) = two_spaces(&t, &t.0.join("a"));
+        fs::write(b.join("other.md"), "other text").unwrap();
+        let mut answer = search_other_spaces_in(&settings);
+        assert!(other_space(&answer, "b").is_some());
+        fs::remove_dir_all(&b).unwrap();
+        still_there(&load(&settings), &mut answer);
+        assert!(answer.spaces.is_empty());
+        assert_eq!(answer.skipped.len(), 1);
+        assert_eq!(answer.skipped[0].reason, Availability::Unavailable);
     }
     // Catches a locked, replaced or deleted space being read or created by a search (0009, 0017).
     #[test]

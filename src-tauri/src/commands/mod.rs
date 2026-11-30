@@ -405,11 +405,13 @@ pub fn notes_rewrite(
 #[tauri::command(async)]
 pub fn notes_rename(
     app: AppHandle,
+    chosen: u64,
     from: String,
     to: String,
     base: String,
     title: (String, String),
 ) -> Result<(), Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::rename_note(&app, &from, &to, &base, (&title.0, &title.1))
 }
 /// Moves a note to `to`, in another folder, as `notes_rename` does. Answers the note's identity, for
@@ -418,11 +420,13 @@ pub fn notes_rename(
 #[tauri::command(async)]
 pub fn notes_move(
     app: AppHandle,
+    chosen: u64,
     from: String,
     to: String,
     base: String,
     undo: Option<String>,
 ) -> Result<Option<String>, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::move_note(&app, &from, &to, &base, undo.as_deref())
 }
 /// Moves a note into `_archived/`, keeping its folders, and removes its pinned items (decision 0016).
@@ -430,10 +434,12 @@ pub fn notes_move(
 #[tauri::command(async)]
 pub fn notes_archive(
     app: AppHandle,
+    chosen: u64,
     from: String,
     to: String,
     base: String,
 ) -> Result<Option<String>, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::archive::archive(&app, &from, &to, &base)
 }
 /// Moves an archived note back out of `_archived/`; as Undo, with `undo` as for `notes_move`, its
@@ -441,11 +447,13 @@ pub fn notes_archive(
 #[tauri::command(async)]
 pub fn notes_unarchive(
     app: AppHandle,
+    chosen: u64,
     from: String,
     to: String,
     base: String,
     undo: Option<String>,
 ) -> Result<Option<String>, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::archive::unarchive(&app, &from, &to, &base, undo.as_deref())
 }
 #[tauri::command(async)]
@@ -453,7 +461,8 @@ pub fn notes_folders(app: AppHandle) -> Result<Vec<crate::notes::FolderEntry>, E
     crate::notes::folders(&app)
 }
 #[tauri::command(async)]
-pub fn notes_create_folder(app: AppHandle, path: String) -> Result<(), Error> {
+pub fn notes_create_folder(app: AppHandle, chosen: u64, path: String) -> Result<(), Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::create_folder(&app, &path)
 }
 /// Moves the folder `from` with everything in it to `to`, a new name in another existing folder, as
@@ -462,25 +471,38 @@ pub fn notes_create_folder(app: AppHandle, path: String) -> Result<(), Error> {
 #[tauri::command(async)]
 pub fn notes_move_folder(
     app: AppHandle,
+    chosen: u64,
     from: String,
     to: String,
     undo: Option<String>,
 ) -> Result<Option<String>, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::folder_move::move_folder(&app, &from, &to, undo.as_deref())
 }
 /// Deletes a folder and everything in it at once, as `notes_delete` does a note.
 #[tauri::command(async)]
-pub fn notes_delete_folder(app: AppHandle, path: String) -> Result<crate::notes::Removal, Error> {
+pub fn notes_delete_folder(
+    app: AppHandle,
+    chosen: u64,
+    path: String,
+) -> Result<crate::notes::Removal, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::delete_folder(&app, &path)
 }
 /// Moves a note to the Recycle Bin, or to the notes folder's own trash where the Recycle Bin cannot
 /// take it, and answers how it can come back.
 #[tauri::command(async)]
-pub fn notes_delete(app: AppHandle, path: String) -> Result<crate::notes::Removal, Error> {
+pub fn notes_delete(
+    app: AppHandle,
+    chosen: u64,
+    path: String,
+) -> Result<crate::notes::Removal, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::delete_note(&app, &path)
 }
 #[tauri::command(async)]
-pub fn notes_undo_delete(app: AppHandle, path: String) -> Result<(), Error> {
+pub fn notes_undo_delete(app: AppHandle, chosen: u64, path: String) -> Result<(), Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::undo_delete(&app, &path)
 }
 /// After the panel hid, ending `session`, and the editor it left saved: the images of the notes
@@ -632,7 +654,8 @@ pub fn notes_leftovers(app: AppHandle) -> Result<Vec<crate::notes::Leftover>, Er
     crate::notes::leftovers(&app)
 }
 #[tauri::command(async)]
-pub fn notes_restore(app: AppHandle, path: String) -> Result<String, Error> {
+pub fn notes_restore(app: AppHandle, chosen: u64, path: String) -> Result<String, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::restore(&app, &path)
 }
 /// The pinned commands return the state after the change, so the UI needs no second call.
@@ -643,21 +666,30 @@ pub fn pinned_list(app: AppHandle) -> Result<crate::notes::Pinned, Error> {
 #[tauri::command(async)]
 pub fn pinned_add(
     app: AppHandle,
+    chosen: u64,
     target: String,
     title: String,
 ) -> Result<crate::notes::Pinned, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::pin(&app, &target, &title)
 }
 #[tauri::command(async)]
-pub fn pinned_remove(app: AppHandle, target: String) -> Result<crate::notes::Pinned, Error> {
+pub fn pinned_remove(
+    app: AppHandle,
+    chosen: u64,
+    target: String,
+) -> Result<crate::notes::Pinned, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::unpin(&app, &target)
 }
 #[tauri::command(async)]
 pub fn pinned_set_collapsed(
     app: AppHandle,
+    chosen: u64,
     target: String,
     collapsed: bool,
 ) -> Result<crate::notes::Pinned, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::set_collapsed(&app, &target, collapsed)
 }
 #[tauri::command(async)]
@@ -1082,10 +1114,12 @@ pub fn notes_set_grouping(app: AppHandle, grouping: crate::notes::Grouping) -> R
 #[tauri::command(async)]
 pub fn pinned_move(
     app: AppHandle,
+    chosen: u64,
     target: String,
     to: String,
     base: String,
 ) -> Result<crate::notes::Pinned, Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::notes::move_pinned(&app, &target, &to, &base)
 }
 

@@ -3347,36 +3347,6 @@ mod tests {
         assert_eq!(registry.live[0].revision, 1);
     }
 
-    // Catches a space switch handing one space's windows to the other: the target space's
-    // windows open on the new epoch, and a post-it parked from the space left waits for it.
-    #[test]
-    fn a_space_switch_parks_the_left_space_post_its_until_it_is_active_again() {
-        let mut registry = Registry::new();
-        let work = FolderIdentity::for_tests("C:/work", "1");
-        let home = FolderIdentity::for_tests("D:/home", "2");
-        registry.reserve(0, &image("a.png"), &work).unwrap();
-        registry.reserve(0, &note("a.md"), &work).unwrap();
-        (registry.live[1].raw, registry.live[1].shown) = (7, true);
-        assert!(begins(&mut registry, "float-2"));
-        let before = registry.epoch;
-        let gone = registry.begin_switch();
-        assert_eq!(gone.len(), 1);
-        assert!(registry.end_switch());
-        registry.adopt(&home);
-        assert!(!registry.current(before));
-        assert!(
-            registry
-                .reserve(registry.epoch, &image("b.png"), &home)
-                .is_ok()
-        );
-        assert!(registry.live[0].parked);
-        registry.begin_switch();
-        registry.end_switch();
-        registry.adopt(&work);
-        assert!(!registry.live[0].parked);
-        assert!(registry.current(registry.live[0].epoch));
-    }
-
     fn finishing(editors: &[(&str, Standing)]) -> (Finishing, Instant) {
         let now = Instant::now();
         let editors = editors

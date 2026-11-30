@@ -3,6 +3,7 @@ import { onMount, tick, untrack } from "svelte";
 import { cubicOut } from "svelte/easing";
 import { dateTime, errorText, t } from "../../i18n";
 import {
+  type ActiveFolder,
   type CaptureChoice,
   clipboardWrite,
   floatingClosePath,
@@ -21,7 +22,6 @@ import {
   type Note,
   type NoteRequest,
   type NotesChanges,
-  type NotesFolder,
   notesArchive,
   notesBackfillDates,
   notesChoose,
@@ -252,7 +252,14 @@ let {
 
 let movePicker: MovePicker;
 
-let folder = $state<NotesFolder | null>(null);
+let folder = $state<ActiveFolder | null>(null);
+/**
+ * The folder choices counted when the shown folder was read. Actions take it as they begin and pass
+ * it to the commands on listed paths, which Rust refuses once another folder or space was chosen.
+ */
+function chosen(): number {
+  return folder?.choices ?? -1;
+}
 /** The folder can be read; otherwise the list holds no note, except an editor's unsaved text. */
 const ready = $derived(folder?.state === "available");
 /**
@@ -1059,7 +1066,7 @@ function forget() {
   renamedAway.clear();
 }
 
-async function refresh(value: NotesFolder | null) {
+async function refresh(value: ActiveFolder | null) {
   const current = ++generation;
   // Matched against the spaces other than the one before.
   otherResults = null;
@@ -1111,10 +1118,11 @@ async function relist(stale = () => false) {
 }
 
 async function restore(path: string) {
+  const issued = chosen();
   try {
     error = "";
     if (!(await leaveEditor())) return;
-    const note = await notesRestore(path);
+    const note = await notesRestore(issued, path);
     leftovers = await notesLeftovers();
     await relist();
     expanded = note;
@@ -1159,7 +1167,7 @@ let switcher = $state<SpaceSwitcher>();
  * paths an action would resolve in the new one, such as deleting a note of the same name there.
  */
 let switching = $state(false);
-async function changeFolder(change: () => Promise<NotesFolder | null>) {
+async function changeFolder(change: () => Promise<ActiveFolder | null>) {
   // A pending save or capture writes into the folder it started in.
   if (choosing || savingPage || capturing || creating) return;
   choosing = true;
@@ -1428,6 +1436,7 @@ async function capturePage({ full, page }: CaptureChoice) {
 
 /** Moves a card to `level`; for a pinned card, line against open is also remembered. */
 async function setLevel(card: Card, level: Level) {
+  const issued = chosen();
   if (card.url) return;
   let path = card.hit.path;
   try {
@@ -1447,7 +1456,8 @@ async function setLevel(card: Card, level: Level) {
     if (!card.pinned) return;
     const item = pinned.items.find((i) => i.target === path);
     const collapsed = level === "line";
-    if (item && item.collapsed !== collapsed) pinned = await pinnedSetCollapsed(path, collapsed);
+    if (item && item.collapsed !== collapsed)
+      pinned = await pinnedSetCollapsed(issued, path, collapsed);
   } catch (e) {
     error = errorText(e);
   }
@@ -1532,14 +1542,15 @@ function slide(_node: HTMLElement, { from, to }: { from: DOMRect; to: DOMRect })
 
 let pinning = false;
 async function pinOrUnpin(card: Card) {
+  const issued = chosen();
   if (pinning) return;
   pinning = true;
   selection = card.hit.path;
   try {
     error = "";
     pinned = card.pinned
-      ? await pinnedRemove(card.hit.path)
-      : await pinnedAdd(card.hit.path, card.hit.title);
+      ? await pinnedRemove(issued, card.hit.path)
+      : await pinnedAdd(issued, card.hit.path, card.hit.title);
   } catch (e) {
     error = errorText(e);
   } finally {
@@ -1563,6 +1574,7 @@ function rename(
   title: string,
   source: "field" | "frontmatter" | "content" = "field",
 ): Promise<boolean> {
+  const issued = chosen();
   const typed = title.replace(/\s+/g, " ").trim();
   const previous = renamingTask;
   const task = (async () => {
@@ -1614,7 +1626,7 @@ function rename(
               titled = rewrite((text) => retitle(text, typed, true));
             const shown = source === "frontmatter" || titled ? typed : stem;
             try {
-              await notesRename(from, next, version, [old, shown]);
+              await notesRename(issued, from, next, version, [old, shown]);
               to = next;
               changed({ renames: [[from, to]] });
               return;
@@ -1907,11 +1919,12 @@ onMount(() => {
   return () => media.removeEventListener("change", update);
 });
 async function reorder(target: string, to: string, base = pinned.version) {
+  const issued = chosen();
   if (reordering || editing || target === to) return;
   reordering = true;
   try {
     error = "";
-    pinned = await pinnedMove(target, to, base);
+    pinned = await pinnedMove(issued, target, to, base);
     selection = target;
   } catch (e) {
     error = errorText(e);
@@ -2504,6 +2517,7 @@ function removedText(item: NonNullable<typeof removed>): string {
  * moves to the next item, else the previous.
  */
 async function deleteNote(card: Card) {
+  const issued = chosen();
   if (deleting || card.url || blockFloatingChange(card.hit.path)) return;
   deleting = true;
   try {
@@ -2522,7 +2536,9 @@ async function deleteNote(card: Card) {
     const session = panelSession;
     const at = keys.indexOf(path);
     const next = keys[at + 1] ?? keys[at - 1] ?? "";
-    const { undo, trash, images, problem } = await removal(showDeleting(path, notesDelete(path)));
+    const { undo, trash, images, problem } = await removal(
+      showDeleting(path, notesDelete(issued, path)),
+    );
     removed = { path, title, folder: false, trash, undo: undo && session === panelSession, images };
     renamedAway.add(path);
     forgetRemoved(path);
@@ -2547,6 +2563,7 @@ async function deleteNote(card: Card) {
  * its own is taken.
  */
 async function undoDelete() {
+  const issued = chosen();
   const item = removed;
   if (!item) return;
   if (item.moved) return undoMove(item);
@@ -2554,7 +2571,7 @@ async function undoDelete() {
   let path = item.path;
   try {
     if (item.trash) path = await notesTrashRestore(item.trash, true);
-    else await notesUndoDelete(item.path);
+    else await notesUndoDelete(issued, item.path);
   } catch (e) {
     const failed = e as { code?: string; path?: string };
     error = errorText(e);
@@ -2587,6 +2604,7 @@ let movingPath = "";
  * notes hold to it follow afterwards (`rewriteInbound`).
  */
 async function moveNote(card: Card) {
+  const issued = chosen();
   if (moving || card.url || blockFloatingChange(card.hit.path)) return;
   moving = true;
   const from = card.hit.path;
@@ -2607,7 +2625,7 @@ async function moveNote(card: Card) {
     if (blockFloatingChange(from)) return;
     error = "";
     warning = "";
-    if (choice.create) await notesCreateFolder(choice.folder);
+    if (choice.create) await notesCreateFolder(issued, choice.folder);
     // A rename under way enqueues its own rewrite, which must run before this move's paths change.
     await renamingTask;
     const token = await inboundToken();
@@ -2615,7 +2633,7 @@ async function moveNote(card: Card) {
     const moved = await relocateNote(
       from,
       (taken) => movedPath(from, choice.folder, taken),
-      notesMove,
+      (from, to, base) => notesMove(issued, from, to, base),
     );
     if (!moved || !still()) return;
     const inbound = rewriteInbound({ from, to: moved.to }, samePath(moved.to), still, token);
@@ -2740,6 +2758,7 @@ async function relocateNote(
  * until the panel hides, as for a delete; the selection moves on, since the note leaves the view.
  */
 async function archiveNote(card: Card) {
+  const issued = chosen();
   if (moving || card.url || blockFloatingChange(card.hit.path)) return;
   moving = true;
   const from = card.hit.path;
@@ -2757,7 +2776,7 @@ async function archiveNote(card: Card) {
     const moved = await relocateNote(
       from,
       (taken) => (archiving ? archivePath : unarchivePath)(from, taken),
-      archiving ? notesArchive : notesUnarchive,
+      (from, to, base) => (archiving ? notesArchive : notesUnarchive)(issued, from, to, base),
     );
     if (!moved) return;
     const { to, links, identity } = moved;
@@ -2797,6 +2816,7 @@ async function archiveNote(card: Card) {
  * Undoing an unarchive is a plain move, so pinned items follow rather than being removed again.
  */
 async function undoMove(item: NonNullable<typeof removed>) {
+  const issued = chosen();
   const moved = item.moved;
   if (!moved || moving || deleting) return;
   if (!item.folder && blockFloatingChange(item.path)) return;
@@ -2818,6 +2838,7 @@ async function undoMove(item: NonNullable<typeof removed>) {
     let at: string;
     if (item.folder) {
       const folder = await relocateFolder(
+        issued,
         item.path,
         (taken) => movedFolderPath(moved.back, folderOf(moved.back), taken),
         relink,
@@ -2834,7 +2855,13 @@ async function undoMove(item: NonNullable<typeof removed>) {
         item.path,
         (taken) => movedPath(moved.back, folderOf(moved.back), taken),
         (from, to, base) =>
-          (moved.kind === "archive" ? notesUnarchive : notesMove)(from, to, base, moved.identity),
+          (moved.kind === "archive" ? notesUnarchive : notesMove)(
+            issued,
+            from,
+            to,
+            base,
+            moved.identity,
+          ),
         relink,
       );
       if (!note) return;
@@ -2927,6 +2954,7 @@ function openFolderMenu(
   });
 }
 async function deleteFolder() {
+  const issued = chosen();
   if (deleting) return;
   deleting = true;
   deletingFolder = menuFolder;
@@ -2943,7 +2971,7 @@ async function deleteFolder() {
     if (opening && inDeletingFolder(opening.path)) opening.cancelled = true;
     // Only a folder with notes says where it went; an empty one is just gone.
     const hadNotes = notes.some((note) => inDeletingFolder(note.path));
-    const { trash, problem } = await removal(notesDeleteFolder(path));
+    const { trash, problem } = await removal(notesDeleteFolder(issued, path));
     if (trash || hadNotes)
       removed = { path, title: path, folder: true, trash, undo: false, images: 0 };
     else if (removed && withinFolder(removed.path, path)) removed = null;
@@ -2980,6 +3008,7 @@ const inMovingFolder = (path: string) => movingFolder !== "" && withinFolder(pat
  * notice offers Undo until the panel hides, as for a note.
  */
 async function moveFolder(path: string) {
+  const issued = chosen();
   if (moving || deleting) return;
   moving = true;
   const current = sameSession();
@@ -3006,6 +3035,7 @@ async function moveFolder(path: string) {
     const token = await inboundToken();
     if (!still()) return;
     const moved = await relocateFolder(
+      issued,
       path,
       (taken) => movedFolderPath(path, choice.folder, taken),
       movedLinks,
@@ -3048,6 +3078,7 @@ async function moveFolder(path: string) {
  * the move this takes back, as `notesMoveFolder` takes it. The caller clears `movingFolder`.
  */
 async function relocateFolder(
+  issued: number,
   path: string,
   pick: (taken: string[]) => string,
   relink: Relinked,
@@ -3062,7 +3093,7 @@ async function relocateFolder(
   }
   movingFolder = path;
   if (opening && inMovingFolder(opening.path)) opening.cancelled = true;
-  if (create) await notesCreateFolder(create);
+  if (create) await notesCreateFolder(issued, create);
   const inside = notes.map((note) => note.path).filter((note) => withinFolder(note, path));
   const taken = (await notesFolders()).map((folder) => folder.path);
   let to = "";
@@ -3075,7 +3106,7 @@ async function relocateFolder(
       continue;
     }
     try {
-      identity = await notesMoveFolder(path, target, undo);
+      identity = await notesMoveFolder(issued, path, target, undo);
       to = target;
     } catch (e) {
       const code = (e as { code?: string }).code;
@@ -3147,8 +3178,9 @@ function contextMenu(event: MouseEvent) {
 
 /** Removes a pinned item whose note is gone; the selection moves to the next item, else the previous. */
 async function removeMissing(target: string) {
+  const issued = chosen();
   const at = keys.indexOf(target);
-  await pinnedAction(() => pinnedRemove(target));
+  await pinnedAction(() => pinnedRemove(issued, target));
   if (selection === target) selection = keys[at] ?? keys[at - 1] ?? "";
 }
 
@@ -4064,6 +4096,8 @@ onMount(() => {
   // Hiding leaves editing through its save guard, keeping search, expansion and list position.
   const hidden = onPanelHidden((ended) => {
     preview.closed();
+    // Other spaces' matches go with the panel: one of them may lock unwatched meanwhile (0009).
+    otherResults = null;
     void finishPointerDrag(false);
     // A drag cancelled over the panel may never say it left.
     dragIn = false;
