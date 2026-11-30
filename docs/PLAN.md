@@ -8,47 +8,6 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Next
 
-### M22 — Collapsible groups, nested breadcrumbs and explicit archiving (`standard`, M)
-
-Decision in [0016](decisions/0016-archived-notes.md). Keep legacy and reference notes out of
-immediate view without introducing a tree-view sidebar, while reflecting explicit archiving on disk
-in `_archived/`.
-
-1. **Collapsible folder and date groups with nested breadcrumbs (`standard`, S–M):**
-   - Pure collapse rules in `grouping.ts` and `list.ts`: collapsing a folder hides both its direct
-     notes and every nested subfolder (`folder === collapsed || folder.startsWith(collapsed + "/")`)
-     and computes the total hidden note count shown muted on the right of the header; collapsing a
-     date group hides its notes with its count.
-   - Render nested folder headers in the single content column (`docs/DESIGN.md`) without tree
-     indentation: muted parent breadcrumb segments (`Finanças / ` in `--color-muted`), primary leaf
-     name (`IRPF` in `--color-fg`), and a subtle vertical gap (`--space-3`) separating distinct
-     folder groups.
-   - Make date group headers keyboard-selectable alongside folder labels in `list.ts` (`navKeys`,
-     `jumpSection`); toggle collapse via click, `→`/`←`, `Enter` or `Space`.
-   - Persist collapsed folder and date keys inside `.docdock/` (e.g. `.docdock/collapsed-groups.json`
-     alongside `collapsed.json`, honoring [0009](decisions/0009-note-privacy.md)), updating stored
-     folder keys on folder rename or delete.
-2. **Explicit archiving in `_archived/` (`standard`, M):**
-   - Pure path rules (`isArchived`, `archivePath`, `unarchivePath`, matching root `_archived`
-     case-insensitively on Windows) that preserve subfolder hierarchy (`a/b/note.md` ↔
-     `_archived/a/b/note.md`, root fallback for direct `_archived/note.md`).
-   - Add Rust `notes_archive` and `notes_unarchive` reusing `relocate` under `SAVING` with
-     base-version checks, creating needed parent folders inside the trusted root, handling free-name
-     collisions, rewriting relative links (`movedLinks` in `links.ts`), unpinning on archive
-     (restored on Undo) and closing any open floating post-it for that note.
-   - Ensure attachment reference scanning (`attachments.rs` and delete's `notes_send_pending`)
-     continues treating notes inside `_archived/` as live references so their images are never
-     reported or deleted as unused.
-   - Update `search.ts`, `query.ts`, `list.ts`, `Notes.svelte`, `Card.svelte` and `MovePicker.svelte`:
-     exclude `_archived/` from the default list and default search; add `is:archived` token (and
-     Filter menu entry); show a quiet footer row ("Show N archived results") when a normal search
-     has archived matches; add Archive / Unarchive card actions with amber Undo notice; omit
-     `_archived` from the generic Move picker.
-3. **Verification and docs:** pure tests for cascade collapse, hidden counts, breadcrumb splitting,
-   keyboard navigation, archive/unarchive path mapping, relative link rewriting and `is:archived`
-   filtering; Rust tests for atomic archive/unarchive, Undo pin restore and archived-note attachment
-   protection; update `docs/ARCHITECTURE.md`, `docs/DESIGN.md` and `src/lib/i18n.ts`.
-
 ### M23 — Keep inbound links valid on note and folder moves (`advanced`, M)
 
 Today a rename, move or archive rewrites only the moved notes' own relative links ("Rename, move and
