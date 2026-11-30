@@ -217,8 +217,9 @@ export function forgetEntries(index: SearchIndex, path: string) {
 
 /**
  * The index of the current folder, with its syncs run one at a time in call order. `reset` starts an
- * empty index for another folder: a sync called before it fills only the old index, so a slow read of
- * the previous folder never shows up in, or is reused by, the new one.
+ * empty index for another folder, with a queue of its own: a sync called before it fills only the old
+ * index, so a slow read of the previous folder never shows up in, is reused by, or holds up the new
+ * one.
  */
 export class FolderIndex {
   index: SearchIndex = new Map();
@@ -231,6 +232,7 @@ export class FolderIndex {
 
   reset() {
     this.index = new Map();
+    this.#queue = Promise.resolve();
   }
 
   sync(listed: Listed[], retained: Listed[] = []): Promise<void> {

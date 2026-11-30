@@ -1097,13 +1097,18 @@ async function refresh(value: ActiveFolder | null) {
   expanded = "";
   selection = "";
   if (value?.state !== "available") return;
-  await relist(() => current !== generation);
-  if (current !== generation) return;
-  const state = await pinnedList();
-  if (current !== generation) return;
-  pinned = state;
-  const found = await notesLeftovers();
-  if (current === generation) leftovers = found;
+  try {
+    await relist(() => current !== generation);
+    if (current !== generation) return;
+    const state = await pinnedList();
+    if (current !== generation) return;
+    pinned = state;
+    const found = await notesLeftovers();
+    if (current === generation) leftovers = found;
+  } catch (e) {
+    // The failure of a read a later one replaced, as of the folder before a switch, says nothing.
+    if (current === generation) throw e;
+  }
 }
 
 /**
@@ -1233,6 +1238,7 @@ async function changeFolder(change: () => Promise<ActiveFolder | null>) {
   switching = true;
   let locked = false;
   let held = false;
+  let refreshed: Promise<void> | null = null;
   try {
     error = "";
     // A drag still held ends here, cancelled: its drop would land in the folder after.
@@ -1252,15 +1258,19 @@ async function changeFolder(change: () => Promise<ActiveFolder | null>) {
     }
     // Reads still on their way are dropped.
     generation++;
-    await refresh(
-      await change().catch(async (e) => {
-        error = errorText(e);
-        return notesFolder();
-      }),
-    );
-    switching = false;
-    if (error) return error;
-    await loadSpaces();
+    let accepted = true;
+    const value = await change().catch(async (e) => {
+      accepted = false;
+      error = errorText(e);
+      return notesFolder();
+    });
+    // The new folder's list starts now; the switch does not wait for its reading or indexing,
+    // and whatever Rust accepted, the spaces are read again.
+    refreshed = refresh(value).catch((e) => {
+      error = errorText(e);
+    });
+    await loadSpaces().catch(() => {});
+    if (!accepted) return error;
     await onfolderchange?.();
   } catch (e) {
     error = errorText(e);
@@ -1271,6 +1281,8 @@ async function changeFolder(change: () => Promise<ActiveFolder | null>) {
     if (held) void floatingReleaseEdits(false).catch(() => {});
     choosing = false;
   }
+  // Callers that open a note there, such as a cross-space match, wait for the list.
+  await refreshed;
 }
 
 export function isEditing(): boolean {
@@ -4280,17 +4292,21 @@ onMount(() => {
     input?.focus({ preventScroll: true });
     input?.select();
   });
-  notesFolder()
-    .then((value) => {
+  notesFolder().then(
+    (value) => {
       // Known before the listing, which may hang on a share: a switch replaces it (`generation`).
       folderRead = true;
-      return refresh(value);
-    })
-    .catch((e) => {
-      // Failed, a switch is still a fresh read.
+      // `refresh` fails only while its read is still the latest.
+      refresh(value).catch((e) => {
+        error = errorText(e);
+      });
+    },
+    (e) => {
+      // Failed, a switch is still a fresh read; failed after one, it says nothing.
       folderRead = true;
-      error = errorText(e);
-    });
+      if (latestChoices < 0) error = errorText(e);
+    },
+  );
   void loadSpaces().catch(() => {});
   return () => {
     window.clearInterval(clock);

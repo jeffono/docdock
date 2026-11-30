@@ -167,12 +167,25 @@ function setupAutosave(baseVersion: string, from: string) {
   });
 }
 
+/** Loads under way: the editor takes no edits until the latest one completed. */
+let loading = $state(0);
+function locked() {
+  return promoting || folderSwitching || loading > 0;
+}
+/**
+ * Shows the Scratchpad of `value`. Unsaved text is never cleared: it is saved first, to the folder it
+ * was read from, and if that fails it stays, with its notice, and nothing is replaced.
+ */
 async function loadFolder(value: ScratchpadFolder | null) {
   const current = ++generation;
-  folder = value;
-  clearState();
-  if (value?.state !== "available") return;
+  loading++;
   try {
+    const pending = saving && saving.unsaved() !== null ? saving : null;
+    if (pending && (await pending.flush()) !== "saved") return;
+    if (current !== generation) return;
+    folder = value;
+    clearState();
+    if (value?.state !== "available") return;
     const note = await scratchpadOpen();
     if (current !== generation) return;
     opened = note;
@@ -182,6 +195,8 @@ async function loadFolder(value: ScratchpadFolder | null) {
     if (note.folder !== value.path) scheduleReload();
   } catch (e) {
     if (current === generation) error = failure(e);
+  } finally {
+    loading--;
   }
 }
 
@@ -295,6 +310,8 @@ async function resolve(keep: boolean) {
 async function discardChanges() {
   if (resolving || promoting) return;
   saving?.stop();
+  // Discarded: the load that follows has nothing to save first.
+  saving = null;
   if (folder?.state === "available") {
     await loadFolder(folder);
   } else {
@@ -376,7 +393,7 @@ async function promote() {
     error = failure(e);
   } finally {
     promoting = false;
-    editorCore?.setReadOnly(folderSwitching);
+    editorCore?.setReadOnly(locked());
   }
 }
 
@@ -389,7 +406,7 @@ const saveText = $derived(
 );
 
 $effect(() => {
-  if (opened) editorCore?.setReadOnly(promoting || folderSwitching);
+  if (opened) editorCore?.setReadOnly(locked());
 });
 
 $effect(() => {
@@ -443,14 +460,14 @@ export async function prepareFolderSwitch(): Promise<boolean> {
   const saved = (await flush()) === "saved";
   if (!saved) {
     folderSwitching = false;
-    editorCore?.setReadOnly(false);
+    editorCore?.setReadOnly(locked());
   }
   return saved;
 }
 
 export function finishFolderSwitch() {
   folderSwitching = false;
-  editorCore?.setReadOnly(promoting);
+  editorCore?.setReadOnly(locked());
 }
 
 export async function reloadFolder() {

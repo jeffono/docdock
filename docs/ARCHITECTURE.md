@@ -348,8 +348,10 @@ at the first or the active space.
 - A switch drains first: Notes runs every async action that writes files or what is shown from an
   answer through `work` (`features/notes/drain.ts`). `changeFolder` and trust make the list inert,
   so nothing new starts, cancel a drag still held, wait for everything running, continuations
-  included, then leave the editor and call Rust; the list is read again after. A slow action delays
-  the switch. The Scratchpad's trust runs the same way (`exclusive`). No space switch before the
+  included, then leave the editor and call Rust. The new folder's list then starts at once: the
+  switch waits for neither its reading nor its indexing, the spaces are read again whatever Rust
+  answered, a read's failure counts only while it is the latest, and the index of the folder before
+  never holds up the new one's (`FolderIndex.reset`). A slow action delays the switch. The Scratchpad's trust runs the same way (`exclusive`). No space switch before the
   folder shown was first read, and a folder read answered before a later choice is dropped. Deletes
   also drop their answer once the folder left (`sameFolder`), which no drain covers.
 - Every change of the active folder or the marker accepted for it (choosing, switching, trusting)
@@ -374,6 +376,8 @@ at the first or the active space.
   `scratchpad-changed`. The UI reads `scratchpad_folder` rather than `notes_folder`, trusts with
   `scratchpad_trust` and unlocks the primary's vault file. `scratchpad_open` answers the folder it
   read with the text, and every save names that folder: a save refused once the primary is elsewhere.
+  The editor takes edits only once the latest load completed, and a load never clears unsaved
+  text: it saves it first to the folder it was read from, or keeps it with its notice.
 - A primary change only changes `primary_space_id`: each folder keeps its own
   `.docdock/scratchpad.md`, none moved or overwritten. The UI saves the Scratchpad first and asks
   when either space may hold one (`spaces_has_scratchpad`, true when it cannot tell).
