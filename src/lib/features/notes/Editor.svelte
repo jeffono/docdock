@@ -3,14 +3,7 @@ import { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { onMount, untrack } from "svelte";
 import { errorText, type MessageKey, t } from "../../i18n";
-import {
-  type ActiveFolder,
-  notesOpen,
-  notesPasteImage,
-  notesSave,
-  notesTrust,
-  type OpenNote,
-} from "../../ipc";
+import { notesOpen, notesPasteImage, notesSave, type OpenNote } from "../../ipc";
 import Button from "../../ui/Button.svelte";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { type AutosaveState, createAutosave } from "./autosave";
@@ -27,7 +20,7 @@ let {
   path,
   note,
   onleave,
-  ontrusted,
+  ontrust,
   chosen,
   ondiscard,
   onstatus,
@@ -40,8 +33,8 @@ let {
   path: string;
   note: OpenNote;
   onleave: () => void;
-  /** Reclaims the edit after trusting the folder, `trusted`, before retrying the draft. */
-  ontrusted: (trusted: ActiveFolder | null) => Promise<boolean>;
+  /** Trusts the folder and reclaims the edit, before retrying the draft. */
+  ontrust: () => Promise<boolean>;
   /**
    * The folder choices for its saves (`ActiveFolder`): the latest, since an editor is always left
    * before a switch, and trusting the folder it waits for is a choice it outlives.
@@ -144,7 +137,7 @@ export function resume() {
 /** The user confirms the folder now at the path is theirs: the text waiting here saves into it. */
 async function trustFolder() {
   try {
-    if (await ontrusted(await notesTrust())) resume();
+    if (await ontrust()) resume();
   } catch (cause) {
     error = errorText(cause);
   }

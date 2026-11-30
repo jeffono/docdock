@@ -245,7 +245,7 @@ export const vaultClear = (space?: string) => invoke<void>("vault_clear", { spac
 export const vaultUnlock = (space?: string) => invoke<void>("vault_unlock", { space });
 export const notesChoose = () => invoke<ActiveFolder | null>("notes_choose");
 /** Confirms the folder at the configured path, as choosing it again would; an open editor stays. */
-export const notesTrust = () => invoke<ActiveFolder | null>("notes_trust");
+export const notesTrust = (space: string) => invoke<ActiveFolder | null>("notes_trust", { space });
 /** A user-named notes folder (decision 0017). */
 export type Space = { id: string; name: string; folder: string; vaultFile: string | null };
 /** The spaces in order; `active` is listed and edited in Notes, `primary` holds the Scratchpad. */
@@ -472,8 +472,8 @@ export const notesTrashEmpty = (chosen: number, ids: string[]) =>
 
 export type UnusedImages = { folderId: string; paths: string[] };
 export const notesUnusedImages = () => invoke<UnusedImages>("notes_unused_images");
-export const notesRecycleImages = (folderId: string, paths: string[]) =>
-  invoke<void>("notes_recycle_images", { folderId, paths });
+export const notesRecycleImages = (chosen: number, folderId: string, paths: string[]) =>
+  invoke<void>("notes_recycle_images", { chosen, folderId, paths });
 /**
  * Where a note made from a pasted image goes, for `notesCreateWithImage`, and `title`, what the
  * window it came from suggests naming it, if anything (untrusted).
@@ -658,7 +658,8 @@ export const floatingList = () => invoke<string[]>("floating_list");
 /** The notes post-its edit now; `onFloatingEditing` reports later changes. */
 export const floatingEditing = () => invoke<string[]>("floating_editing");
 /** Closes the floating windows showing `path`, an image or a note. */
-export const floatingClosePath = (path: string) => invoke<void>("floating_close_path", { path });
+export const floatingClosePath = (chosen: number, path: string) =>
+  invoke<void>("floating_close_path", { chosen, path });
 /** Rust tells `main` whenever the images and notes open floating windows show change. */
 export const onFloatingPaths = (handler: (paths: string[]) => void): Promise<UnlistenFn> =>
   listen<string[]>("floating-paths", (event) => handler(event.payload));
@@ -921,7 +922,8 @@ export const panelSetTabWheel = (mode: TabWheelMode) =>
 export type ScratchpadFolder = NotesFolder & { space: string; active: boolean };
 export const scratchpadFolder = () => invoke<ScratchpadFolder | null>("scratchpad_folder");
 /** As `notesTrust`, for the primary space's folder. */
-export const scratchpadTrust = () => invoke<ScratchpadFolder | null>("scratchpad_trust");
+export const scratchpadTrust = (space: string) =>
+  invoke<ScratchpadFolder | null>("scratchpad_trust", { space });
 export const scratchpadOpen = () => invoke<OpenNote>("scratchpad_open");
 /** `folder`: the primary space's folder the text was read from; refused once the primary is elsewhere. */
 export const scratchpadSave = (folder: string, content: string, base: string) =>

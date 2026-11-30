@@ -345,20 +345,24 @@ at the first or the active space.
   `active_space_id` under `SAVING`, counts the choice, forgets the Undo state and other memory of
   the folder before as when it leaves, resets the watch and preview, and reopens the target's
   windows on a new epoch.
+- A switch drains first: Notes runs every async action that writes files or what is shown from an
+  answer through `work` (`features/notes/drain.ts`). `changeFolder` and trust make the list inert,
+  so nothing new starts, wait for everything running, continuations included, then leave the editor
+  and call Rust; the list is read again after. A slow action delays the switch.
 - Every change of the folder or marker accepted (choosing, switching, trusting, also the primary
-  space's) is a choice: it takes `ISSUED` for writing, then `SAVING`, and counts in `CHOSEN`.
-  Every panel command that writes in the active folder carries the count read with the folder shown
-  (`Folder.choices`), taken as the action begins; `notes::issued` refuses it with `folderChanged`
-  once another choice came, and holds `ISSUED` for reading through the command, so a choice waits
-  for it and none spans one. Reads are not bound: the UI drops their late answers. Link rewrites
-  carry their folder token, captures and unused images their marker id, post-its their folder
-  identity and epoch, and the Scratchpad its folder path. A delete asks the shell about the
-  Recycle Bin before taking `ISSUED`, so a slow answer does not hold a switch.
-- Notes in the UI: `issue()` takes the count as an action begins, and its `still()` turns false as
-  soon as a switch starts; each continuation checks it before writing what is shown from an answer.
-  `notes-changed` carries the count its watcher started under (`watch.rs`), and the UI drops a
-  notice older than the folder it shows (`staleNotice`). A late listing restarts the watch only if
-  no choice came since, and a watcher still flushing for a folder no longer chosen emits nothing.
+  space's) is a choice: it takes `ISSUED` for writing, then `SAVING`, decides under them with the
+  space id the user confirmed (`FolderChanged` if it is no longer that one), and counts in
+  `CHOSEN`. As a backstop for anything not drained, every panel command that writes in the active
+  folder carries the count read with the folder shown (`Folder.choices`); `notes::issued` refuses it
+  once another choice came and holds `ISSUED` for reading through the command. Reads are not bound:
+  the UI drops their late answers by `generation`. Link rewrites carry their folder token, captures
+  their marker id, post-its their folder identity and epoch, and the Scratchpad its folder path.
+- `watch::monitor` applies a leave or return only under `issued` with the count read before it
+  looked, so a choice in between is never undone; trusting restarts the watch. `notes-changed`
+  carries the count its watcher started under, and the UI drops a notice older than the folder it
+  shows (`staleNotice`). A late listing restarts the watch only if no choice came since. The shell's
+  Recycle Bin answer is remembered only if no choice came while it was asked, and a delete only
+  reads it, asked before (`warm_bin`), never under `ISSUED`.
 - The Scratchpad lives in the primary space (`scratchpad_root`), opened and checked by its marker
   as `root` does and never created. While another space is active, `watch::scratchpad` watches only
   the primary's `.docdock`, not recursively, and `watch::monitor` polls its availability; both emit

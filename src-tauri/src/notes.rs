@@ -1031,11 +1031,27 @@ fn switch_folder(
 }
 /// The user confirms that the folder at the configured path is the notes folder, as choosing it again
 /// would, without leaving an editor whose text waits for it.
-pub fn trust(app: &AppHandle) -> Result<Option<Folder>, Error> {
+/// `space`: the space the user confirmed, refused (`FolderChanged`) if it is no longer the active one.
+pub fn trust(app: &AppHandle, space: &str) -> Result<Option<Folder>, Error> {
     // A choice: another folder may be accepted at the path, so what was issued on the one before
-    // is refused, and floating windows close first.
-    switch_folder(app, |config| trust_in(config, Which::Active))?;
+    // is refused, and floating windows close first. Decided under the choice's locks.
+    switch_folder(app, |config| {
+        if load(config).active_space_id.as_deref() != Some(space) {
+            return Err(Error::FolderChanged);
+        }
+        trust_in(config, Which::Id(space))
+    })?;
+    rewatch(app);
     folder(app)
+}
+/// Watches the active folder again after a trust, which stopped its watch, as a listing would.
+fn rewatch(app: &AppHandle) {
+    let choices = folder_choices();
+    let Ok(root) = root(app) else { return };
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    if folder_choices() == choices {
+        crate::watch::ensure(app, &root);
+    }
 }
 fn trust_in(config: &Path, which: Which) -> Result<(), Error> {
     let settings = load(config);
@@ -1073,6 +1089,13 @@ fn chosen_id(path: &Path) -> Result<Option<String>, Error> {
 fn choose_in(config: &Path, path: PathBuf) -> Result<(), Error> {
     edit(config, |settings| {
         let folder_id = chosen_id(&path)?;
+        if marker_taken(
+            settings,
+            folder_id.as_deref(),
+            settings.active_space_id.as_deref(),
+        ) {
+            return Err(Error::SpaceExists);
+        }
         match settings.active_space_id.clone() {
             Some(active) => {
                 let space = settings.space_mut(&active).ok_or(Error::UnknownSpace)?;
@@ -1186,6 +1209,9 @@ fn add_space_in(config: &Path, path: PathBuf) -> Result<(), Error> {
             return Err(Error::SpaceExists);
         }
         let folder_id = chosen_id(&path)?;
+        if marker_taken(settings, folder_id.as_deref(), None) {
+            return Err(Error::SpaceExists);
+        }
         settings.spaces.push(Space {
             id: new_space_id(),
             name: space_name(&path),
@@ -1194,6 +1220,15 @@ fn add_space_in(config: &Path, path: PathBuf) -> Result<(), Error> {
             vault_file: None,
         });
         Ok(())
+    })
+}
+/// Whether a space other than `except` records the marker id `id`: a folder copied with its
+/// `.docdock`, which would pass as that space's in every identity check.
+fn marker_taken(settings: &Settings, id: Option<&str>, except: Option<&str>) -> bool {
+    id.is_some_and(|id| {
+        settings.spaces.iter().any(|space| {
+            Some(space.id.as_str()) != except && space.folder_id.as_deref() == Some(id)
+        })
     })
 }
 /// Renames the space `id`; a blank name keeps the one it had.
@@ -1323,7 +1358,7 @@ fn search_other_spaces_in(config: &Path) -> OtherSpaces {
             }),
         }
     }
-    still_there(&settings, &mut answer);
+    still_there(&load(config), &mut answer);
     answer
 }
 /// A space that left once read, such as a vault locked while the other spaces were read, is answered
@@ -2451,7 +2486,7 @@ fn delete_folder_in(
 }
 pub fn delete_folder(app: &AppHandle, path: &str) -> Result<Removal, Error> {
     let root = root(app)?;
-    delete_folder_in(&root, path, recycler(bin_reachable(&root)))
+    delete_folder_in(&root, path, recycler(cached_reach(&root)))
 }
 /// Puts the pinned items of `relative`, a note or a folder, back as they were before its delete
 /// changed `_pinned.md` from `before` to `after`: in place if the list did not change since. A deleted
@@ -2730,7 +2765,7 @@ fn place_image(root: &Path, source: &Path, path: &str) -> Result<(), Error> {
 }
 pub fn delete_note(app: &AppHandle, path: &str) -> Result<Removal, Error> {
     let root = root(app)?;
-    let reaches = bin_reachable(&root);
+    let reaches = cached_reach(&root);
     delete_note_in(&root, path, recycler(reaches), |path| {
         if reaches {
             platform::recyclable(path)
@@ -3073,7 +3108,7 @@ pub fn purge_trash(app: &AppHandle) {
         };
         // The folder may lock or leave meanwhile: its handle is not held while the shell answers.
         drop(root);
-        remembered_reach(&real, platform::shell_addresses);
+        remembered_reach(&real, &CHOSEN, platform::shell_addresses);
     });
 }
 /// Whether the shell addresses the last folder it answered for, by its canonical path; forgotten
@@ -3082,8 +3117,15 @@ static SHELL_REACH: Mutex<Option<(PathBuf, bool)>> = Mutex::new(None);
 /// Whether the shell addresses the folder at the canonical `real`, asked through `ask` until it
 /// answers for sure, then remembered: a vault mounted by WinFsp takes about two seconds to refuse,
 /// and would on every delete. Not held while asking, so a delete elsewhere never waits for that.
-/// Without a sure answer, it is tried as before.
-fn remembered_reach(real: &Path, ask: impl FnOnce(&Path) -> Option<bool>) -> bool {
+/// Without a sure answer, it is tried as before. An answer that arrives after a folder choice
+/// (counted in `chosen`, `CHOSEN` outside tests) may be about another volume at the same path, and
+/// is not remembered.
+fn remembered_reach(
+    real: &Path,
+    chosen: &AtomicU64,
+    ask: impl FnOnce(&Path) -> Option<bool>,
+) -> bool {
+    let started = chosen.load(Ordering::SeqCst);
     {
         let known = SHELL_REACH.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((at, reaches)) = known.as_ref()
@@ -3095,14 +3137,29 @@ fn remembered_reach(real: &Path, ask: impl FnOnce(&Path) -> Option<bool>) -> boo
     let Some(reaches) = ask(real) else {
         return true;
     };
-    *SHELL_REACH.lock().unwrap_or_else(|e| e.into_inner()) = Some((real.to_owned(), reaches));
+    let mut known = SHELL_REACH.lock().unwrap_or_else(|e| e.into_inner());
+    if chosen.load(Ordering::SeqCst) == started {
+        *known = Some((real.to_owned(), reaches));
+    }
     reaches
+}
+/// `bin_reachable` from what the shell answered before (`warm_bin`), without asking it: a delete
+/// holds `ISSUED`, which a choice waits for. Unknown, it is tried as before.
+fn cached_reach(root: &Path) -> bool {
+    let Ok(real) = root.canonicalize() else {
+        return true;
+    };
+    let known = SHELL_REACH.lock().unwrap_or_else(|e| e.into_inner());
+    match known.as_ref() {
+        Some((at, reaches)) if *at == real => *reaches,
+        _ => true,
+    }
 }
 /// Whether a Recycle Bin may be reached from the notes folder: never where the shell cannot even
 /// address it, whose items go straight to the folder's own trash.
 fn bin_reachable(root: &Path) -> bool {
     root.canonicalize().map_or(true, |real| {
-        remembered_reach(&real, platform::shell_addresses)
+        remembered_reach(&real, &CHOSEN, platform::shell_addresses)
     })
 }
 /// `platform::recycle` for a notes folder, answering at once, as the shell would, that no Recycle
@@ -3366,23 +3423,32 @@ pub fn scratchpad_folder(app: &AppHandle) -> Result<Option<ScratchpadFolder>, Er
 }
 /// As `trust`, for the primary space's folder; floating windows close first only when it is the
 /// active space's.
-pub fn scratchpad_trust(app: &AppHandle) -> Result<Option<ScratchpadFolder>, Error> {
+/// `space`: the primary space the user confirmed; each branch checks it again under its locks.
+pub fn scratchpad_trust(app: &AppHandle, space: &str) -> Result<Option<ScratchpadFolder>, Error> {
     let settings = load(&config(app)?);
-    if settings.primary_space_id == settings.active_space_id {
-        trust(app)?;
+    if settings.active_space_id.as_deref() == Some(space) {
+        trust(app, space)?;
     } else {
-        accept_in(&config(app)?, Which::Primary, &CHOSEN)?;
-        // The active folder's watch speaks for the count before; the next listing starts another.
+        accept_in(&config(app)?, space, &CHOSEN)?;
+        // The active folder's watch speaks for the count before.
         crate::watch::stop();
+        rewatch(app);
     }
     scratchpad_folder(app)
 }
-/// Trusts the folder of a space other than the active one, which holds no listing or window, still
-/// as a choice: under `ISSUED` and `SAVING`, counted in `chosen` (`CHOSEN` outside tests).
-fn accept_in(config: &Path, which: Which, chosen: &AtomicU64) -> Result<(), Error> {
+/// Trusts the folder of the primary space `space` while another is active, which holds no listing
+/// or window, still as a choice: under `ISSUED` and `SAVING`, where `space` must still be the
+/// primary and not the active one, counted in `chosen` (`CHOSEN` outside tests).
+fn accept_in(config: &Path, space: &str, chosen: &AtomicU64) -> Result<(), Error> {
     let _issued = ISSUED.write().unwrap_or_else(|e| e.into_inner());
     let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-    trust_in(config, which)?;
+    let settings = load(config);
+    if settings.primary_space_id.as_deref() != Some(space)
+        || settings.active_space_id.as_deref() == Some(space)
+    {
+        return Err(Error::FolderChanged);
+    }
+    trust_in(config, Which::Id(space))?;
     chosen.fetch_add(1, Ordering::SeqCst);
     Ok(())
 }
@@ -7891,14 +7957,27 @@ mod tests {
         };
         let vault = Path::new(r"\?\UNC\test-vault\notes");
         let local = Path::new(r"\?\Z:\test-local\notes");
-        assert!(!remembered_reach(vault, ask(Some(false))));
-        assert!(!remembered_reach(vault, ask(Some(false))));
+        assert!(!remembered_reach(vault, &CHOSEN, ask(Some(false))));
+        assert!(!remembered_reach(vault, &CHOSEN, ask(Some(false))));
         assert_eq!(asked.get(), 1);
-        assert!(remembered_reach(local, ask(Some(true))));
+        assert!(remembered_reach(local, &CHOSEN, ask(Some(true))));
         assert_eq!(asked.get(), 2);
     }
     // Catches a folder missing for a moment, as during a rename, sending its later deletes to the
     // folder's own trash instead of the Recycle Bin.
+    // Catches the answer about the volume before a choice deciding the deletes in the next one,
+    // mounted at the same path.
+    #[test]
+    fn a_shell_answer_arriving_after_a_choice_is_not_remembered() {
+        let _turn = SHELL_REACH_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let chosen = AtomicU64::new(0);
+        let folder = Path::new("Z:/test-switched/notes");
+        assert!(!remembered_reach(folder, &chosen, |_| {
+            chosen.fetch_add(1, Ordering::SeqCst);
+            Some(false)
+        }));
+        assert!(remembered_reach(folder, &chosen, |_| Some(true)));
+    }
     #[test]
     fn an_unsure_shell_answer_is_not_remembered() {
         let _turn = SHELL_REACH_TESTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -7906,8 +7985,8 @@ mod tests {
             r"\?\Z:	est-renamed
 otes",
         );
-        assert!(remembered_reach(folder, |_| None));
-        assert!(!remembered_reach(folder, |_| Some(false)));
+        assert!(remembered_reach(folder, &CHOSEN, |_| None));
+        assert!(!remembered_reach(folder, &CHOSEN, |_| Some(false)));
     }
 
     #[test]
@@ -8276,9 +8355,52 @@ otes",
         fs::create_dir(&b).unwrap();
         let chosen = AtomicU64::new(7);
         let second = load(&settings).spaces[1].id.clone();
-        accept_in(&settings, Which::Id(&second), &chosen).unwrap();
+        assert_eq!(
+            accept_in(&settings, &second, &chosen),
+            Err(Error::FolderChanged),
+            "not the primary space"
+        );
+        edit(&settings, |s| {
+            s.primary_space_id = Some(second.clone());
+            Ok(())
+        })
+        .unwrap();
+        accept_in(&settings, &second, &chosen).unwrap();
         assert_eq!(chosen.load(Ordering::SeqCst), 8);
         assert!(space_root(&settings, Which::Id(&second)).is_ok());
+    }
+    // Catches a folder copied with its `.docdock` becoming a second space that passes as the first
+    // in every identity check.
+    #[test]
+    fn a_folder_carrying_another_space_marker_is_not_added() {
+        let t = Temp::new();
+        let a = t.0.join("a");
+        let (settings, _) = two_spaces(&t, &a);
+        let copy = t.0.join("copy");
+        fs::create_dir_all(copy.join(DERIVED)).unwrap();
+        fs::copy(
+            a.join(DERIVED).join(MARKER),
+            copy.join(DERIVED).join(MARKER),
+        )
+        .unwrap();
+        assert_eq!(add_space_in(&settings, copy), Err(Error::SpaceExists));
+        assert_eq!(load(&settings).spaces.len(), 2);
+    }
+    // Catches the first search of a space recorded before markers leaving it out, as still_there
+    // read the settings from before the search recorded its marker.
+    #[test]
+    fn a_space_whose_marker_a_search_adopts_is_searched() {
+        let t = Temp::new();
+        let (settings, b) = two_spaces(&t, &t.0.join("a"));
+        fs::write(b.join("other.md"), "other text").unwrap();
+        edit(&settings, |s| {
+            s.spaces[1].folder_id = None;
+            Ok(())
+        })
+        .unwrap();
+        let answer = search_other_spaces_in(&settings);
+        assert!(answer.skipped.is_empty());
+        assert!(other_space(&answer, "b").is_some());
     }
     // Catches a space whose vault locked once read, leaving a readable empty mount folder, being
     // answered as searched.

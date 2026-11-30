@@ -123,8 +123,19 @@ pub fn monitor(app: AppHandle) {
                 emit_scratchpad(&app);
             }
             last_primary = primary;
+            let observed = crate::notes::folder_choices();
             let now = crate::notes::folder_state(&app);
-            if let Some(change) = transition(last.as_ref(), now.as_ref()) {
+            let change = transition(last.as_ref(), now.as_ref());
+            // Applied only if no choice came since the state was read, under the lock a choice
+            // waits for: a switch meanwhile would have its new folder's watch and windows undone.
+            let applying = change
+                .as_ref()
+                .and_then(|_| crate::notes::issued(observed).ok());
+            if change.is_some() && applying.is_none() {
+                last = None;
+                continue;
+            }
+            if let Some(change) = change {
                 if change == Transition::Left {
                     stop();
                     crate::notes::forget_unavailable();
@@ -138,6 +149,7 @@ pub fn monitor(app: AppHandle) {
                 notify(&app);
                 emit_scratchpad(&app);
             }
+            drop(applying);
             last = now;
         }
     });

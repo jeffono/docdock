@@ -297,7 +297,7 @@ async function discardChanges() {
 async function trustFolder() {
   try {
     error = "";
-    const next = await scratchpadTrust();
+    const next = await scratchpadTrust(folder?.space ?? "");
     if (opened && dirty()) {
       folder = next;
       folderGone = null;

@@ -195,6 +195,8 @@ $effect(() => {
 let images = $state<UnusedImages | null>();
 let selected = $state<string[]>([]);
 let imageLoads = 0;
+/** The folder choices the shown images were listed under, which sending them away passes. */
+let imagesChosen = -1;
 function forgetImages(value: null | undefined) {
   imageLoads++;
   images = value;
@@ -202,9 +204,11 @@ function forgetImages(value: null | undefined) {
 }
 async function loadImages() {
   const load = ++imageLoads;
+  const listedUnder = chosen();
   try {
     const items = await notesUnusedImages();
     if (load !== imageLoads) return;
+    imagesChosen = listedUnder;
     const available = new Set(items.paths);
     selected =
       images?.folderId === items.folderId ? selected.filter((path) => available.has(path)) : [];
@@ -221,7 +225,7 @@ function recycleImages() {
   const paths = [...selected];
   void action(async () => {
     try {
-      await notesRecycleImages(folderId, paths);
+      await notesRecycleImages(imagesChosen, folderId, paths);
     } finally {
       if (section === "trash") await loadTrashSection();
     }

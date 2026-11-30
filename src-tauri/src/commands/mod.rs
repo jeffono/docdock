@@ -310,8 +310,8 @@ pub async fn notes_choose(
     crate::notes::choose(&app, &requests)
 }
 #[tauri::command(async)]
-pub fn notes_trust(app: AppHandle) -> Result<Option<crate::notes::Folder>, Error> {
-    crate::notes::trust(&app)
+pub fn notes_trust(app: AppHandle, space: String) -> Result<Option<crate::notes::Folder>, Error> {
+    crate::notes::trust(&app, &space)
 }
 /// The notes, and the subfolders left out because they could not be read, for a discreet notice.
 #[tauri::command(async)]
@@ -553,9 +553,11 @@ pub fn notes_unused_images(app: AppHandle) -> Result<crate::notes::UnusedImages,
 #[tauri::command(async)]
 pub fn notes_recycle_images(
     app: AppHandle,
+    chosen: u64,
     folder_id: String,
     paths: Vec<String>,
 ) -> Result<(), Error> {
+    let _issued = crate::notes::issued(chosen)?;
     let result = crate::notes::recycle_images(&app, &folder_id, &paths);
     // A batch can move some images before a later move fails.
     crate::watch::notify(&app);
@@ -891,8 +893,10 @@ pub fn floating_editing() -> Vec<String> {
 }
 /// Closes the floating windows showing `path`, as their own close button would.
 #[tauri::command(async)]
-pub fn floating_close_path(app: AppHandle, path: String) {
+pub fn floating_close_path(app: AppHandle, chosen: u64, path: String) -> Result<(), Error> {
+    let _issued = crate::notes::issued(chosen)?;
     crate::floating::close_path(&app, &path);
+    Ok(())
 }
 
 // A floating window's commands: each acts only on its caller, named by its own window, never by
@@ -1220,8 +1224,11 @@ pub fn scratchpad_folder(app: AppHandle) -> Result<Option<crate::notes::Scratchp
     crate::notes::scratchpad_folder(&app)
 }
 #[tauri::command(async)]
-pub fn scratchpad_trust(app: AppHandle) -> Result<Option<crate::notes::ScratchpadFolder>, Error> {
-    crate::notes::scratchpad_trust(&app)
+pub fn scratchpad_trust(
+    app: AppHandle,
+    space: String,
+) -> Result<Option<crate::notes::ScratchpadFolder>, Error> {
+    crate::notes::scratchpad_trust(&app, &space)
 }
 #[tauri::command(async)]
 pub fn scratchpad_open(app: AppHandle) -> Result<crate::notes::OpenNote, Error> {

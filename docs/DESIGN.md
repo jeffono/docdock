@@ -769,7 +769,7 @@ tab label.
   Enter or leaving it; blank keeps the old name), quiet Move up, Move down and Remove; "Primary" and
   "Active" tags in the selected style; the folder path; for the active space, the unavailable notice
   and Unlock; the vault file. Actions: Choose folder (active space only), Make primary, Choose file
-  and Clear for the vault. Add space below picks a folder and adds it last without switching; with
+  and Clear for the vault. Add space below picks a folder and adds it last without switching (a folder that is already a space, or a copy of one carrying its `.docdock/folder-id`, says "This folder is already a space."); with
   no space yet, the hint and Choose folder instead. Remove is disabled for the active and primary
   spaces (its tooltip says why) and asks first, saying the folder and notes stay. Make primary asks
   only when the current or new primary may already hold a Scratchpad file, saying each space keeps
