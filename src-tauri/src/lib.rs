@@ -78,6 +78,7 @@ pub fn run() {
         commands::spaces_set_primary,
         commands::spaces_has_scratchpad,
         commands::spaces_switch,
+        commands::notes_search_other_spaces,
         updates::exit_ready,
         updates::update_status,
         updates::update_check,

@@ -1235,6 +1235,90 @@ pub fn space_has_scratchpad(app: &AppHandle, id: &str) -> Result<bool, Error> {
         }),
     )
 }
+/// A note of a space other than the active one, for one cross-space search (decision 0017).
+#[derive(Serialize, Debug, PartialEq)]
+pub struct OtherNote {
+    path: String,
+    name: String,
+    modified: u64,
+    created: u64,
+    /// `None` when the note cannot be read as the active space's search reads it (too large, not
+    /// UTF-8, outside the folder): as there, only its name is searchable.
+    text: Option<String>,
+}
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceNotes {
+    space_id: String,
+    space_name: String,
+    notes: Vec<OtherNote>,
+}
+/// A space not searched, and why; never read, so nothing of it is known but its name.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedSpace {
+    space_id: String,
+    space_name: String,
+    reason: Availability,
+}
+#[derive(Serialize, Debug, PartialEq, Default)]
+pub struct OtherSpaces {
+    spaces: Vec<SpaceNotes>,
+    skipped: Vec<SkippedSpace>,
+}
+/// Reads every note of each space but the active one, for the UI to match once and drop. Only a
+/// folder that is available and passes its marker check is listed and read, with the listing and
+/// reading rules of the active space; any other is reported as skipped, and never created. Nothing
+/// is kept once this answers.
+fn search_other_spaces_in(config: &Path) -> OtherSpaces {
+    let settings = load(config);
+    let mut answer = OtherSpaces::default();
+    for space in &settings.spaces {
+        if settings.active_space_id.as_deref() == Some(&space.id) {
+            continue;
+        }
+        let read = open_chosen(config, &space.id, &space.folder, space.folder_id.as_deref())
+            .and_then(|held| {
+                let root = Root {
+                    path: space.folder.clone(),
+                    _held: held,
+                };
+                space_notes(&root).map_err(|_| Availability::Unavailable)
+            });
+        match read {
+            Ok(notes) => answer.spaces.push(SpaceNotes {
+                space_id: space.id.clone(),
+                space_name: space.name.clone(),
+                notes,
+            }),
+            Err(reason) => answer.skipped.push(SkippedSpace {
+                space_id: space.id.clone(),
+                space_name: space.name.clone(),
+                reason,
+            }),
+        }
+    }
+    answer
+}
+/// The notes `list` finds in `root`, each read as `read_resolved` reads a note.
+fn space_notes(root: &Root) -> Result<Vec<OtherNote>, Error> {
+    let listing = list(root)?;
+    let real = root.real()?;
+    Ok(listing
+        .notes
+        .into_iter()
+        .map(|note| OtherNote {
+            text: read_resolved_note(&real, &note.path).ok(),
+            path: note.path,
+            name: note.name,
+            modified: note.modified,
+            created: note.created,
+        })
+        .collect())
+}
+pub fn search_other_spaces(app: &AppHandle) -> Result<OtherSpaces, Error> {
+    Ok(search_other_spaces_in(&config(app)?))
+}
 pub(crate) fn markdown(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("md"))
@@ -7983,5 +8067,83 @@ otes",
         let upper = PathBuf::from(b.to_string_lossy().to_uppercase());
         assert_eq!(add_space_in(&settings, upper), Err(Error::SpaceExists));
         assert_eq!(load(&settings).spaces.len(), 2);
+    }
+
+    fn other_space<'a>(answer: &'a OtherSpaces, folder: &str) -> Option<&'a SpaceNotes> {
+        answer
+            .spaces
+            .iter()
+            .find(|space| space.space_name == folder)
+    }
+    // Catches cross-space search reading the active space, which the index already covers, or
+    // leaving a note out that the active space's search would find.
+    #[test]
+    fn other_spaces_search_reads_every_other_space_but_never_the_active_one() {
+        let t = Temp::new();
+        let a = t.0.join("a");
+        let (settings, b) = two_spaces(&t, &a);
+        fs::write(a.join("active.md"), "active text").unwrap();
+        fs::create_dir(b.join("sub")).unwrap();
+        fs::write(b.join("sub").join("other.md"), "other text").unwrap();
+        let answer = search_other_spaces_in(&settings);
+        assert!(other_space(&answer, "a").is_none());
+        assert!(answer.skipped.is_empty());
+        let notes = &other_space(&answer, "b").unwrap().notes;
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].path, "sub/other.md");
+        assert_eq!(notes[0].text.as_deref(), Some("other text"));
+    }
+    // Catches a locked, replaced or deleted space being read or created by a search (0009, 0017).
+    #[test]
+    fn other_spaces_search_skips_unavailable_missing_and_unrecognized_spaces_without_creating_them()
+    {
+        let t = Temp::new();
+        let (settings, b) = two_spaces(&t, &t.0.join("a"));
+        let missing = t.0.join("missing");
+        let locked = t.0.join("vault").join("notes");
+        for folder in [&missing, &locked] {
+            fs::create_dir_all(folder).unwrap();
+            add_space_in(&settings, folder.clone()).unwrap();
+        }
+        fs::remove_dir_all(&missing).unwrap();
+        fs::remove_dir_all(t.0.join("vault")).unwrap();
+        // Another folder at b's path, as a locked vault's mount point can show.
+        fs::remove_dir_all(&b).unwrap();
+        fs::create_dir(&b).unwrap();
+        fs::write(b.join("plain.md"), "old plaintext").unwrap();
+        let answer = search_other_spaces_in(&settings);
+        assert!(answer.spaces.is_empty());
+        let reasons: Vec<_> = answer
+            .skipped
+            .iter()
+            .map(|space| (space.space_name.as_str(), space.reason))
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                ("b", Availability::Unrecognized),
+                ("missing", Availability::Missing),
+                ("notes", Availability::Unavailable),
+            ]
+        );
+        assert!(!exists(&missing));
+        assert!(!exists(&t.0.join("vault")));
+        assert!(!exists(&b.join(DERIVED)));
+    }
+    // Catches an oversize note reaching the UI whole, or hiding the rest of its space.
+    #[test]
+    fn other_spaces_search_leaves_out_the_text_of_an_oversize_note_as_the_active_space_does() {
+        let t = Temp::new();
+        let (settings, b) = two_spaces(&t, &t.0.join("a"));
+        let large = vec![b'x'; MAX_NOTE_BYTES as usize + 1];
+        fs::write(b.join("large.md"), large).unwrap();
+        fs::write(b.join("small.md"), "small").unwrap();
+        let answer = search_other_spaces_in(&settings);
+        let notes = &other_space(&answer, "b").unwrap().notes;
+        let texts: Vec<_> = notes
+            .iter()
+            .map(|note| (note.path.as_str(), note.text.as_deref()))
+            .collect();
+        assert_eq!(texts, [("large.md", None), ("small.md", Some("small"))]);
     }
 }

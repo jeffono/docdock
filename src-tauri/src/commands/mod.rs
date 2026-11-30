@@ -73,6 +73,12 @@ pub fn spaces_set_primary(app: AppHandle, id: String) -> Result<crate::notes::Sp
 pub fn spaces_has_scratchpad(app: AppHandle, id: String) -> Result<bool, Error> {
     crate::notes::space_has_scratchpad(&app, &id)
 }
+/// Reads the notes of every other available, recognized space for one search; `async`, as reading
+/// a large or offline space can take seconds.
+#[tauri::command(async)]
+pub fn notes_search_other_spaces(app: AppHandle) -> Result<crate::notes::OtherSpaces, Error> {
+    crate::notes::search_other_spaces(&app)
+}
 /// Switches the active space as choosing its folder would; the UI leaves editors first, as for
 /// `notes_choose`.
 #[tauri::command(async)]
