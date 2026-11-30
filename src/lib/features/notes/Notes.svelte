@@ -131,7 +131,7 @@ import {
   insideFolder,
 } from "./grouping";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
-import { type LinkRewrite, movedLinks, revertedLinks } from "./links";
+import { type LinkRewrite, movedLinks, notePath, revertedLinks } from "./links";
 import {
   arrowScroll,
   buildList,
@@ -420,6 +420,11 @@ let leftovers = $state<Leftover[]>([]);
 let pinned = $state<Pinned>({ version: "", items: [], restorable: false });
 /** Path of the one expanded card, or "". Kept until collapsed or another card expands. */
 let expanded = $state("");
+/** A link can reveal a card hidden by the current search or a collapsed group. */
+let followed = $state<{ path: string; query: string }>();
+const linkedCard = $derived(
+  followed?.path === expanded && followed.query === query ? expanded : "",
+);
 /** Chosen with the arrows or the mouse; "" means the default for the query. */
 let selection = $state("");
 /** Raw text of the notes shown as preview or expanded. */
@@ -740,6 +745,7 @@ const model = $derived.by(() => {
     expanded,
     kept,
     editing,
+    following: !!linkedCard,
     now: new Date(groupingDay),
     completing: completionItems.length ? completionContext : null,
   });
@@ -832,6 +838,7 @@ const listRows = $derived(
     headings,
     $grouping === "folder" && !query.trim() ? folders : undefined,
     collapsedGroups,
+    linkedCard,
   ),
 );
 const noteKeys = $derived(browser || intent !== null || !ready ? [] : navKeys(model, listRows));
@@ -1304,6 +1311,7 @@ async function setLevel(card: Card, level: Level) {
       if (!(await leaveEditor())) return;
       if (edited) path = leftPath;
     }
+    if (level === "line" || path !== followed?.path) followed = undefined;
     selection = path;
     if (level === "expanded") expanded = path;
     else if (expanded === path) expanded = "";
@@ -2874,11 +2882,16 @@ function openSystemLink(url: URL) {
 }
 
 /** A click on a link in reading content; true if it was one. */
-function linkClick(event: MouseEvent, note = false): boolean {
+function linkClick(event: MouseEvent, note?: string): boolean {
   if (event.type === "auxclick" && event.button !== 1) return false;
-  const link = (event.target as Element).closest("a[href]");
+  const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
   if (!link) return false;
   event.preventDefault();
+  if (link.dataset.noteLink !== undefined) {
+    if (note && linkAction(event, true) === "here")
+      void followNoteLink(note, link.dataset.noteLink).catch(linkError);
+    return true;
+  }
   const href = link.getAttribute("href") ?? "";
   if (href.startsWith("#")) {
     if (event.type === "auxclick") return true;
@@ -2897,7 +2910,38 @@ function linkClick(event: MouseEvent, note = false): boolean {
 }
 
 let linkMenu: Menu;
-let menuLink = $state<{ href: string; url: URL }>();
+let menuLink = $state.raw<{ href: string; url: URL } | { href: string; note: string }>();
+
+async function followNoteLink(source: string, href: string, epoch?: number) {
+  const since = generation;
+  if (!ready || choosing) return;
+  const path = notePath(href, source);
+  if (!path) return;
+  if (!noteCard(path)) {
+    warning = t("link.noteMissing");
+    return;
+  }
+  if (!(await leaveEditor())) return;
+  if (
+    epoch !== undefined &&
+    (!(await floatingEditCurrent(epoch)) || !floatingPaths.has(normalizePath(source)))
+  )
+    return;
+  if (since !== generation || !ready || choosing) return;
+  const card = noteCard(path);
+  if (!card) {
+    warning = t("link.noteMissing");
+    return;
+  }
+  if (warning === t("link.noteMissing")) warning = "";
+  followed = { path: card.hit.path, query };
+  await setLevel(card, "expanded");
+  await tick();
+  if (since === generation && expanded === card.hit.path) {
+    list?.focus({ preventScroll: true });
+    reveal(card.hit.path);
+  }
+}
 
 function closeLinkMenu() {
   if (!menuLink) return;
@@ -2910,9 +2954,11 @@ async function openLinkMenu(
   href: string,
   from: HTMLElement,
   at?: { x: number; y: number },
+  note?: string,
 ) {
   const url = systemLink(href);
-  if (!url) return;
+  const target = note ? { href, note } : url ? { href, url } : undefined;
+  if (!target) return;
   event.preventDefault();
   event.stopPropagation();
   if (!at) {
@@ -2922,9 +2968,9 @@ async function openLinkMenu(
         ? { x: event.clientX, y: event.clientY }
         : { x: rect.left, y: rect.bottom };
   }
-  menuLink = { href, url };
+  menuLink = target;
   await tick();
-  if (menuLink?.url === url && from.isConnected) linkMenu.show({ at, from });
+  if (menuLink === target && from.isConnected) linkMenu.show({ at, from });
 }
 
 let imageMenu: Menu;
@@ -3056,7 +3102,14 @@ function noteCard(path: string): Card | undefined {
  * post-it's, and a post-it must still show `path`, so a note renamed meanwhile, or another note that
  * took its old name, is never acted on.
  */
-export async function noteAction({ path, epoch, action }: NoteRequest) {
+export async function noteAction({ path, epoch, action, href }: NoteRequest) {
+  if (action === "followLink" || action === "copyLink") {
+    if (!href || !(await floatingEditCurrent(epoch)) || !floatingPaths.has(normalizePath(path)))
+      return;
+    if (action === "followLink") return followNoteLink(path, href, epoch);
+    if (notePath(href, path)) await clipboardWrite(href);
+    return;
+  }
   if (action !== "edit") {
     if (!(await floatingEditCurrent(epoch))) return;
     if (!floatingPaths.has(normalizePath(path))) return;
@@ -3659,9 +3712,14 @@ onMount(() => {
 <Menu bind:this={linkMenu} label={t("link.menu")} ontoggle={(open) => { if (!open) menuLink = undefined; }}>
   {#if menuLink}
     {@const target = menuLink}
-    <button role="menuitem" tabindex="-1" onclick={() => openSystemLink(target.url)}>{t("link.openBrowser")}</button>
-    {#if target.url.protocol !== "mailto:"}
-      <button role="menuitem" tabindex="-1" onclick={() => void openPage(target.url.href).catch(linkError)}>{t("link.openHere")}</button>
+    {#if "note" in target}
+      <button role="menuitem" tabindex="-1" onclick={() => void followNoteLink(target.note, target.href).catch(linkError)}>{t("link.openNote")}</button>
+    {:else}
+      {@const url = target.url}
+      <button role="menuitem" tabindex="-1" onclick={() => openSystemLink(url)}>{t("link.openBrowser")}</button>
+      {#if url.protocol !== "mailto:"}
+        <button role="menuitem" tabindex="-1" onclick={() => void openPage(url.href).catch(linkError)}>{t("link.openHere")}</button>
+      {/if}
     {/if}
     <button role="menuitem" tabindex="-1" onclick={() => void clipboardWrite(target.href).catch(linkError)}>{t("link.copy")}</button>
   {/if}
@@ -3747,6 +3805,7 @@ onMount(() => {
       onlinkexternal={openSystemLink}
       onlinkmenu={openLinkMenu}
       tags={() => [...folderIndex.index.values()].flatMap((entry) => entry.tags)}
+      linkChoices={() => notes.map(({ path, name }) => ({ path, title: folderIndex.index.get(path)?.title ?? name }))}
       ondiscard={() => {
         const path = selected;
         selected = "";
@@ -4007,8 +4066,11 @@ onMount(() => {
             onpreview={() => setLevel(card, "preview")}
             onpin={() => pinOrUnpin(card)}
             onedit={(start) => (edited ? leaveEditor() : edit(card.hit.path, start))}
-            onlink={(event) => linkClick(event, true)}
-            onlinkmenu={openLinkMenu}
+            onlink={(event) => linkClick(event, card.hit.path)}
+            onlinkmenu={(event, href, from) => {
+              const internal = from.dataset.noteLink;
+              return openLinkMenu(event, internal ?? href, from, undefined, internal === undefined ? undefined : card.hit.path);
+            }}
             onimagemenu={openImageMenu}
             onimagefloat={toggleFloating}
             onfloat={() => toggleNoteFloating(card)}

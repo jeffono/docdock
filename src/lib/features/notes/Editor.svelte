@@ -12,6 +12,7 @@ import { DateSession } from "./frontmatter-dates";
 import { imageInsertion } from "./image-paste";
 import { keepInPlace } from "./keep-in-place";
 import MarkdownEditor from "./MarkdownEditor.svelte";
+import type { LinkChoice } from "./note-completion";
 import { loadNoteOrder, recordFrontmatterDates } from "./order-store";
 import type { EditStart } from "./reading-position";
 
@@ -25,6 +26,7 @@ let {
   onlinkexternal,
   onlinkmenu,
   tags,
+  linkChoices,
   start,
 }: {
   path: string;
@@ -44,6 +46,7 @@ let {
   ) => void;
   /** The folder's tags, offered while typing them in the frontmatter. */
   tags: () => string[];
+  linkChoices: () => LinkChoice[];
   /** Where a double click on the reading view asked to start. */
   start?: EditStart;
 } = $props();
@@ -438,6 +441,7 @@ onMount(() => {
     label={t("editor.label")}
     {path}
     {tags}
+    {linkChoices}
     {onleave}
     onblur={() => queueMicrotask(() => void saving.flush())}
     onchange={(next) => {

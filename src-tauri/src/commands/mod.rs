@@ -865,9 +865,10 @@ pub fn float_set_collapsed(window: tauri::WebviewWindow, collapsed: bool) -> Res
 pub fn float_note_action(
     window: tauri::WebviewWindow,
     action: crate::dock::NoteAction,
+    href: Option<String>,
     requests: State<'_, Sender<Request>>,
 ) -> Result<(), Error> {
-    crate::floating::note_action(window.label(), action, &requests)
+    crate::floating::note_action(window.label(), action, href, &requests)
 }
 /// Whether the post-it's note is pinned, for its card menu.
 #[tauri::command(async)]

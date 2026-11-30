@@ -446,13 +446,21 @@ export type NoteAction =
   | "move"
   | "archive"
   | "addDates"
-  | "delete";
+  | "delete"
+  | "followLink"
+  | "copyLink";
 /**
  * A post-it asks the panel to run `action` on its note `path`, from the notes folder of floating
  * windows' `epoch`: `floatingEditCurrent` tells whether that folder is still the configured one.
- * `summoned`: the panel took focus for it (all but `pin` and `unpin`), so the UI shows the notes.
+ * `summoned`: the panel took focus to show the notes. Link actions carry the relative destination.
  */
-export type NoteRequest = { path: string; epoch: number; action: NoteAction; summoned: boolean };
+export type NoteRequest = {
+  path: string;
+  epoch: number;
+  action: NoteAction;
+  summoned: boolean;
+  href?: string;
+};
 export const onPanelNote = (handler: (request: NoteRequest) => void): Promise<UnlistenFn> =>
   listen<NoteRequest>("panel-note", (event) => handler(event.payload));
 
@@ -679,8 +687,8 @@ export const floatSetTextScale = (scale: number) => invoke<void>("float_set_text
 export const floatSetCollapsed = (collapsed: boolean) =>
   invoke<void>("float_set_collapsed", { collapsed });
 /** Asks the panel to run `action` on a post-it's note, as for its card ("Open in panel": `edit`). */
-export const floatNoteAction = (action: NoteAction) =>
-  invoke<void>("float_note_action", { action });
+export const floatNoteAction = (action: NoteAction, href?: string) =>
+  invoke<void>("float_note_action", { action, href });
 /** Whether a post-it's note is pinned, for its card menu. */
 export const floatPinned = () => invoke<boolean>("float_pinned");
 /** Moves the window with the pointer; call while the primary button is down. */

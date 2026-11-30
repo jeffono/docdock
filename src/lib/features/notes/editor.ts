@@ -26,6 +26,7 @@ import { formattingKeymap, inList } from "./formatting";
 import { formattingBar } from "./formatting-bar";
 import { frontmatterEnabled, liveFormatting } from "./live-formatting";
 import { markdownExtensions } from "./markdown";
+import { type LinkChoice, noteCompletion } from "./note-completion";
 import { noteSearch, noteSearchKeymap } from "./note-search";
 import { addPropertyShortcut, propertyCompletion } from "./properties";
 import { slashCompletion } from "./slash-commands";
@@ -61,6 +62,7 @@ export type EditorOptions = {
   frontmatter?: boolean;
   leaveOnCtrlE?: boolean;
   placeholder?: string;
+  linkChoices?: () => LinkChoice[];
 };
 
 export function editorExtensions(
@@ -75,7 +77,11 @@ export function editorExtensions(
   return [
     frontmatterEnabled.of(frontmatter),
     autocompletion({
-      override: frontmatter ? [propertyCompletion(tags), slashCompletion] : [slashCompletion],
+      override: [
+        ...(frontmatter ? [propertyCompletion(tags)] : []),
+        slashCompletion,
+        ...(options.linkChoices ? [noteCompletion(options.linkChoices)] : []),
+      ],
       icons: false,
       // Commands read as interface text; property keys and tags stay monospace like the YAML.
       optionClass: (completion) => (completion.type === "command" ? "cm-command-option" : ""),

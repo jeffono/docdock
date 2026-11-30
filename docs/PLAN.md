@@ -17,7 +17,8 @@ before starting, since it edits notes the user did not touch:
 1. Pure rules in `links.ts`: `inboundLinks(text, notePath, moves)` rewrites relative Markdown links
    and images whose target resolves to a moved note, or to any path below a moved folder, keeping
    anchors, titles, percent-encoding and link style; never touches external, absolute or
-   unresolved links. One function serves rename, move, archive/unarchive and folder move.
+   unresolved links. One function serves rename, move, archive/unarchive and folder move; it
+   resolves destinations with `notePath`.
 2. Finding referrers: scan every note in the folder (`_archived/` included, `.docdock/` excluded)
    off the main thread, with `read_resolved` and `MAX_NOTE_BYTES`, returning only the notes whose
    links resolve to a moved path; drop the read text afterwards (0009).

@@ -101,6 +101,21 @@ describe("sections", () => {
     const kept = buildList({ ...base, hits: [], expanded: "x.md", kept: gone });
     expect(kept.notes).toMatchObject([{ gone: true, level: "expanded" }]);
   });
+
+  it("keeps a linked note visible even when the search and a closed group hide it", () => {
+    const path = "closed/destination.md";
+    const model = buildList({
+      ...base,
+      query: "source",
+      expanded: path,
+      kept: { ...hit(path), gone: false },
+      following: true,
+    });
+    const visible = rows(model, "", new Map(), ["closed"], new Set(["folder:closed"]), path);
+    expect(visible.find((row) => row.key === `note:${path}`)).toMatchObject({
+      entry: { level: "expanded", hit: { path } },
+    });
+  });
 });
 
 describe("edited card", () => {

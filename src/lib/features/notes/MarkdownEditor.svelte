@@ -15,6 +15,7 @@ import { editorLinkAt, editorLinkClick } from "./editor-links";
 import { linkAction, linkMenuKey } from "./link-actions";
 import { notePath } from "./live-formatting";
 import NoteStats from "./NoteStats.svelte";
+import type { LinkChoice } from "./note-completion";
 import { diskReload, exactText, rawHistory, rawText } from "./reload";
 import { learned, type Misspelling, spelling } from "./spelling";
 import { loadSpelling, spellingOn } from "./spelling-store";
@@ -32,6 +33,7 @@ let {
   stats = true,
   copy = clipboardWrite,
   tags = () => [],
+  linkChoices,
   onleave = () => {},
   onblur,
   onchange,
@@ -58,6 +60,7 @@ let {
   copy?: (text: string) => Promise<void>;
   /** The folder's tags, offered while typing them in the frontmatter. */
   tags?: () => string[];
+  linkChoices?: () => LinkChoice[];
   onleave?: () => void;
   onblur?: () => void;
   onchange?: (raw: string) => void;
@@ -241,7 +244,12 @@ function extensions() {
       },
       untrack(() => label),
       tags,
-      { frontmatter: withFrontmatter, leaveOnCtrlE: withCtrlE, placeholder: placeholderText },
+      {
+        frontmatter: withFrontmatter,
+        leaveOnCtrlE: withCtrlE,
+        placeholder: placeholderText,
+        linkChoices,
+      },
     ),
   ];
 }

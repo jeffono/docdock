@@ -3,6 +3,7 @@
 import type { SyntaxNode } from "@lezer/common";
 import { noteAssetUrl } from "./asset-url";
 import { codeLanguage, codeSpans } from "./code-colors";
+import { notePath } from "./links";
 import { MADE_NAME } from "./list";
 import {
   alertKind,
@@ -55,6 +56,7 @@ type Tag =
 type Attrs = {
   class?: string;
   href?: string;
+  "data-note-link"?: string;
   title?: string;
   src?: string;
   alt?: string;
@@ -503,15 +505,14 @@ class Renderer {
         const label = this.inline(node, marks[0]?.to ?? node.from, marks[1]?.from ?? node.to);
         const target = linkTarget(node, this.slice, this.defs);
         if (!target) return [this.slice(node.from, node.to)];
-        const href = safeHref(target.url);
+        const internal = this.note !== null && notePath(target.url, this.note);
+        const href = internal ? "#" : safeHref(target.url);
+        const attrs: Attrs = target.title
+          ? { href: href ?? undefined, title: target.title }
+          : { href: href ?? undefined };
+        if (internal) attrs["data-note-link"] = target.url;
         return href
-          ? [
-              this.at(
-                el("a", target.title ? { href, title: target.title } : { href }, label),
-                marks[0]?.to ?? node.from,
-                marks[1]?.from ?? node.to,
-              ),
-            ]
+          ? [this.at(el("a", attrs, label), marks[0]?.to ?? node.from, marks[1]?.from ?? node.to)]
           : label;
       }
       case "Image": {
@@ -590,6 +591,13 @@ function toDom(content: Content[], doc: Document = document): DocumentFragment {
     if (attrs.class) node.className = attrs.class;
     if (attrs.id) node.id = attrs.id;
     if (attrs.href) node.setAttribute("href", attrs.href);
+    if (attrs["data-note-link"]) {
+      node.dataset.noteLink = attrs["data-note-link"];
+      // Keep the anchor keyboard-accessible without letting any view navigate to its destination.
+      node.addEventListener("click", (event) => event.preventDefault());
+      node.addEventListener("auxclick", (event) => event.preventDefault());
+      node.draggable = false;
+    }
     if (attrs.title !== undefined) node.title = attrs.title;
     if (attrs.type) node.setAttribute("type", attrs.type);
     if (attrs.loading) node.setAttribute("loading", attrs.loading);

@@ -85,6 +85,8 @@ export function buildList(input: {
   kept: (Hit & { gone: boolean }) | null;
   /** The expanded card is being edited: whatever the search or `_pinned.md` say, it stays a card. */
   editing: boolean;
+  /** Following a link keeps the expanded destination visible through the current search. */
+  following?: boolean;
   now?: Date;
   completing?: QueryCompletion | null;
 }): ListModel {
@@ -101,7 +103,7 @@ export function buildList(input: {
     ? filters.text.toLocaleLowerCase().split(/\s+/).filter(Boolean)
     : [];
   const keptCard = (pinned: boolean): Card | null => {
-    if (!kept || !(editing || (kept.gone && !pinned))) return null;
+    if (!kept || !(editing || input.following || (kept.gone && !pinned))) return null;
     const { gone, ...hit } = kept;
     return { hit, pinned, level: "expanded", gone };
   };
@@ -182,8 +184,9 @@ export function rows(
   headings: ReadonlyMap<string, DateGroup | FolderGroup> = new Map(),
   folders?: string[],
   collapsed: ReadonlySet<string> = new Set(),
+  revealed = "",
 ): Row[] {
-  return collapseRows(groupRows(model, editing, headings, folders), collapsed, editing);
+  return collapseRows(groupRows(model, editing, headings, folders), collapsed, editing || revealed);
 }
 
 function groupRows(
@@ -235,8 +238,8 @@ function groupRows(
   ];
 }
 
-/** Collapse only grouped notes; pins and an active editor remain mounted. */
-export function collapseRows(source: Row[], collapsed: ReadonlySet<string>, editing = ""): Row[] {
+/** Collapse only grouped notes; pins and the note explicitly revealed remain mounted. */
+export function collapseRows(source: Row[], collapsed: ReadonlySet<string>, revealed = ""): Row[] {
   const result: Row[] = [];
   let dateClosed = false;
   // Only folders with a visible header can hide descendants: otherwise nothing could expand them.
@@ -271,7 +274,7 @@ export function collapseRows(source: Row[], collapsed: ReadonlySet<string>, edit
             !insideFolder(next.group.folder, group.folder))
         )
           break;
-        if ("entry" in next && !isMissing(next.entry) && next.entry.hit.path !== editing) hidden++;
+        if ("entry" in next && !isMissing(next.entry) && next.entry.hit.path !== revealed) hidden++;
       }
       dateClosed = !("folder" in group) && closed;
       result.push({ ...row, collapsed: closed, hidden: closed ? hidden : 0 });
@@ -279,7 +282,7 @@ export function collapseRows(source: Row[], collapsed: ReadonlySet<string>, edit
       "entry" in row &&
       !isMissing(row.entry) &&
       !row.entry.pinned &&
-      row.entry.hit.path !== editing &&
+      row.entry.hit.path !== revealed &&
       (dateClosed ||
         (groupedFolders &&
           closedFolders.some((parent) => insideFolder(folderOf(entryKey(row.entry)), parent))))
