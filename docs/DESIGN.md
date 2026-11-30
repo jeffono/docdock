@@ -221,7 +221,8 @@ notes differ only in section and starting state.
   notes at any depth (pinned included) or completely empty ones, not for folders holding only other
   files, and never for `_archived` or its folders. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
   `--space-3` inset on hover, focus or selection, accent when selected. A label's menu (right click,
-  Shift+F10, Menu key) has "Delete folder" (see "Deleting").
+  Shift+F10, Menu key) has "Add dates", "Move folder" (Ctrl+M, see "Moving") and "Delete folder" (see
+  "Deleting").
 - **Collapsing groups:** click, Enter or Space toggles a selected folder or date label; Right expands
   and Left collapses. The triangle points right when collapsed and down when expanded, at the same
   size; collapsed labels keep it visible and show the total hidden note count muted at the right.
@@ -293,17 +294,33 @@ notes differ only in section and starting state.
   the title is also written to the frontmatter. A note still named `Untitled` or `Untitled N` is named
   on leaving the editor from the frontmatter title, else a first heading, else its first words.
 - **Card menu:** right click on a note card, Shift+F10 or the Menu key opens Rename (F2), Pin or Unpin
-  (Ctrl+D), Move (Ctrl+M), Archive (Unarchive for an archived note), a separator and Delete
-  (Ctrl+Delete), shortcuts muted at the right. At the
-  pointer, or under the header from the keyboard. Text fields, the editor and selected reading text
-  keep the native menu; web pins and missing items have none.
+  (Ctrl+D), Move (Ctrl+M), Archive (Unarchive for an archived note), "Open as floating window" (or
+  "Close floating window"), "Add dates" for a note missing them, a separator and Delete
+  (Ctrl+Delete), shortcuts muted at the right. At the pointer, or under the header from the
+  keyboard. A post-it has the same menu (see "Floating notes"). Text fields, the editor and
+  selected reading text keep the native menu; web pins and missing items have none.
 - **Moving:** Move, or Ctrl+M from the search bar or list, opens a picker placed and dimmed as a
   dialog: "Move “title”", a focused field and a fixed-height list of "Root folder" and every folder,
   filtered as typed, with a check on the note's own folder; "Create folder “name”" with a plus icon
   ends the list when none matches, and `/` nests. Arrows and the pointer move the highlight, Enter or
   a click takes it, Esc or the scrim cancels. The note keeps its file name (or " 2"), stays selected,
-  and an edited note stays in its editor. Folders a move leaves empty stay. `_archived` and its
+  and an edited note stays in its editor. Folders a move leaves empty stay. An amber `Notice` with a
+  folder icon, a neutral Undo and a quiet close says "“title” moved to “folder”." and behaves as the
+  delete notice; Undo, until the panel hides, takes the note back to its folder (" 2" if its name was
+  taken meanwhile, the folder created again if removed) with its pinned items and floating window,
+  and its links as they were, unless it was edited since: then only its links are pointed back. It
+  selects the note. A note moved away or replaced by another since is not taken: an error says Undo
+  can no longer take it back, and the notice closes. `_archived` and its
   folders are not listed, nor offered to create: Archive and Unarchive take notes there.
+- **Moving a folder:** "Move folder", or Ctrl+M on a selected folder label, opens the same picker,
+  "Move “path”", without the folder itself and its subfolders. The folder goes whole with its notes,
+  images and subfolders, keeps its name (or " 2"), and its label stays selected. A note inside being
+  edited leaves editing first; one edited in a post-it blocks the move, as for Delete folder. So does
+  a note or folder deleted from inside whose Undo is still possible: the error says to close the
+  notice and hide the panel first. Its pinned items, collapsed groups and floating windows follow.
+  Links between its notes keep working and its notes' links to other places are rewritten; links in
+  other notes to it are not. The notice, with a folder icon, says "Folder “name” moved to “parent”."
+  and Undo takes it back as a note's.
 - **Archiving** ([0016](decisions/0016-archived-notes.md)): Archive moves the note to the same folders
   under `_archived/` at the root, Unarchive back (" 2" and so on when the name is taken), as Move
   does, creating missing folders. Archiving unpins the note and closes its post-it. A note edited in a
@@ -326,7 +343,7 @@ notes differ only in section and starting state.
   “title” and its 2 images. They stay in the trash for 30 days (Preferences)." They actually move
   after the panel hides and the note left open is saved, if no note uses them by then: until then
   Undo needs nothing for them, and one that cannot go stays in place, under "Unused images". It leaves after 10 seconds in sight, or when
-  closed, undone or replaced; time stops while hovered, focused or hidden. To be noticed, it slides
+  closed, undone or replaced; time stops while hovered, focused, hidden or under the Move picker. To be noticed, it slides
   down and fades in over two `--duration`, then Undo pulses twice (accent outline, selected
   background, five `--duration` each); with reduced motion it appears at once with that look. Undo
   brings back the note and its pinned items and selects it; otherwise selection moves to the next
@@ -367,7 +384,7 @@ notes differ only in section and starting state.
 | Enter                     | Toggle a group, expand the selected item, run "Create", or remove a missing pinned item                     |
 | Delete                    | Remove the selected missing pinned item                                                                     |
 | Ctrl+Delete               | Delete the selected note; outside text fields                                                               |
-| Ctrl+M                    | Move the selected note to a folder; from the search bar or the list                                         |
+| Ctrl+M                    | Move the selected note or folder to a folder; from the search bar or the list                               |
 | Shift+F10 / Menu          | Open the selected note or folder menu                                                                       |
 | Space                     | Toggle a selected group; on a focused grid thumbnail, show or hide it beside the panel                      |
 | Ctrl+Enter                | Create a note with the exact typed text                                                                     |
@@ -642,10 +659,15 @@ writing history to disk.
   "Waiting for the notes folder; your changes are kept." offers "Discard changes"; with nothing
   unsaved the window just goes, as others do. Ctrl+wheel sizes the
   text in 10% steps from 50% to 300%, kept with the window, and Ctrl+double-click returns it to
-  100%. Links read as links but open nothing, and outside editing nothing in it takes focus. It follows edits and
-  renames as they happen; a note moved or deleted outside its sight leaves only "This note was
-  moved or deleted." in the middle of the sheet until it returns, and is forgotten at the next
-  start.
+  100%. Links read as links but open nothing, and outside editing nothing in it takes focus. A
+  right click outside the editor opens the note's card menu at the pointer, with the same items
+  and rules but no shortcuts; a collapsed post-it first expands to make room, as for opacity, and
+  moving the pointer off the window closes the menu. "Close floating window" closes the post-it as
+  its Close does. Pin and Unpin act without opening the panel; the other items open it, which acts
+  as from the card: Rename in its editor, Move with its picker, Archive and Delete with their
+  notice and Undo, Add dates with its report. It follows edits and renames as they happen; a note
+  moved or deleted outside its sight leaves only "This note was moved or deleted." in the middle of
+  the sheet until it returns, and is forgotten at the next start.
 - Code: inline code and blocks use the recessed `--color-bg` with `--radius-sm`; inline code has
   `--space-1` at each side; blocks have `--space-2` vertical and `--space-3` horizontal padding and a
   `--color-line` border. The editor frames code lines, fences included while visible, as one block.

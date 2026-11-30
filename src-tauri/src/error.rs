@@ -73,6 +73,14 @@ pub enum Error {
     PinnedChanged,
     /// The new name is taken, or the note changed since it was read; nothing moved.
     RenameConflict,
+    /// A note inside the folder is being edited, in the panel or a post-it; nothing moved.
+    FolderEditing,
+    /// A note or folder deleted from inside the folder can still come back with Undo, which needs it
+    /// where it was; nothing moved.
+    FolderUndoPending,
+    /// Undo of a move: the item is no longer at the path the move left it, or another took that path
+    /// since; nothing moved.
+    MovedSince,
     /// A folder name Windows would not keep as typed, a hidden one, or one that leaves the folder.
     InvalidFolderName,
     /// A file, not a folder, already has the name `name`.

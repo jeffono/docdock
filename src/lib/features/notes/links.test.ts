@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { movedLinks } from "./links";
+import { movedLinks, revertedLinks } from "./links";
 import { imageUrl } from "./markdown";
 
 describe("movedLinks", () => {
@@ -64,5 +64,61 @@ describe("movedLinks spelling", () => {
   it("leaves a frontmatter after a byte order mark alone", () => {
     const text = '\uFEFF---\ntitle: "[x](a.md)"\n---\n[y](b.md)\n';
     expect(movedLinks(text, "n.md", "s/n.md")).toBe(text.replace("(b.md)", "(../b.md)"));
+  });
+});
+
+describe("movedLinks with its folder", () => {
+  const folder = { from: "a/b", to: "x/b 2" };
+
+  it("keeps links inside the moved folder, and repoints those through its old name", () => {
+    const text = "[c](c.md) ![](attachments/i.png) [d](sub/d.md) [self](../b/c.md)";
+    expect(movedLinks(text, "a/b/n.md", "x/b 2/n.md", folder)).toBe(
+      "[c](c.md) ![](attachments/i.png) [d](sub/d.md) [self](c.md)",
+    );
+    expect(movedLinks("[up](../c.md)", "a/b/sub/n.md", "x/b 2/sub/n.md", folder)).toBe(
+      "[up](../c.md)",
+    );
+  });
+
+  it("points links that leave the folder at the same files from its new place", () => {
+    const text = "[o](../o.md) ![](../../attachments/i.png) [bb](../bb/n.md)";
+    expect(movedLinks(text, "a/b/n.md", "x/b 2/n.md", folder)).toBe(
+      "[o](../../a/o.md) ![](../../attachments/i.png) [bb](../../a/bb/n.md)",
+    );
+  });
+
+  it("matches the folder ignoring case", () => {
+    expect(movedLinks("[c](../../B/c.md)", "a/b/sub/n.md", "x/b 2/sub/n.md", folder)).toBe(
+      "[c](../c.md)",
+    );
+  });
+});
+
+describe("revertedLinks", () => {
+  // Moving back recomputes "./a.png" as "a.png": only the text kept from before spells it as written.
+  const before = "![](./a.png) [o](../o.md)";
+  const moved = movedLinks(before, "x/n.md", "y/z/n.md");
+  const rewrite = { before, after: moved, path: "x/n.md" };
+
+  it("restores the exact text from before the move while the note holds what the move wrote", () => {
+    expect(movedLinks(moved, "y/z/n.md", "x/n.md")).not.toBe(before);
+    expect(revertedLinks(moved, rewrite, "y/z/n.md", "x/n.md")).toBe(before);
+  });
+
+  it("recomputes the links of a note edited since, keeping the edit", () => {
+    const edited = `${moved}\nAdded later.`;
+    expect(revertedLinks(edited, rewrite, "y/z/n.md", "x/n.md")).toBe(
+      "![](a.png) [o](../o.md)\nAdded later.",
+    );
+  });
+
+  it("points the text from before at the folder's free name when its own was taken", () => {
+    const before = "[c](../b/c.md) [o](../o.md)";
+    const moved = movedLinks(before, "a/b/n.md", "x/b/n.md", { from: "a/b", to: "x/b" });
+    const rewrite = { before, after: moved, path: "a/b/n.md", folder: "a/b" };
+    const back = { from: "x/b", to: "a/b 2" };
+    expect(revertedLinks(moved, rewrite, "x/b/n.md", "a/b 2/n.md", back)).toBe(
+      "[c](c.md) [o](../o.md)",
+    );
   });
 });

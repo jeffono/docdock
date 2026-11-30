@@ -147,7 +147,7 @@ const en = {
   "shortcut.enter": "Open selected item or create note",
   "shortcut.delete": "Remove missing pinned item",
   "shortcut.deleteNote": "Delete selected note, outside text fields",
-  "shortcut.move": "Move selected note to a folder, outside the editor",
+  "shortcut.move": "Move selected note or folder to a folder, outside the editor",
   "shortcut.menu": "Open the selected note's menu",
   "shortcut.imagePreview": "Show or hide the focused image beside the panel",
   "shortcut.create": "Create note from typed text",
@@ -301,9 +301,14 @@ const en = {
   "move.folders": "Folders",
   "move.root": "Root folder",
   "move.create": "Create folder “{folder}”",
+  "move.done": "“{title}” moved to “{folder}”.",
   "move.linksKept":
     "The note moved, but it changed meanwhile, so its links still point from the old folder.",
   "dialog.cancel": "Cancel",
+  "moveFolder.menu": "Move folder",
+  "moveFolder.done": "Folder “{title}” moved to “{folder}”.",
+  "moveFolder.linksKept":
+    "The folder moved, but some of its notes changed meanwhile, so their links still point from the old folder.",
   "deleteFolder.menu": "Delete folder",
   "delete.done": "“{title}” moved to the Recycle Bin.",
   "archive.done": "“{title}” archived.",
@@ -526,6 +531,11 @@ const en = {
     "This item is no longer in the trash: it was restored or deleted, perhaps on another computer.",
   "error.pinnedNotRestored":
     "The note was restored, but the pinned list could not follow; pin it again.",
+  "error.folderEditing": "A note in this folder is being edited; finish editing and try again.",
+  "error.folderUndoPending":
+    "Undo can still bring back an item deleted from this folder, and needs the folder where it is. Close the notice and hide the panel, then move it.",
+  "error.movedSince":
+    "It was moved or replaced since it moved here, so Undo can no longer take it back.",
   "error.invalidUrl": "Invalid address: {detail}",
   "error.searchPathInvalid": "These search terms would change the path of your custom search URL.",
   "error.urlNotAllowed": "Address not allowed: {url}",
@@ -691,7 +701,7 @@ const ptBR: Record<MessageKey, string> = {
   "shortcut.enter": "Abrir item selecionado ou criar nota",
   "shortcut.delete": "Remover item fixado ausente",
   "shortcut.deleteNote": "Excluir a nota selecionada, fora de campos de texto",
-  "shortcut.move": "Mover a nota selecionada para uma pasta, fora do editor",
+  "shortcut.move": "Mover a nota ou pasta selecionada para uma pasta, fora do editor",
   "shortcut.menu": "Abrir o menu da nota selecionada",
   "shortcut.imagePreview": "Mostrar ou ocultar a imagem em foco ao lado do painel",
   "shortcut.create": "Criar nota com o texto digitado",
@@ -847,9 +857,14 @@ const ptBR: Record<MessageKey, string> = {
   "move.folders": "Pastas",
   "move.root": "Pasta raiz",
   "move.create": "Criar pasta “{folder}”",
+  "move.done": "“{title}” movida para “{folder}”.",
   "move.linksKept":
     "A nota foi movida, mas mudou nesse meio-tempo; seus links ainda partem da pasta antiga.",
   "dialog.cancel": "Cancelar",
+  "moveFolder.menu": "Mover pasta",
+  "moveFolder.done": "A pasta “{title}” foi movida para “{folder}”.",
+  "moveFolder.linksKept":
+    "A pasta foi movida, mas algumas notas mudaram nesse meio-tempo; seus links ainda partem da pasta antiga.",
   "deleteFolder.menu": "Excluir pasta",
   "delete.done": "“{title}” foi para a Lixeira.",
   "archive.done": "“{title}” arquivada.",
@@ -1079,6 +1094,11 @@ const ptBR: Record<MessageKey, string> = {
     "Este item não está mais na lixeira: foi restaurado ou excluído, talvez em outro computador.",
   "error.pinnedNotRestored":
     "A nota foi restaurada, mas a lista de fixados não acompanhou; fixe-a de novo.",
+  "error.folderEditing": "Uma nota desta pasta está em edição; termine a edição e tente de novo.",
+  "error.folderUndoPending":
+    "Desfazer ainda pode trazer de volta um item excluído desta pasta e precisa dela onde está. Feche o aviso e oculte o painel, depois mova a pasta.",
+  "error.movedSince":
+    "Foi movido ou substituído depois de chegar aqui, então Desfazer não pode mais levá-lo de volta.",
   "error.invalidUrl": "Endereço inválido: {detail}",
   "error.searchPathInvalid":
     "Esses termos de busca alterariam o caminho da sua URL de busca personalizada.",

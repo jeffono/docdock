@@ -26,8 +26,9 @@ pub use self::clipboard::{
     ClipboardHandle, ClipboardSnapshot, start_worker as start_clipboard_worker, write_private_text,
 };
 pub use self::files::{
-    MAX_NAME, delete_on_close, final_path, fit_name, hold_ancestry, hold_directory, move_new,
-    open_exclusive, open_folder, open_plain_file, replace_file,
+    MAX_NAME, delete_on_close, file_id, final_path, fit_name, hold_ancestry, hold_directory,
+    in_use, move_new, open_exclusive, open_folder, open_plain_file, open_to_move, rename_open,
+    replace_file,
 };
 pub use self::guard::guard;
 pub use self::memory::set_memory_low;

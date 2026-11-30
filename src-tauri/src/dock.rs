@@ -101,9 +101,9 @@ pub enum Request {
     },
     /// Hides the post-it drag ghost once the spawned floating window has rendered its first frame.
     FinishDragHandoff(DragHandoffEnd),
-    /// A post-it asks to edit its note: the panel takes focus, as with the shortcut, and opens the
-    /// note in its editor.
-    EditNote(EditNoteRequest),
+    /// A post-it asks the panel to act on its note: to edit it ("Open in panel") or an item of its
+    /// card menu. The panel takes focus, as with the shortcut, unless the action needs no panel.
+    Note(NoteRequest),
 }
 
 /// Which pending drag handoff may dismiss the ghost window.
@@ -185,12 +185,38 @@ struct SearchRequest {
     toggle: bool,
 }
 
-/// The note `path` a post-it asks the panel to edit, from the notes folder of floating windows'
-/// `epoch`: the panel drops it once that epoch ends (`floating::edit_current`).
+/// What a post-it asks the panel to do with its note: "Open in panel" (`Edit`) or an item of the
+/// card menu, which the panel runs as for the note's card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoteAction {
+    Edit,
+    Rename,
+    Pin,
+    Unpin,
+    Move,
+    Archive,
+    AddDates,
+    Delete,
+}
+
+impl NoteAction {
+    /// Pinning shows in the post-it's own menu; the others need the panel's editor, folder picker
+    /// or notice (with Undo, or a report), so the panel takes focus for them.
+    fn summons(self) -> bool {
+        !matches!(self, Self::Pin | Self::Unpin)
+    }
+}
+
+/// The `action` a post-it asks the panel to run on its note `path`, from the notes folder of
+/// floating windows' `epoch`: the panel drops it once that epoch ends (`floating::edit_current`).
+/// `summoned`: the panel took focus for it, so the UI shows the notes.
 #[derive(Debug, Clone, Serialize)]
-pub struct EditNoteRequest {
+pub struct NoteRequest {
     pub path: String,
     pub epoch: u64,
+    pub action: NoteAction,
+    pub summoned: bool,
 }
 
 /// Logical width within the limits of this monitor.
@@ -606,7 +632,11 @@ impl Dock {
                 }
                 Action::None
             }
-            Request::EditNote(request) => {
+            Request::Note(request) if !request.action.summons() => {
+                let _ = self.app.emit_to("main", "panel-note", request);
+                Action::None
+            }
+            Request::Note(mut request) => {
                 self.drag_handoff = None;
                 self.cancel_note_drag(true);
                 self.hide_preview();
@@ -614,7 +644,8 @@ impl Dock {
                 let action = self.panel.step(Input::Shortcut { dialog }, now);
                 self.apply(action);
                 if action == Action::Summon {
-                    let _ = self.app.emit_to("main", "panel-edit-note", request);
+                    request.summoned = true;
+                    let _ = self.app.emit_to("main", "panel-note", request);
                 }
                 Action::None
             }
@@ -1446,6 +1477,17 @@ pub fn handle_tuning() -> handle::Tuning {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A name the UI sends that Rust does not know fails the post-it's command, silently.
+    #[test]
+    fn note_actions_take_the_names_ipc_ts_sends() {
+        for name in [
+            "edit", "rename", "pin", "unpin", "move", "archive", "addDates", "delete",
+        ] {
+            let json = format!("\"{name}\"");
+            assert!(serde_json::from_str::<NoteAction>(&json).is_ok(), "{name}");
+        }
+    }
 
     fn monitor(left: i32, right: i32) -> Monitor {
         let bounds = Rect {

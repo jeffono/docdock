@@ -1,6 +1,7 @@
 //! Local note storage and validation.
 pub mod archive;
 pub mod backfill;
+pub mod folder_move;
 use crate::attachments;
 use crate::dock::{Request, Side};
 use crate::error::Error;
@@ -17,7 +18,7 @@ use std::{
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
     sync::{
-        Mutex,
+        Mutex, RwLock, RwLockReadGuard,
         atomic::{AtomicU64, Ordering},
         mpsc::Sender,
     },
@@ -891,6 +892,7 @@ pub fn shown_change(root: &Path, path: &Path) -> bool {
 /// permission or `System Volume Information` at a drive root, hides only what it holds: it is
 /// answered instead of failing the walk. `dir` itself failing is an error.
 fn walk(dir: &Path, visit: &mut impl FnMut(&fs::DirEntry, bool)) -> Result<Vec<PathBuf>, Error> {
+    let _reading = reading();
     let mut skipped = Vec::new();
     walk_entries(fs::read_dir(dir)?, visit, &mut skipped)?;
     Ok(skipped)
@@ -1052,6 +1054,7 @@ fn read_resolved(
     limit: fn(u64) -> Result<(), Error>,
 ) -> Result<(PathBuf, Vec<u8>), Error> {
     let target = resolve_below(real, relative, allowed)?;
+    let _reading = reading();
     let mut file = platform::open_plain_file(&target)?;
     if platform::final_path(&file)? != target {
         return Err(Error::OutsideFolder);
@@ -1096,6 +1099,7 @@ fn read_many(root: &Path, paths: &[String]) -> Vec<NoteText> {
     let Ok(root) = root.canonicalize() else {
         return Vec::new();
     };
+    let _reading = reading();
     paths
         .iter()
         .filter_map(|relative| {
@@ -1114,6 +1118,118 @@ pub fn texts(app: &AppHandle, paths: &[String]) -> Result<Vec<NoteText>, Error> 
 }
 /// Serializes saves so the conflict check and the write are not interleaved within the app.
 static SAVING: Mutex<()> = Mutex::new(());
+/// The app's own reads below the notes folder: listing, notes and images. Windows refuses to rename a
+/// folder while a handle is open below it (`ERROR_ACCESS_DENIED`, on NTFS as on a vault mounted by
+/// WinFsp), and reads that a save sets off, such as the listing and texts reread on its change event
+/// or the images of the card it leaves, overlap a move started right after. A move takes this for
+/// writing once it holds `SAVING`, so it waits for those reads and holds new ones back. Readers take
+/// it only around the disk access, without taking any other lock meanwhile, and never twice.
+static READING: RwLock<()> = RwLock::new(());
+fn reading() -> RwLockReadGuard<'static, ()> {
+    READING.read().unwrap_or_else(|e| e.into_inner())
+}
+/// The longest pause between the attempts of `patiently`; they add up to about 1.5 s.
+const MOVE_PATIENCE: Duration = Duration::from_millis(800);
+/// Runs `attempt` again for a moment while it fails as `retry` accepts, such as while another process
+/// still has the item, or a file below the folder, open: a scanner or indexer opening the note just
+/// saved, or a vault's file system still closing it.
+fn patiently<T>(
+    mut attempt: impl FnMut() -> io::Result<T>,
+    retry: impl Fn(&io::Error) -> bool,
+) -> io::Result<T> {
+    let mut pause = Duration::from_millis(50);
+    loop {
+        match attempt() {
+            Err(error) if pause <= MOVE_PATIENCE && retry(&error) => {
+                thread::sleep(pause);
+                pause *= 2;
+            }
+            done => return done,
+        }
+    }
+}
+/// A note or folder the app moves, open from its checks to its rename (`platform::open_to_move`), so
+/// no other process can put another item in its place meanwhile. `id`: its file identity, `None` if
+/// it cannot be read.
+struct Held {
+    file: fs::File,
+    id: Option<String>,
+}
+/// Opens the note or folder at `path` for its move. With `undo`, the identity the move it takes back
+/// answered, it must still be that item, as the app's own saves since left it (`MOVED`):
+/// `MovedSince` if it is not, or if nothing is at `path`.
+fn hold_moved(path: &Path, folder: bool, undo: Option<&str>) -> Result<Held, Error> {
+    let file = patiently(|| platform::open_to_move(path, folder), platform::in_use);
+    let file = match file {
+        Err(error) if undo.is_some() && error.kind() == io::ErrorKind::NotFound => {
+            return Err(Error::MovedSince);
+        }
+        file => file?,
+    };
+    let id = platform::file_id(&file).ok();
+    if let Some(answered) = undo
+        && (id.is_none() || id != moved_identity(answered))
+    {
+        return Err(Error::MovedSince);
+    }
+    Ok(Held { file, id })
+}
+/// The bytes of a held note, read through its handle.
+fn read_held(held: &Held) -> Result<Vec<u8>, Error> {
+    too_large(held.file.metadata()?.len())?;
+    let mut bytes = Vec::new();
+    (&held.file).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+/// Renames the held note or folder at `from` to `to`, while no read of the app's own is open
+/// (`READING`), never over anything: a taken name is never retried, a case-only change is.
+fn rename_held(held: &Held, from: &Path, to: &Path) -> io::Result<()> {
+    let _reads = READING.write().unwrap_or_else(|e| e.into_inner());
+    patiently(
+        || platform::rename_open(&held.file, to),
+        |error| platform::in_use(error) && (!exists(to) || same_name(from, to)),
+    )
+}
+/// A note or folder moved in this panel session, for the Undo of its move: the identity the move
+/// answered, and the one it has now. A save replaces the note's file (`ReplaceFileW`), which gives it
+/// another; the app's own saves follow it here (`resaved`), so their Undo still finds the note, while
+/// a file another app put in its place is never taken for it.
+struct Moved {
+    answered: String,
+    now: String,
+}
+static MOVED: Mutex<Vec<Moved>> = Mutex::new(Vec::new());
+fn moved() -> std::sync::MutexGuard<'static, Vec<Moved>> {
+    MOVED.lock().unwrap_or_else(|e| e.into_inner())
+}
+/// Remembers the item a move just took, with its identity `id`, under `SAVING`; not if the panel
+/// session the move began in (`session`) ended meanwhile, since `forget_deleted` already cleared it.
+fn remember_moved(id: &str, session: u64) {
+    // Held while inserting, so `forget_deleted` cannot clear in between.
+    let trash = deleted();
+    if trash.session != session {
+        return;
+    }
+    let mut moved = moved();
+    moved.retain(|m| m.answered != id);
+    moved.push(Moved {
+        answered: id.to_owned(),
+        now: id.to_owned(),
+    });
+}
+/// The identity now of the item whose move answered `answered`, if it is still remembered.
+fn moved_identity(answered: &str) -> Option<String> {
+    moved()
+        .iter()
+        .find(|m| m.answered == answered)
+        .map(|m| m.now.clone())
+}
+/// A save of the app's own replaced the file `old` with `new`.
+fn resaved(old: &str, new: &str) {
+    for m in moved().iter_mut().filter(|m| m.now == old) {
+        m.now = new.to_owned();
+    }
+}
 /// Counts the folders chosen, under `SAVING`, so work that started on the folder before a choice
 /// can tell once it holds the lock.
 static CHOSEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1212,12 +1328,26 @@ fn replace_note(target: &Path, content: &[u8], base: &str) -> Result<Saved, Erro
     };
     let backup = sibling(target, BACKUP_SUFFIX).map_err(fail)?;
     let temp = write_temp(target, content).map_err(fail)?;
+    // A moved note keeps its Undo across the save: only read while one is remembered (`MOVED`).
+    let identity = |path: &Path| {
+        platform::open_plain_file(path)
+            .and_then(|file| platform::file_id(&file))
+            .ok()
+    };
+    let tracked = !moved().is_empty();
+    let fresh = tracked.then(|| identity(&temp)).flatten();
     if let Err(e) = replace(target, &temp, &backup) {
         // Still ours: the target never took it.
         let _ = fs::remove_file(&temp);
         return Err(e);
     }
-    settle(target, &backup, content, base)
+    // The backup is the file replaced, its bytes and identity, until `settle` decides.
+    let replaced = tracked.then(|| identity(&backup)).flatten();
+    let saved = settle(target, &backup, content, base);
+    if let (Ok(Saved::Saved { .. }), Some(old), Some(new)) = (&saved, replaced, fresh) {
+        resaved(&old, &new);
+    }
+    saved
 }
 /// `ReplaceFileW` with its failures undone. `ERROR_UNABLE_TO_REMOVE_REPLACED` and
 /// `ERROR_UNABLE_TO_MOVE_REPLACEMENT` (with a backup name) leave every file under its own name;
@@ -1323,11 +1453,18 @@ fn rename_note_in(
     if Path::new(from).parent() != Path::new(to).parent() {
         return Err(Error::InvalidPath);
     }
-    relocate(root, from, to, base, title)
+    relocate(root, from, to, base, title, None).map(|_| ())
 }
-/// Moves the note `from` to `to`, in another folder that exists and is not hidden, keeping the link
-/// text of its pinned items. See `relocate`.
-fn move_note_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Error> {
+/// Moves the note `from` to `to`, in another folder that is not hidden, keeping the link text of its
+/// pinned items. See `relocate`. The folder must exist, unless this is the Undo of a move (`undo`):
+/// then the missing folders are created inside `root`, as Unarchive does.
+fn move_note_in(
+    root: &Path,
+    from: &str,
+    to: &str,
+    base: &str,
+    undo: Option<&str>,
+) -> Result<Option<String>, Error> {
     let folder = Path::new(to).parent().unwrap_or(Path::new(""));
     let hidden = folder
         .components()
@@ -1337,64 +1474,86 @@ fn move_note_in(root: &Path, from: &str, to: &str, base: &str) -> Result<(), Err
         return Err(Error::InvalidPath);
     }
     // An empty new title never replaces a link text.
-    relocate(root, from, to, base, ("", ""))
+    relocate(root, from, to, base, ("", ""), undo)
 }
 /// Moves the note `from` to `to`, never over another file: a taken name answers `RenameConflict`, as
 /// do a note that no longer holds `base` and a path a deleted note reserves. A case-only change renames
 /// the same file. Pinned items of `from` follow it; `title` is the old and new title for their link
-/// text. If they cannot, the answer is `PinnedNotRenamed`: the note is moved all the same.
+/// text. If they cannot, the answer is `PinnedNotRenamed`: the note is moved all the same. `undo` and
+/// the answer as for `relocate_file`.
 fn relocate(
     root: &Path,
     from: &str,
     to: &str,
     base: &str,
     title: (&str, &str),
-) -> Result<(), Error> {
-    relocate_file(root, from, to, base, false)?;
+    undo: Option<&str>,
+) -> Result<Option<String>, Error> {
+    let moved = relocate_file(root, from, to, base, undo.is_some(), undo)?;
     // The move happened: a failure here must say so, since `from` no longer exists to retry.
     edit_pinned(root, |text| pinned::rename(text, from, to, title)).map_err(|_| {
         eprintln!("[move] pinned items not moved");
         Error::PinnedNotRenamed {
             path: to.to_owned(),
         }
-    })
+    })?;
+    Ok(moved)
 }
 /// The file part of `relocate`, under the save lock, leaving pinned items as they are. With `create`,
-/// missing folders above `to` are created inside `root` once the note is known to hold `base`.
-fn relocate_file(root: &Path, from: &str, to: &str, base: &str, create: bool) -> Result<(), Error> {
+/// missing folders above `to` are created inside `root` once the note is known to hold `base`. The
+/// note is held open from its checks to its rename (`hold_moved`), so the file checked is the one
+/// moved. Answers its identity, for the Undo of this move, which passes it as `undo`: only that note
+/// goes back, as the app's saves left it, never another that took its path (`MovedSince`).
+fn relocate_file(
+    root: &Path,
+    from: &str,
+    to: &str,
+    base: &str,
+    create: bool,
+    undo: Option<&str>,
+) -> Result<Option<String>, Error> {
     let (source, target) = (checked(from, markdown)?, checked(to, markdown)?);
     let pinned = |path: &Path| path.as_os_str().eq_ignore_ascii_case(PINNED);
     if pinned(source) || pinned(target) {
         return Err(Error::InvalidPath);
     }
-    {
-        let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-        if reserved(root, to) {
-            return Err(Error::RenameConflict);
-        }
-        let source = resolve(root, from, markdown)?;
-        let _held = hold_ancestry(source.parent().ok_or(Error::InvalidPath)?)?;
-        if version(&read_bytes(&source)?) != base {
-            return Err(Error::RenameConflict);
-        }
-        let parent = target.parent().ok_or(Error::InvalidPath)?;
-        if create {
-            ensure_folders(&root.canonicalize()?, parent)?;
-        }
-        let (folder, _held_target) = hold_folder(root, parent)?;
-        let target = folder.join(target.file_name().ok_or(Error::InvalidPath)?);
-        // Without replacing, `MoveFileExW` refuses a taken name and allows a case-only change.
-        if target != source
-            && let Err(error) = platform::move_new(&source, &target)
-        {
-            return Err(if exists(&target) && !same_name(&source, &target) {
-                Error::RenameConflict
-            } else {
-                error.into()
-            });
-        }
+    let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    let session = deleted().session;
+    if reserved(root, to) {
+        return Err(Error::RenameConflict);
     }
-    Ok(())
+    let source = resolve(root, from, markdown).map_err(|error| {
+        if undo.is_some() && !exists(&root.join(from)) {
+            Error::MovedSince
+        } else {
+            error
+        }
+    })?;
+    let _held = hold_ancestry(source.parent().ok_or(Error::InvalidPath)?)?;
+    let note = hold_moved(&source, false, undo)?;
+    if version(&read_held(&note)?) != base {
+        return Err(Error::RenameConflict);
+    }
+    let parent = target.parent().ok_or(Error::InvalidPath)?;
+    if create {
+        ensure_folders(&root.canonicalize()?, parent)?;
+    }
+    let (folder, _held_target) = hold_folder(root, parent)?;
+    let target = folder.join(target.file_name().ok_or(Error::InvalidPath)?);
+    // Without replacing, the rename refuses a taken name and allows a case-only change.
+    if target != source
+        && let Err(error) = rename_held(&note, &source, &target)
+    {
+        return Err(if exists(&target) && !same_name(&source, &target) {
+            Error::RenameConflict
+        } else {
+            error.into()
+        });
+    }
+    if let Some(id) = &note.id {
+        remember_moved(id, session);
+    }
+    Ok(note.id)
 }
 /// An existing folder below `root`, or `root` itself for an empty path, held with its ancestry while
 /// the handles live. The path as named is held, not its canonical form: a link at any level, even one
@@ -1421,15 +1580,22 @@ pub fn rename_note(
     follow(&root, from, to, &renamed);
     renamed
 }
-pub fn move_note(app: &AppHandle, from: &str, to: &str, base: &str) -> Result<(), Error> {
+/// Moves a note as `move_note_in` does, its collapsed state following it.
+pub fn move_note(
+    app: &AppHandle,
+    from: &str,
+    to: &str,
+    base: &str,
+    undo: Option<&str>,
+) -> Result<Option<String>, Error> {
     let root = root(app)?;
-    let moved = move_note_in(&root, from, to, base);
+    let moved = move_note_in(&root, from, to, base, undo);
     follow(&root, from, to, &moved);
     moved
 }
 /// Collapsed pinned state inside the notes folder follows a moved note.
-fn follow(root: &Path, from: &str, to: &str, result: &Result<(), Error>) {
-    if matches!(result, Ok(()) | Err(Error::PinnedNotRenamed { .. })) {
+fn follow<T>(root: &Path, from: &str, to: &str, result: &Result<T, Error>) {
+    if matches!(result, Ok(_) | Err(Error::PinnedNotRenamed { .. })) {
         // Best effort: the note has moved, and an error here would hide that from the editor, whose
         // next save would bring the old name back. A lost collapsed state only shows the card open.
         let _ = update_collapsed(root, |collapsed| {
@@ -1534,6 +1700,22 @@ pub fn create_folder(app: &AppHandle, path: &str) -> Result<(), Error> {
 fn inside_folder(path: &str, folder: &str) -> bool {
     path.to_lowercase()
         .starts_with(&(folder.to_lowercase() + "/"))
+}
+/// Where `path` is once the folder `from` became `to`: `to` itself, or below it as it was below `from`;
+/// `None` for a path outside `from`. Names compare ignoring case, as Windows does.
+pub(crate) fn moved_into(path: &str, from: &str, to: &str) -> Option<String> {
+    if path.to_lowercase() == from.to_lowercase() {
+        return Some(to.to_owned());
+    }
+    if !inside_folder(path, from) {
+        return None;
+    }
+    let rest: Vec<&str> = path.split('/').skip(from.split('/').count()).collect();
+    Some(if to.is_empty() {
+        rest.join("/")
+    } else {
+        format!("{to}/{}", rest.join("/"))
+    })
 }
 /// Where a deleted note or folder went.
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -1656,6 +1838,7 @@ fn delete_folder_in(
         return Err(Error::InvalidPath);
     }
     let path = checked(relative, |_| true)?;
+    let session = deleted().session;
     let removal = {
         let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
         let (target, mut held) = hold_folder(root, path)?;
@@ -1676,7 +1859,10 @@ fn delete_folder_in(
             None
         } else {
             match send_away(root, &target, recycle)? {
-                Gone::Trash(id) => Some(id),
+                Gone::Trash(id) => {
+                    keep_in_trash(root, relative, &id, session);
+                    Some(id)
+                }
                 Gone::Bin(_) => None,
             }
         };
@@ -1759,6 +1945,14 @@ struct Trashed {
     /// `_pinned.md` before and after the item's pinned items were removed.
     pinned: (String, String),
 }
+/// An item deleted to the notes folder's own trash in this panel session. Its Undo restores it at
+/// `path`, so a folder move neither takes that path's folder away nor moves another one onto it
+/// until the panel hides (`forget_deleted`) or the entry is restored.
+struct InTrash {
+    root: PathBuf,
+    path: String,
+    id: String,
+}
 /// The images in `attachments/` folders that only a deleted note referenced, which follow it once its
 /// panel session ended and the UI saved what it left open (`send_pending`). Until then they stay where
 /// they are, so an Undo needs nothing for them; only their paths are kept, never their bytes.
@@ -1781,16 +1975,41 @@ struct Trash {
     session: u64,
     notes: Vec<Deleted>,
     trashed: Vec<Trashed>,
+    in_trash: Vec<InTrash>,
     pending: Vec<Pending>,
 }
 static DELETED: Mutex<Trash> = Mutex::new(Trash {
     session: 0,
     notes: Vec::new(),
     trashed: Vec::new(),
+    in_trash: Vec::new(),
     pending: Vec::new(),
 });
 fn deleted() -> std::sync::MutexGuard<'static, Trash> {
     DELETED.lock().unwrap_or_else(|e| e.into_inner())
+}
+/// Remembers the item at `path` deleted to the trash entry `id` for its Undo (`InTrash`), unless the
+/// panel hid since `session`, when the delete began.
+fn keep_in_trash(root: &Path, path: &str, id: &str, session: u64) {
+    let mut trash = deleted();
+    if trash.session == session {
+        trash.in_trash.push(InTrash {
+            root: root.to_owned(),
+            path: path.to_owned(),
+            id: id.to_owned(),
+        });
+    }
+}
+/// The paths deleted items in `root` come back to with an Undo of this panel session, from the
+/// Recycle Bin or the notes folder's own trash.
+fn undo_paths(root: &Path) -> Vec<String> {
+    let trash = deleted();
+    let bin = trash.notes.iter().map(|d| (&d.root, &d.path));
+    let own = trash.in_trash.iter().map(|t| (&t.root, &t.path));
+    bin.chain(own)
+        .filter(|(at, _)| *at == root)
+        .map(|(_, path)| path.clone())
+        .collect()
 }
 fn reserved(root: &Path, relative: &str) -> bool {
     let trash = deleted();
@@ -1836,10 +2055,13 @@ fn delete_note_in(
             Vec::new()
         });
         let removal = match send_away(root, &target, recycle)? {
-            Gone::Trash(id) => Removal {
-                trash: Some(id),
-                ..Removal::default()
-            },
+            Gone::Trash(id) => {
+                keep_in_trash(root, relative, &id, session);
+                Removal {
+                    trash: Some(id),
+                    ..Removal::default()
+                }
+            }
             Gone::Bin(landed) => {
                 let bytes = landed.and_then(|bin| read_bytes(&bin).ok());
                 let mut trash = deleted();
@@ -1957,12 +2179,15 @@ pub fn undo_delete(app: &AppHandle, path: &str) -> Result<(), Error> {
     undo_delete_in(&root(app)?, path)
 }
 /// The panel closed: deleted notes stay in the Recycle Bin and their names are free again. Items in
-/// the notes folder's own trash stay there, with what their Undo needs. The images pending wait for
-/// `send_pending`. Answers the session that ended.
+/// the notes folder's own trash stay there, with what their Undo needs, and no longer hold folder
+/// moves back. Moves can no longer be undone (`MOVED`). The images pending wait for `send_pending`.
+/// Answers the session that ended.
 pub fn forget_deleted() -> u64 {
     let mut trash = deleted();
     trash.session += 1;
     trash.notes.clear();
+    trash.in_trash.clear();
+    moved().clear();
     archive::forget();
     trash.session - 1
 }
@@ -2145,6 +2370,7 @@ fn restore_trashed_in(root: &Path, id: &str, undo: bool) -> Result<String, Error
         state
             .pending
             .retain(|p| p.root != root || p.trash.as_deref() != Some(id));
+        state.in_trash.retain(|t| t.root != root || t.id != id);
         at.map(|at| state.trashed.remove(at))
     };
     let repinned = match pinned {
@@ -2248,10 +2474,13 @@ fn empty_trash_in(root: &Path, ids: &[String]) -> Result<(), Error> {
     let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let dir = trash_path(root)?;
     let result = trash::empty(&dir, ids);
-    // An entry that could not be deleted keeps the pinned items its Undo puts back.
-    deleted()
-        .trashed
-        .retain(|t| t.root != root || !ids.contains(&t.id) || exists(&dir.join(&t.id)));
+    // An entry that could not be deleted keeps the pinned items its Undo puts back, and the path it
+    // needs; one deleted no longer holds folder moves back.
+    let gone = |at: &PathBuf, id: &String| at == root && ids.contains(id) && !exists(&dir.join(id));
+    let mut trash = deleted();
+    trash.trashed.retain(|t| !gone(&t.root, &t.id));
+    trash.in_trash.retain(|t| !gone(&t.root, &t.id));
+    drop(trash);
     result.map_err(|error| Error::EmptyFailed {
         detail: error.to_string(),
     })
@@ -2460,21 +2689,10 @@ fn remap_collapsed_folders(keys: &mut BTreeSet<String>, from: &str, to: Option<&
             let Some(folder) = key.strip_prefix("folder:") else {
                 return Some(key.clone());
             };
-            if !inside_folder(folder, from) && !folder.eq_ignore_ascii_case(from) {
-                return Some(key.clone());
+            match moved_into(folder, from, to.unwrap_or_default()) {
+                None => Some(key.clone()),
+                Some(moved) => to.map(|_| format!("folder:{moved}")),
             }
-            to.map(|to| {
-                let suffix = folder
-                    .split('/')
-                    .skip(from.split('/').count())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                if suffix.is_empty() {
-                    format!("folder:{to}")
-                } else {
-                    format!("folder:{to}/{suffix}")
-                }
-            })
         })
         .collect();
 }
@@ -3017,6 +3235,20 @@ fn pinned_in(root: &Path) -> Result<Pinned, Error> {
 }
 pub fn pinned(app: &AppHandle) -> Result<Pinned, Error> {
     pinned_in(&root(app)?)
+}
+/// Whether `_pinned.md` of the notes folder `identity`, while it is still the configured one, pins
+/// the note at `path`: by its exact target, as the panel's list matches its items.
+pub fn floating_pinned(
+    app: &AppHandle,
+    identity: &FolderIdentity,
+    path: &str,
+) -> Result<bool, Error> {
+    let root = root_matching(&config(app)?, identity)?;
+    Ok(read_pinned(&root)?.is_some_and(|(text, _)| {
+        pinned::parse(&text)
+            .iter()
+            .any(|item| item.kind == Kind::Note && item.target == path)
+    }))
 }
 /// `target` is a note's path (it must exist) or an http(s) URL. `title` is the link text.
 pub fn pin(app: &AppHandle, target: &str, title: &str) -> Result<Pinned, Error> {
@@ -3786,7 +4018,7 @@ mod tests {
             .output()
             .is_ok_and(|out| out.status.success())
     }
-    fn mklink(flags: &[&str], link: &Path, target: &Path) -> bool {
+    pub(super) fn mklink(flags: &[&str], link: &Path, target: &Path) -> bool {
         std::process::Command::new("cmd")
             .args(["/C", "mklink"])
             .args(flags)
@@ -4829,10 +5061,11 @@ mod tests {
         Ok(Some(landed))
     }
     /// Whether Undo can bring the note back.
-    fn delete(root: &Path, bin: &Path, path: &str) -> Result<bool, Error> {
+    pub(super) fn delete(root: &Path, bin: &Path, path: &str) -> Result<bool, Error> {
         delete_note_bin(root, path, |file| to_bin(file, bin)).map(|removal| removal.undo)
     }
-    /// Delete tests share the deleted notes, which hiding the panel clears for every folder.
+    /// Delete and Undo tests share what Undo needs, deleted notes and moved items, which hiding the
+    /// panel clears for every folder.
     pub(super) fn deleting() -> std::sync::MutexGuard<'static, ()> {
         static SERIAL: Mutex<()> = Mutex::new(());
         SERIAL.lock().unwrap_or_else(|e| e.into_inner())
@@ -4931,14 +5164,14 @@ mod tests {
         assert!(exists(&t.0.join("b.md")));
     }
     /// The Recycle Bin refusing, as on a vault: the item goes to the notes folder's own trash.
-    fn refused_bin(_: &Path) -> io::Result<Option<PathBuf>> {
+    pub(super) fn refused_bin(_: &Path) -> io::Result<Option<PathBuf>> {
         Err(io::ErrorKind::Unsupported.into())
     }
     fn trash_of(root: &Path) -> PathBuf {
         root.join(DERIVED).join(trash::DIR)
     }
     /// Deletes the note at `path` to the trash and answers its entry id.
-    fn trash_note(root: &Path, path: &str) -> String {
+    pub(super) fn trash_note(root: &Path, path: &str) -> String {
         delete_note_bin(root, path, refused_bin)
             .unwrap()
             .trash
@@ -6181,7 +6414,7 @@ mod tests {
     }
     fn moving(root: &Path, from: &str, to: &str) -> Result<(), Error> {
         let base = version(&fs::read(root.join(from)).unwrap());
-        move_note_in(root, from, to, &base)
+        move_note_in(root, from, to, &base, None).map(|_| ())
     }
     #[test]
     fn moving_never_takes_a_name_in_the_target_folder() {
@@ -6192,6 +6425,98 @@ mod tests {
         assert_eq!(moving(&t.0, "a.md", "sub/a.md"), Err(Error::RenameConflict));
         assert_eq!(fs::read_to_string(t.0.join("a.md")).unwrap(), "a");
         assert_eq!(fs::read_to_string(t.0.join("sub/A.md")).unwrap(), "b");
+    }
+    /// Moves the note `a/n.md`, holding `body`, to `x/n.md` and answers the identity for its Undo.
+    fn moved_note(root: &Path) -> String {
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::create_dir(root.join("x")).unwrap();
+        fs::write(root.join("a/n.md"), "body").unwrap();
+        let base = version(b"body");
+        move_note_in(root, "a/n.md", "x/n.md", &base, None)
+            .unwrap()
+            .unwrap()
+    }
+    #[test]
+    fn moving_back_as_undo_creates_again_the_folder_the_note_left() {
+        let _serial = deleting();
+        let t = Temp::new();
+        let moved = moved_note(&t.0);
+        fs::remove_dir(t.0.join("a")).unwrap();
+        let base = version(b"body");
+        let undone = move_note_in(&t.0, "x/n.md", "a/n.md", &base, Some(&moved));
+        assert!(undone.is_ok());
+        assert_eq!(fs::read_to_string(t.0.join("a/n.md")).unwrap(), "body");
+    }
+    #[test]
+    fn undo_never_takes_back_another_note_that_took_the_path_with_the_same_text() {
+        let _serial = deleting();
+        let t = Temp::new();
+        let moved = moved_note(&t.0);
+        fs::rename(t.0.join("x/n.md"), t.0.join("x/away.md")).unwrap();
+        fs::write(t.0.join("x/n.md"), "body").unwrap();
+        let base = version(b"body");
+        let undone = move_note_in(&t.0, "x/n.md", "a/n.md", &base, Some(&moved));
+        assert_eq!(undone, Err(Error::MovedSince));
+        assert!(exists(&t.0.join("x/n.md")));
+        assert!(!exists(&t.0.join("a/n.md")));
+    }
+    #[test]
+    fn undo_takes_back_a_note_the_app_saved_since_its_move() {
+        let _serial = deleting();
+        let t = Temp::new();
+        let moved = moved_note(&t.0);
+        // A save replaces the file (`ReplaceFileW`), which gives the note another identity.
+        let saved = save_note_in(&t.0, "x/n.md", "edited", &version(b"body"));
+        assert!(matches!(saved, Ok(Saved::Saved { .. })));
+        let base = version(b"edited");
+        let undone = move_note_in(&t.0, "x/n.md", "a/n.md", &base, Some(&moved));
+        assert!(undone.is_ok());
+        assert_eq!(fs::read_to_string(t.0.join("a/n.md")).unwrap(), "edited");
+    }
+    #[test]
+    fn undo_never_takes_back_a_note_once_the_panel_hid() {
+        let _serial = deleting();
+        let t = Temp::new();
+        let moved = moved_note(&t.0);
+        forget_deleted();
+        let base = version(b"body");
+        let undone = move_note_in(&t.0, "x/n.md", "a/n.md", &base, Some(&moved));
+        assert_eq!(undone, Err(Error::MovedSince));
+    }
+    #[test]
+    fn a_note_held_for_its_move_cannot_be_swapped_before_the_rename() {
+        let t = Temp::new();
+        fs::write(t.0.join("n.md"), "mine").unwrap();
+        let note = hold_moved(&t.0.join("n.md"), false, None).unwrap();
+        assert_eq!(read_held(&note).unwrap(), b"mine");
+        // Another process moving it away to put a substitute at its path is refused meanwhile.
+        assert!(fs::rename(t.0.join("n.md"), t.0.join("away.md")).is_err());
+        rename_held(&note, &t.0.join("n.md"), &t.0.join("moved.md")).unwrap();
+        assert_eq!(fs::read_to_string(t.0.join("moved.md")).unwrap(), "mine");
+    }
+    #[test]
+    fn moving_waits_a_moment_for_another_process_to_close_the_note() {
+        let t = Temp::new();
+        fs::create_dir(t.0.join("sub")).unwrap();
+        fs::write(t.0.join("a.md"), "just saved").unwrap();
+        let base = version(b"just saved");
+        // As a scanner opening the note just saved without sharing its deletion.
+        let open = std::os::windows::fs::OpenOptionsExt::share_mode(
+            fs::OpenOptions::new().read(true),
+            1, // FILE_SHARE_READ
+        )
+        .open(t.0.join("a.md"))
+        .unwrap();
+        let held = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            drop(open);
+        });
+        assert!(move_note_in(&t.0, "a.md", "sub/a.md", &base, None).is_ok());
+        held.join().unwrap();
+        assert_eq!(
+            fs::read_to_string(t.0.join("sub/a.md")).unwrap(),
+            "just saved"
+        );
     }
     #[test]
     fn moving_takes_the_pinned_items_along_and_keeps_their_text() {
@@ -6888,7 +7213,7 @@ mod tests {
             assert!(restore_pinned_in(&root, &store).is_err());
             assert!(paste_image_in(&root, "a.md", png).is_err());
             assert!(restore_in(&root, "a.md.1-1.docdock-bak", "r").is_err());
-            assert!(move_note_in(&root, "a.md", "sub/a.md", "v").is_err());
+            assert!(move_note_in(&root, "a.md", "sub/a.md", "v", None).is_err());
             assert!(rename_note_in(&root, "a.md", "b.md", "v", ("", "")).is_err());
             let created: Vec<_> = fs::read_dir(&t.0)
                 .unwrap()

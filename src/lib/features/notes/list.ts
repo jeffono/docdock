@@ -530,6 +530,26 @@ export function movedPath(from: string, folder: string, paths: Iterable<string>)
   return prefix + moved;
 }
 
+/** `path` is the folder `folder` or lies below it, ignoring case as Windows does. */
+export function withinFolder(path: string, folder: string): boolean {
+  const [inner, outer] = [path.toLowerCase(), folder.toLowerCase()];
+  return inner === outer || inner.startsWith(`${outer}/`);
+}
+
+/**
+ * The path the folder `from` gets when moved into `folder` ("" for the root): its own name, numbered
+ * " 2" and so on when a folder there has it (ignoring case), as Move numbers a note. `folders` are
+ * every folder's path.
+ */
+export function movedFolderPath(from: string, folder: string, folders: Iterable<string>): string {
+  const name = from.slice(from.lastIndexOf("/") + 1);
+  const prefix = folder ? `${folder}/` : "";
+  const taken = new Set([...folders].map((path) => path.toLowerCase()));
+  let moved = name;
+  for (let n = 2; taken.has(`${prefix}${moved}`.toLowerCase()); n++) moved = `${name} ${n}`;
+  return prefix + moved;
+}
+
 export function pageHost(url: string): string {
   try {
     return new URL(url).host;

@@ -323,25 +323,41 @@ pub fn notes_rename(
 ) -> Result<(), Error> {
     crate::notes::rename_note(&app, &from, &to, &base, (&title.0, &title.1))
 }
-/// Moves a note to `to`, in another folder, as `notes_rename` does.
+/// Moves a note to `to`, in another folder, as `notes_rename` does. Answers the note's identity, for
+/// its Undo; `undo`, the identity answered by the move this takes back, which also creates the folder
+/// again if it is gone.
 #[tauri::command(async)]
-pub fn notes_move(app: AppHandle, from: String, to: String, base: String) -> Result<(), Error> {
-    crate::notes::move_note(&app, &from, &to, &base)
+pub fn notes_move(
+    app: AppHandle,
+    from: String,
+    to: String,
+    base: String,
+    undo: Option<String>,
+) -> Result<Option<String>, Error> {
+    crate::notes::move_note(&app, &from, &to, &base, undo.as_deref())
 }
 /// Moves a note into `_archived/`, keeping its folders, and removes its pinned items (decision 0016).
+/// Answers its identity, as `notes_move` does.
 #[tauri::command(async)]
-pub fn notes_archive(app: AppHandle, from: String, to: String, base: String) -> Result<(), Error> {
+pub fn notes_archive(
+    app: AppHandle,
+    from: String,
+    to: String,
+    base: String,
+) -> Result<Option<String>, Error> {
     crate::notes::archive::archive(&app, &from, &to, &base)
 }
-/// Moves an archived note back out of `_archived/`; as Undo, its pinned items return.
+/// Moves an archived note back out of `_archived/`; as Undo, with `undo` as for `notes_move`, its
+/// pinned items return.
 #[tauri::command(async)]
 pub fn notes_unarchive(
     app: AppHandle,
     from: String,
     to: String,
     base: String,
-) -> Result<(), Error> {
-    crate::notes::archive::unarchive(&app, &from, &to, &base)
+    undo: Option<String>,
+) -> Result<Option<String>, Error> {
+    crate::notes::archive::unarchive(&app, &from, &to, &base, undo.as_deref())
 }
 #[tauri::command(async)]
 pub fn notes_folders(app: AppHandle) -> Result<Vec<crate::notes::FolderEntry>, Error> {
@@ -350,6 +366,18 @@ pub fn notes_folders(app: AppHandle) -> Result<Vec<crate::notes::FolderEntry>, E
 #[tauri::command(async)]
 pub fn notes_create_folder(app: AppHandle, path: String) -> Result<(), Error> {
     crate::notes::create_folder(&app, &path)
+}
+/// Moves the folder `from` with everything in it to `to`, a new name in another existing folder, as
+/// `notes_move` does a note; `undo`, the identity answered by the move this takes back. Answers the
+/// folder's identity, for its Undo.
+#[tauri::command(async)]
+pub fn notes_move_folder(
+    app: AppHandle,
+    from: String,
+    to: String,
+    undo: Option<String>,
+) -> Result<Option<String>, Error> {
+    crate::notes::folder_move::move_folder(&app, &from, &to, undo.as_deref())
 }
 /// Deletes a folder and everything in it at once, as `notes_delete` does a note.
 #[tauri::command(async)]
@@ -832,13 +860,19 @@ pub fn float_set_text_scale(window: tauri::WebviewWindow, scale: f64) -> Result<
 pub fn float_set_collapsed(window: tauri::WebviewWindow, collapsed: bool) -> Result<(), Error> {
     crate::floating::set_collapsed(window.label(), collapsed)
 }
-/// Opens the post-it's note in the panel for editing.
+/// Asks the panel to act on the post-it's note: edit it, or an item of its card menu.
 #[tauri::command(async)]
-pub fn float_edit(
+pub fn float_note_action(
     window: tauri::WebviewWindow,
+    action: crate::dock::NoteAction,
     requests: State<'_, Sender<Request>>,
 ) -> Result<(), Error> {
-    crate::floating::edit(window.label(), &requests)
+    crate::floating::note_action(window.label(), action, &requests)
+}
+/// Whether the post-it's note is pinned, for its card menu.
+#[tauri::command(async)]
+pub fn float_pinned(app: AppHandle, window: tauri::WebviewWindow) -> Result<bool, Error> {
+    crate::floating::pinned(&app, window.label())
 }
 #[tauri::command(async)]
 pub fn float_drag(window: tauri::WebviewWindow) -> Result<(), Error> {
