@@ -15,6 +15,7 @@ import {
   jumpSection,
   keptNote,
   move,
+  movedFolderPath,
   movedPath,
   nameRoom,
   navKeys,
@@ -23,6 +24,7 @@ import {
   revealScroll,
   rows,
   shallower,
+  withinFolder,
 } from "./list";
 import type { Hit } from "./search";
 
@@ -356,6 +358,32 @@ describe("movedPath", () => {
   });
 });
 
+describe("movedFolderPath", () => {
+  const folders = ["a", "a/b", "x", "x/B", "x/b 2", "x/b 2/b 3"];
+  it("keeps the name and numbers it when a folder there has it, ignoring case", () => {
+    expect(movedFolderPath("a/b", "x", folders)).toBe("x/b 3");
+    expect(movedFolderPath("x/B", "", folders)).toBe("B");
+    expect(movedFolderPath("x/b 2", "a", folders)).toBe("a/b 2");
+  });
+});
+
+describe("withinFolder", () => {
+  // A folder cannot move into itself or below it; "a-b" and "ab" are neither.
+  it("is the folder or below it, at a segment boundary and ignoring case", () => {
+    expect(["a/b", "A/B", "a/B/c"].map((path) => withinFolder(path, "a/b"))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(["a", "a/bc", "a/b-c", "x/a/b"].map((path) => withinFolder(path, "a/b"))).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+});
+
 // Without these labels an empty folder, or one with only pinned notes, cannot be deleted.
 it("folder rows keep empty folders and folders whose notes are all pinned accessible", () => {
   const model = buildList({
@@ -416,7 +444,7 @@ describe("section jumps", () => {
     expect(jumpSection(folders, "folder:Projects", 1)).toBe("Projects/a.md");
     expect(jumpSection(folders, "folder:Projects", -1)).toBe("root.md");
   });
-  it("selects the first note of a non-selectable date group", () => {
+  it("selects the first note of an expanded date group", () => {
     const dated = rows(
       model,
       "",
@@ -509,14 +537,14 @@ describe("kept expanded note", () => {
   });
 });
 
-it("date headings stay out of keyboard navigation while the edited note keeps its path", () => {
+it("date headings join keyboard navigation while the edited note keeps its path", () => {
   const model = buildList({ ...base, pinned: [item("a.md")], expanded: "c.md", editing: true });
   const visible = rows(
     model,
     "c.md",
     new Map([["b.md", { key: "today", kind: "today", date: 1 }]]),
   );
-  expect(navKeys(model, visible)).toEqual(["a.md", "b.md", "c.md"]);
+  expect(navKeys(model, visible)).toEqual(["a.md", "today", "b.md", "c.md"]);
 });
 
 it("pinned web links match is:link and free text, and are excluded by gallery, tag or date filters", () => {
@@ -559,4 +587,69 @@ it("pinned web links stay visible for invalid or still-completing filter tokens"
       }).pinned,
     ),
   ).toEqual([url]);
+});
+
+// A collapsed parent must hide descendants once, without hiding a similarly prefixed sibling.
+it("folder collapse cascades and counts all unpinned descendants", () => {
+  const model = buildList({
+    ...base,
+    hits: ["a/direct.md", "a/b/nested.md", "a-x/other.md", "a/pin.md"].map(hit),
+    pinned: [item("a/pin.md")],
+  });
+  const visible = rows(
+    model,
+    "",
+    new Map(),
+    ["a", "a/b", "a-x"],
+    new Set(["folder:a", "folder:a/b"]),
+  );
+  expect(navKeys(model, visible)).toEqual(["a/pin.md", "folder:a", "folder:a-x", "a-x/other.md"]);
+  expect(visible.find((row) => "group" in row && row.group.key === "folder:a")).toMatchObject({
+    hidden: 2,
+    collapsed: true,
+  });
+});
+it("expanding a parent preserves its child's collapsed state", () => {
+  const model = buildList({ ...base, hits: [hit("a/direct.md"), hit("a/b/nested.md")] });
+  const visible = rows(model, "", new Map(), ["a", "a/b"], new Set(["folder:a/b"]));
+  expect(navKeys(model, visible)).toEqual(["folder:a", "a/direct.md", "folder:a/b"]);
+});
+it("date collapse hides only that date and remains a section jump destination", () => {
+  const model = buildList(base);
+  const visible = rows(
+    model,
+    "",
+    new Map([
+      ["a.md", { key: "today", kind: "today", date: 0 }],
+      ["c.md", { key: "yesterday", kind: "yesterday", date: 0 }],
+    ]),
+    undefined,
+    new Set(["today"]),
+  );
+  expect(navKeys(model, visible)).toEqual(["today", "yesterday", "c.md"]);
+  expect(visible.find((row) => "group" in row && row.group.key === "today")).toMatchObject({
+    hidden: 2,
+  });
+  expect(jumpSection(visible, "c.md", -1)).toBe("today");
+  expect(jumpSection(visible, "today", 1)).toBe("c.md");
+});
+// A stored ancestor without a header (unlisted folder) must not hide notes nobody could expand.
+it("a collapsed folder without a header hides nothing", () => {
+  const model = buildList({ ...base, hits: [hit("a/b/nested.md")] });
+  const visible = rows(model, "", new Map(), ["a/b"], new Set(["folder:a"]));
+  expect(navKeys(model, visible)).toEqual(["folder:a/b", "a/b/nested.md"]);
+});
+it("search rows ignore stored folder collapse", () => {
+  const model = buildList({ ...base, hits: [hit("a/note.md")] });
+  expect(navKeys(model, rows(model, "", new Map(), undefined, new Set(["folder:a"])))).toEqual([
+    "a/note.md",
+  ]);
+});
+it("collapsing a folder keeps an active editor mounted", () => {
+  const model = buildList({ ...base, hits: [hit("a/note.md")] });
+  expect(
+    rows(model, "a/note.md", new Map(), ["a"], new Set(["folder:a"])).some(
+      (row) => row.key === "editing",
+    ),
+  ).toBe(true);
 });

@@ -156,7 +156,8 @@ notes differ only in section and starting state.
 
 - **Sections:** titles in small semibold primary text, uppercase, slight letter spacing. "Pinned"
   cards in `_pinned.md` order, then "Notes" as one-line rows. Typing filters both in place; pinned
-  matches stay cards. The root `_pinned.md` is hidden from list and search. A "Create “…”" item, first
+  matches stay cards. The root `_pinned.md` is hidden from list and search, and so are notes in
+  `_archived/` (see "Archiving"), except pinned ones. A "Create “…”" item, first
   under the bar, appears when no visible title matches exactly; the first match is selected, so Enter
   expands it and Ctrl+Enter or ↑ reaches Create.
 - **Dates:** cards display the effective modification date, with its full local date and time on
@@ -210,13 +211,26 @@ notes differ only in section and starting state.
 - **Date groups:** off by default; only unfiltered Notes ordered by date. Name order keeps the choice
   but disables the item with a hint. Quiet, regular-weight sentence-case labels: Today, Yesterday,
   Previous 7 days, Previous 30 days, earlier months of this year, then earlier years, by local
-  calendar date; ascending order puts older groups first. Not selectable.
+  calendar date; ascending order puts older groups first. Arrows select date labels too.
 - **Folder groups:** off by default; unfiltered Notes in any order. Root notes first without a label,
-  then each folder labeled with its path, a subfolder after its parent. Labels appear for folders with
+  then each folder labeled with its breadcrumb, a subfolder after its parent. Ancestor segments and
+  separators use `--color-muted`, the leaf uses `--color-fg`, without tree indentation. A muted
+  Lucide `folder` icon, `folderOpen` while expanded, precedes the breadcrumb, at the
+  label's font size. A `--space-3` vertical gap precedes each top-level folder only, so subfolders
+  stay visually attached to their parent. Labels appear for folders with
   notes at any depth (pinned included) or completely empty ones, not for folders holding only other
-  files. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
+  files, and never for `_archived` or its folders. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
   `--space-3` inset on hover, focus or selection, accent when selected. A label's menu (right click,
-  Shift+F10, Menu key) has "Delete folder" (see "Deleting").
+  Shift+F10, Menu key) has "Add dates", "Move folder" (Ctrl+M, see "Moving") and "Delete folder" (see
+  "Deleting").
+- **Collapsing groups:** click, Enter or Space toggles a selected folder or date label; Right expands
+  and Left collapses. The triangle points right when collapsed and down when expanded, at the same
+  size; collapsed labels keep it visible and show the total hidden note count muted at the right.
+  Expanding scrolls the list as needed to show the group's notes, never past its own label. A folder hides direct notes and all descendant folder groups; expanding
+  it preserves each child's collapse choice. Pins remain visible. State follows the notes folder
+  across restarts, and folder keys follow renames and deletes. Section jumps reach collapsed labels
+  so their notes can be revealed; expanded sections still land on their first note. Search ignores
+  collapse choices. Collapsing first saves any active editor and aborts if saving fails.
 - **Unreadable folders:** an amber `Notice` under the search bar says "Some folders could not be
   opened, so their notes may be missing or out of date.", with the paths muted below; notes known from
   them stay. Its close button folds it into a quiet alert icon at the end of the bar, after "+", which
@@ -280,15 +294,42 @@ notes differ only in section and starting state.
   the title is also written to the frontmatter. A note still named `Untitled` or `Untitled N` is named
   on leaving the editor from the frontmatter title, else a first heading, else its first words.
 - **Card menu:** right click on a note card, Shift+F10 or the Menu key opens Rename (F2), Pin or Unpin
-  (Ctrl+D), Move (Ctrl+M), a separator and Delete (Ctrl+Delete), shortcuts muted at the right. At the
-  pointer, or under the header from the keyboard. Text fields, the editor and selected reading text
-  keep the native menu; web pins and missing items have none.
+  (Ctrl+D), Move (Ctrl+M), Archive (Unarchive for an archived note), "Open as floating window" (or
+  "Close floating window"), "Add dates" for a note missing them, a separator and Delete
+  (Ctrl+Delete), shortcuts muted at the right. At the pointer, or under the header from the
+  keyboard. A post-it has the same menu (see "Floating notes"). Text fields, the editor and
+  selected reading text keep the native menu; web pins and missing items have none.
 - **Moving:** Move, or Ctrl+M from the search bar or list, opens a picker placed and dimmed as a
   dialog: "Move “title”", a focused field and a fixed-height list of "Root folder" and every folder,
   filtered as typed, with a check on the note's own folder; "Create folder “name”" with a plus icon
   ends the list when none matches, and `/` nests. Arrows and the pointer move the highlight, Enter or
   a click takes it, Esc or the scrim cancels. The note keeps its file name (or " 2"), stays selected,
-  and an edited note stays in its editor. Folders a move leaves empty stay.
+  and an edited note stays in its editor. Folders a move leaves empty stay. An amber `Notice` with a
+  folder icon, a neutral Undo and a quiet close says "“title” moved to “folder”." and behaves as the
+  delete notice; Undo, until the panel hides, takes the note back to its folder (" 2" if its name was
+  taken meanwhile, the folder created again if removed) with its pinned items and floating window,
+  and its links as they were, unless it was edited since: then only its links are pointed back. It
+  selects the note. A note moved away or replaced by another since is not taken: an error says Undo
+  can no longer take it back, and the notice closes. `_archived` and its
+  folders are not listed, nor offered to create: Archive and Unarchive take notes there.
+- **Moving a folder:** "Move folder", or Ctrl+M on a selected folder label, opens the same picker,
+  "Move “path”", without the folder itself and its subfolders. The folder goes whole with its notes,
+  images and subfolders, keeps its name (or " 2"), and its label stays selected. A note inside being
+  edited leaves editing first; one edited in a post-it blocks the move, as for Delete folder. So does
+  a note or folder deleted from inside whose Undo is still possible: the error says to close the
+  notice and hide the panel first. Its pinned items, collapsed groups and floating windows follow.
+  Links between its notes keep working and its notes' links to other places are rewritten; links in
+  other notes to it are not. The notice, with a folder icon, says "Folder “name” moved to “parent”."
+  and Undo takes it back as a note's.
+- **Archiving** ([0016](decisions/0016-archived-notes.md)): Archive moves the note to the same folders
+  under `_archived/` at the root, Unarchive back (" 2" and so on when the name is taken), as Move
+  does, creating missing folders. Archiving unpins the note and closes its post-it. A note edited in a
+  post-it cannot be archived. An amber `Notice` with an archive icon, a neutral Undo and a quiet close
+  says "“title” archived." or "“title” unarchived."; it behaves as the delete notice, and Undo, until
+  the panel hides, takes the note back with its pinned items and selects it. Otherwise the selection
+  moves to the next item. A search with archived matches ends with a quiet muted row, "Show N archived
+  results", selectable with the arrows and Enter like a note; it adds them below the others until the
+  query changes. Archived notes never suppress "Create".
 
 ### Deleting
 
@@ -302,7 +343,7 @@ notes differ only in section and starting state.
   “title” and its 2 images. They stay in the trash for 30 days (Preferences)." They actually move
   after the panel hides and the note left open is saved, if no note uses them by then: until then
   Undo needs nothing for them, and one that cannot go stays in place, under "Unused images". It leaves after 10 seconds in sight, or when
-  closed, undone or replaced; time stops while hovered, focused or hidden. To be noticed, it slides
+  closed, undone or replaced; time stops while hovered, focused, hidden or under the Move picker. To be noticed, it slides
   down and fades in over two `--duration`, then Undo pulses twice (accent outline, selected
   background, five `--duration` each); with reduced motion it appears at once with that look. Undo
   brings back the note and its pinned items and selects it; otherwise selection moves to the next
@@ -331,40 +372,41 @@ notes differ only in section and starting state.
 - **Esc** leaves one layer at a time: the image preview, editing, then back to the bar with its text
   selected, then from the bar it closes the panel.
 
-| Shortcut                  | Action                                                                                                 |
-| ------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Ctrl+Tab / Ctrl+Shift+Tab | Cycle Notes / Scratchpad / Browser                                                                     |
-| ↑ / ↓                     | Select a card, folder label or row; on a long expanded card, first scroll about three lines to its end |
-| Alt+↑ / Alt+↓             | Select the previous / next item directly                                                               |
-| Alt+Shift+↑ / Alt+Shift+↓ | Move the selected pinned item up / down                                                                |
-| Ctrl+↑ / Ctrl+↓           | Jump to the first note of the previous / next section (Pinned, Notes, each group); list focus only     |
-| PgUp / PgDn               | Scroll the list by about one screen                                                                    |
-| → / ←                     | Open / close one level: line, preview, expanded                                                        |
-| Enter                     | Expand the selected item, run "Create", or remove a selected missing pinned item                       |
-| Delete                    | Remove the selected missing pinned item                                                                |
-| Ctrl+Delete               | Delete the selected note; outside text fields                                                          |
-| Ctrl+M                    | Move the selected note to a folder; from the search bar or the list                                    |
-| Shift+F10 / Menu          | Open the selected note or folder menu                                                                  |
-| Space                     | On a focused grid thumbnail, show or hide it beside the panel                                          |
-| Ctrl+Enter                | Create a note with the exact typed text                                                                |
-| Ctrl+D                    | Toggle pin on the selected card from search or the list; in the editor, see below                      |
-| Ctrl+Shift+D              | Toggle the panel pin                                                                                   |
-| Ctrl+,                    | Open / close Preferences                                                                               |
-| Ctrl+/                    | Open / close the shortcut sheet                                                                        |
-| Ctrl+E                    | Toggle editing on the selected card                                                                    |
-| F2                        | Rename the selected card                                                                               |
-| Ctrl+F                    | Focus the search bar and select its text; the editor finds in the note first                           |
-| Esc                       | Leave editing; next, return to the bar and select its text; from the bar, close                        |
-| Ctrl+Alt+Space (default)  | Open and go to the search bar with its text selected; from the search bar, close                       |
+| Shortcut                  | Action                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Ctrl+Tab / Ctrl+Shift+Tab | Cycle Notes / Scratchpad / Browser                                                                          |
+| ↑ / ↓                     | Select a card, folder/date label or row; on a long expanded card, first scroll about three lines to its end |
+| Alt+↑ / Alt+↓             | Select the previous / next item directly                                                                    |
+| Alt+Shift+↑ / Alt+Shift+↓ | Move the selected pinned item up / down                                                                     |
+| Ctrl+↑ / Ctrl+↓           | Jump to the previous / next section (first note, or collapsed label); list focus only                       |
+| PgUp / PgDn               | Scroll the list by about one screen                                                                         |
+| → / ←                     | Expand / collapse a group, or open / close one card level: line, preview, expanded                          |
+| Enter                     | Toggle a group, expand the selected item, run "Create", or remove a missing pinned item                     |
+| Delete                    | Remove the selected missing pinned item                                                                     |
+| Ctrl+Delete               | Delete the selected note; outside text fields                                                               |
+| Ctrl+M                    | Move the selected note or folder to a folder; from the search bar or the list                               |
+| Shift+F10 / Menu          | Open the selected note or folder menu                                                                       |
+| Space                     | Toggle a selected group; on a focused grid thumbnail, show or hide it beside the panel                      |
+| Ctrl+Enter                | Create a note with the exact typed text                                                                     |
+| Ctrl+D                    | Toggle pin on the selected card from search or the list; in the editor, see below                           |
+| Ctrl+Shift+D              | Toggle the panel pin                                                                                        |
+| Ctrl+,                    | Open / close Preferences                                                                                    |
+| Ctrl+/                    | Open / close the shortcut sheet                                                                             |
+| Ctrl+E                    | Toggle editing on the selected card                                                                         |
+| F2                        | Rename the selected card                                                                                    |
+| Ctrl+F                    | Focus the search bar and select its text; the editor finds in the note first                                |
+| Esc                       | Leave editing; next, return to the bar and select its text; from the bar, close                             |
+| Ctrl+Alt+Space (default)  | Open and go to the search bar with its text selected; from the search bar, close                            |
 
 ### Search filters
 
 - **Filter menu:** in Notes with a folder ready, a quiet filter icon inside the right end of the search
   field (accented while any filter is active) opens an in-panel menu toggling Links (`is:link`), Image
-  galleries (`has:gallery`), Date presets (`date:today`, `date:7d`, `date:month`, `date:last-month`),
+  galleries (`has:gallery`), Archived (`is:archived`), Date presets (`date:today`, `date:7d`, `date:month`, `date:last-month`),
   up to 30 folder `#tag` filters, and Clear filters (keeping free text).
 - **Type:** `is:link` keeps notes with an http(s) `url:` in frontmatter and pinned web links;
-  `has:gallery` keeps notes with two or more consecutive local images in a grid.
+  `has:gallery` keeps notes with two or more consecutive local images in a grid; `is:archived` lists
+  and searches only notes in `_archived/`.
 - **Tags:** whitespace-delimited `#tag` tokens must each match a complete frontmatter tag, ignoring case
   and accents, alongside the free text. Body hashtags are ordinary text; a lone `#`, `# Title` and
   hashes inside words or URLs stay literal. Tags with spaces or quotes use a JSON-quoted token, such as
@@ -617,10 +659,15 @@ writing history to disk.
   "Waiting for the notes folder; your changes are kept." offers "Discard changes"; with nothing
   unsaved the window just goes, as others do. Ctrl+wheel sizes the
   text in 10% steps from 50% to 300%, kept with the window, and Ctrl+double-click returns it to
-  100%. Links read as links but open nothing, and outside editing nothing in it takes focus. It follows edits and
-  renames as they happen; a note moved or deleted outside its sight leaves only "This note was
-  moved or deleted." in the middle of the sheet until it returns, and is forgotten at the next
-  start.
+  100%. Links read as links but open nothing, and outside editing nothing in it takes focus. A
+  right click outside the editor opens the note's card menu at the pointer, with the same items
+  and rules but no shortcuts; a collapsed post-it first expands to make room, as for opacity, and
+  moving the pointer off the window closes the menu. "Close floating window" closes the post-it as
+  its Close does. Pin and Unpin act without opening the panel; the other items open it, which acts
+  as from the card: Rename in its editor, Move with its picker, Archive and Delete with their
+  notice and Undo, Add dates with its report. It follows edits and renames as they happen; a note
+  moved or deleted outside its sight leaves only "This note was moved or deleted." in the middle of
+  the sheet until it returns, and is forgotten at the next start.
 - Code: inline code and blocks use the recessed `--color-bg` with `--radius-sm`; inline code has
   `--space-1` at each side; blocks have `--space-2` vertical and `--space-3` horizontal padding and a
   `--color-line` border. The editor frames code lines, fences included while visible, as one block.

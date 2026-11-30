@@ -12,10 +12,19 @@ const folders = (note: string) => note.split("/").slice(0, -1);
  * `#` targets, absolute paths, paths that leave the notes folder and anything in code or the
  * frontmatter stay as they are; so does every other byte, line endings and a byte order mark
  * included. Raw HTML is not touched: it shows as text (decision 0007).
+ *
+ * With `folder`, the note moved with the whole folder `folder.from`, now `folder.to`: a target inside
+ * it moved too, so it is pointed at where it is now, and a link that already reaches it stays.
  */
-export function movedLinks(text: string, from: string, to: string): string {
+export function movedLinks(
+  text: string,
+  from: string,
+  to: string,
+  folder?: { from: string; to: string },
+): string {
   const before = folders(from);
   const after = folders(to);
+  const moved = folder && { from: folder.from.split("/"), to: folder.to.split("/") };
   if (before.join("/").toLowerCase() === after.join("/").toLowerCase()) return text;
   // Same length as `text`, so offsets match: the parser sees `\n` line ends.
   const flat = text.replace(/\r(?!\n)/g, "\n").replace(/\r/g, " ");
@@ -35,7 +44,7 @@ export function movedLinks(text: string, from: string, to: string): string {
       const parent = node.node.parent?.name ?? "";
       if (!/^(Link|Image|LinkReference)$/.test(parent)) return;
       const raw = text.slice(start + node.from, start + node.to);
-      const next = movedTarget(raw, before, after);
+      const next = movedTarget(raw, before, after, moved);
       if (next !== null) edits.push({ from: start + node.from, to: start + node.to, text: next });
     },
   });
@@ -43,6 +52,32 @@ export function movedLinks(text: string, from: string, to: string): string {
   for (const edit of edits.reverse())
     out = out.slice(0, edit.from) + edit.text + out.slice(edit.to);
   return out;
+}
+
+/**
+ * A note's text before a move rewrote its links, at `path`, and the text the move wrote; `folder`, the
+ * folder's path before, when the note moved with it.
+ */
+export type LinkRewrite = { before: string; after: string; path: string; folder?: string };
+
+/**
+ * The text that takes back a move's link rewrite, for a note holding `text` moved back from `from` to
+ * `to` (and `folder` as for `movedLinks`). While it still holds what the move wrote: its exact text
+ * from before the move, so nothing the move changed is spelled differently, pointed from `to` when
+ * that is a free name rather than the path it left. Otherwise its links recomputed for where it is
+ * back, keeping any later edit.
+ */
+export function revertedLinks(
+  text: string,
+  rewrite: LinkRewrite | undefined,
+  from: string,
+  to: string,
+  folder?: { from: string; to: string },
+): string {
+  if (!rewrite || text !== rewrite.after) return movedLinks(text, from, to, folder);
+  // Back at its own path, this is `before` itself.
+  const back = folder && rewrite.folder !== undefined && { from: rewrite.folder, to: folder.to };
+  return movedLinks(rewrite.before, rewrite.path, to, back || undefined);
 }
 
 /** A segment as the reader gets it: Markdown escapes and entities, then percent-encoding. */
@@ -54,13 +89,41 @@ function segmentName(raw: string): string | null {
   }
 }
 
+type Part = { name: string; raw: string };
+
+/** `path` read from the folder `base` as the folders and name it names; null where it leaves it. */
+function resolved(path: string, base: string[]): Part[] | null {
+  const parts = base.map((name) => ({ name, raw: encodeName(name) }));
+  for (const segment of path.split("/")) {
+    const name = segmentName(segment);
+    if (name === null || name.includes("/")) return null;
+    if (!name || name === ".") continue;
+    if (name === "..") {
+      if (!parts.length) return null;
+      parts.pop();
+    } else parts.push({ name, raw: segment });
+  }
+  return parts;
+}
+
+/** `parts` start with the folder names `prefix`, ignoring case as Windows does. */
+const startsWith = (parts: Part[], prefix: string[]) =>
+  prefix.length <= parts.length &&
+  prefix.every((name, i) => name.toLowerCase() === parts[i].name.toLowerCase());
+
 /**
  * `raw` as written, `<...>` or bare, pointing at the same file from `after`; null to keep it. Only the
  * leading `..` segments and the folders the note left change: the segments the link already had keep
  * their exact spelling, and folder names taken from the note path are percent-encoded wherever
- * Markdown or a URL would read a character differently.
+ * Markdown or a URL would read a character differently. A target inside the `folder` moved along is
+ * where that folder is now.
  */
-function movedTarget(raw: string, before: string[], after: string[]): string | null {
+function movedTarget(
+  raw: string,
+  before: string[],
+  after: string[],
+  folder?: { from: string[]; to: string[] },
+): string | null {
   const angle = raw.startsWith("<");
   const body = angle ? raw.slice(1, -1) : raw;
   const target = decodeMarkdown(body);
@@ -70,15 +133,24 @@ function movedTarget(raw: string, before: string[], after: string[]): string | n
   const cut = body.search(/[?#]/);
   const path = cut < 0 ? body : body.slice(0, cut);
   const suffix = body.slice(path.length);
-  const parts = before.map((name) => ({ name, raw: encodeName(name) }));
-  for (const segment of path.split("/")) {
-    const name = segmentName(segment);
-    if (name === null || name.includes("/")) return null;
-    if (!name || name === ".") continue;
-    if (name === "..") {
-      if (!parts.length) return null;
-      parts.pop();
-    } else parts.push({ name, raw: segment });
+  let parts = resolved(path, before);
+  if (!parts) return null;
+  if (folder && startsWith(parts, folder.from)) {
+    parts = [
+      ...folder.to.map((name) => ({ name, raw: encodeName(name) })),
+      ...parts.slice(folder.from.length),
+    ];
+    // Read from the new folder, the link may still reach it, as between notes inside.
+    const now = resolved(path, after);
+    if (
+      now &&
+      now.length === parts.length &&
+      startsWith(
+        now,
+        parts.map((part) => part.name),
+      )
+    )
+      return null;
   }
   let common = 0;
   while (

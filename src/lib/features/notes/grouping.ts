@@ -71,3 +71,13 @@ export function folderCompare(a: string, b: string): number {
   }
   return left.length - right.length;
 }
+
+/** Parent breadcrumb keeps its separators; a root folder has only a leaf. */
+export function folderBreadcrumb(folder: string): { parent: string; leaf: string } {
+  const split = folder.lastIndexOf("/") + 1;
+  return { parent: folder.slice(0, split).split("/").join(" / "), leaf: folder.slice(split) };
+}
+
+/** Segment boundaries prevent collapsing "a" from also hiding "a-other". */
+export const insideFolder = (folder: string, parent: string) =>
+  folder === parent || folder.startsWith(`${parent}/`);

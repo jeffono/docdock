@@ -8,48 +8,30 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Next
 
-### M22 — Collapsible groups, nested breadcrumbs and explicit archiving (`standard`, M)
+### M23 — Keep inbound links valid on note and folder moves (`advanced`, M)
 
-Decision in [0016](decisions/0016-archived-notes.md). Keep legacy and reference notes out of
-immediate view without introducing a tree-view sidebar, while reflecting explicit archiving on disk
-in `_archived/`.
+Today a rename, move or archive rewrites only the moved notes' own relative links ("Rename, move and
+delete" in `docs/ARCHITECTURE.md`); links from other notes break. Record the decision (`0018`)
+before starting, since it edits notes the user did not touch:
 
-1. **Collapsible folder and date groups with nested breadcrumbs (`standard`, S–M):**
-   - Pure collapse rules in `grouping.ts` and `list.ts`: collapsing a folder hides both its direct
-     notes and every nested subfolder (`folder === collapsed || folder.startsWith(collapsed + "/")`)
-     and computes the total hidden note count shown muted on the right of the header; collapsing a
-     date group hides its notes with its count.
-   - Render nested folder headers in the single content column (`docs/DESIGN.md`) without tree
-     indentation: muted parent breadcrumb segments (`Finanças / ` in `--color-muted`), primary leaf
-     name (`IRPF` in `--color-fg`), and a subtle vertical gap (`--space-3`) separating distinct
-     folder groups.
-   - Make date group headers keyboard-selectable alongside folder labels in `list.ts` (`navKeys`,
-     `jumpSection`); toggle collapse via click, `→`/`←`, `Enter` or `Space`.
-   - Persist collapsed folder and date keys inside `.docdock/` (e.g. `.docdock/collapsed-groups.json`
-     alongside `collapsed.json`, honoring [0009](decisions/0009-note-privacy.md)), updating stored
-     folder keys on folder rename or delete.
-2. **Explicit archiving in `_archived/` (`standard`, M):**
-   - Pure path rules (`isArchived`, `archivePath`, `unarchivePath`, matching root `_archived`
-     case-insensitively on Windows) that preserve subfolder hierarchy (`a/b/note.md` ↔
-     `_archived/a/b/note.md`, root fallback for direct `_archived/note.md`).
-   - Add Rust `notes_archive` and `notes_unarchive` reusing `relocate` under `SAVING` with
-     base-version checks, creating needed parent folders inside the trusted root, handling free-name
-     collisions, rewriting relative links (`movedLinks` in `links.ts`), unpinning on archive
-     (restored on Undo) and closing any open floating post-it for that note.
-   - Ensure attachment reference scanning (`attachments.rs` and delete's `notes_send_pending`)
-     continues treating notes inside `_archived/` as live references so their images are never
-     reported or deleted as unused.
-   - Update `search.ts`, `query.ts`, `list.ts`, `Notes.svelte`, `Card.svelte` and `MovePicker.svelte`:
-     exclude `_archived/` from the default list and default search; add `is:archived` token (and
-     Filter menu entry); show a quiet footer row ("Show N archived results") when a normal search
-     has archived matches; add Archive / Unarchive card actions with amber Undo notice; omit
-     `_archived` from the generic Move picker.
-3. **Verification and docs:** pure tests for cascade collapse, hidden counts, breadcrumb splitting,
-   keyboard navigation, archive/unarchive path mapping, relative link rewriting and `is:archived`
-   filtering; Rust tests for atomic archive/unarchive, Undo pin restore and archived-note attachment
-   protection; update `docs/ARCHITECTURE.md`, `docs/DESIGN.md` and `src/lib/i18n.ts`.
+1. Pure rules in `links.ts`: `inboundLinks(text, notePath, moves)` rewrites relative Markdown links
+   and images whose target resolves to a moved note, or to any path below a moved folder, keeping
+   anchors, titles, percent-encoding and link style; never touches external, absolute or
+   unresolved links. One function serves rename, move, archive/unarchive and folder move.
+2. Finding referrers: scan every note in the folder (`_archived/` included, `.docdock/` excluded)
+   off the main thread, with `read_resolved` and `MAX_NOTE_BYTES`, returning only the notes whose
+   links resolve to a moved path; drop the read text afterwards (0009).
+3. Writing: versioned saves per note (`notesRewrite` with base version), so an external change is
+   never overwritten; notes open in the panel editor or a post-it go through their editor instead.
+   Report notes skipped by conflict or error in an amber notice naming the count.
+4. UX: after the move, "Updated links in N notes" in the existing notice; Undo reverts the
+   inbound rewrites with the same version checks. Product questions to settle when detailing:
+   confirm before rewriting when N is large, and whether a preference can turn it off.
+5. Verification: pure tests for link resolution and rewriting (relative depth, folders, encoded
+   names, anchors, case-insensitive matching); Rust tests for referrer scanning limits; manual
+   script for open editors and post-its. Update `docs/ARCHITECTURE.md` and `docs/DESIGN.md`.
 
-### M23 — Named spaces, primary-space Scratchpad and cross-space search (`standard` to `advanced`, M–L)
+### M24 — Named spaces, primary-space Scratchpad and cross-space search (`standard` to `advanced`, M–L)
 
 Decision in [0017](decisions/0017-named-spaces.md). Support an arbitrary number of user-named spaces
 backed by independent folders (each with an optional Cryptomator vault file) while keeping
@@ -95,7 +77,7 @@ Preferences, Clipboard and a single primary-space Scratchpad unified. Implement 
 
 In this order:
 
-- M24 — Rich content and plugin boundary (standard to advanced, M–L):
+- M25 — Rich content and plugin boundary (standard to advanced, M–L):
   1. Low-cost safe Markdown and local media (standard, S–M): clickable task checkboxes in reading
      view, `==highlight==`, collapsible callouts (`<details>`), local SVG via `<img>` with a
      `sandbox` CSP on `note-asset`, local audio/video (HTTP `Range` in `note-asset`, `media-src`,
@@ -109,13 +91,13 @@ In this order:
      experimental `v0` contract and add extension points only as needed: code-fence renderers
      (Mermaid), text actions (translation, AI writing assistance) and isolated widgets/tabs (stock
      tickers, AI usage monitors, task sync connectors).
-- M25 — Tasks (advanced, M for local; L–XL if adding native sync): split into two layers, since
+- M26 — Tasks (advanced, M for local; L–XL if adding native sync): split into two layers, since
   Microsoft To Do retires on 2027-06-30 with no personal-account replacement. First, local Markdown
   tasks (Obsidian Tasks-compatible dates and recurrence), gathered, filtered, toggled and
   quick-added inside DocDock (already usable on Android via folder sync with Markor, Zettel Notes or
   Obsidian Mobile). Second, if native mobile reminders are still needed, add open-standard
   bidirectional sync — CalDAV (`VTODO`) or serverless DecSync + Tasks.org (F-Droid) over Syncthing —
-  rather than a proprietary cloud API (likely as a plugin once M24's boundary exists).
+  rather than a proprietary cloud API (likely as a plugin once M25's boundary exists).
 
 Reassess later, without a stage:
 

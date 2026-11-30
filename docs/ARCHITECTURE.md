@@ -217,11 +217,15 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   Inline editing uses the shared `MarkdownEditor` and the `edit-state.ts` state machine.
   The panel and post-its coordinate through the Rust edit lease, and the inline editor saves
   through `float_save_note` ([0014](decisions/0014-app-windows.md)).
-  For "Open in panel", `float_edit` asks the dock thread for `Request::EditNote`, which summons
-  the panel as the shortcut does and emits
-  `panel-edit-note` to `main` with the post-it's epoch; the panel opens the note only while
-  `floating_edit_current` finds that epoch current and no folder was chosen in the panel since it
-  asked, so a request overtaken by a folder change is dropped. Commands of one kind refuse windows of the other.
+  For "Open in panel" and the items of its card menu (`features/notes/NoteMenu.svelte`, shared
+  with the panel's card), `float_note_action` asks the dock thread for `Request::Note` with the
+  action, which summons the panel as the shortcut does, except for Pin and Unpin, and emits
+  `panel-note` to `main` with the post-it's epoch; the panel runs the card's own handler for the
+  note, shown in the list or not, only while `floating_edit_current` finds that epoch current and
+  no folder was chosen in the panel since it asked, so a request overtaken by a folder change is
+  dropped. Its handlers check again that no post-it edits the note. The menu reads whether the
+  note is pinned through `float_pinned`; Close stays in the post-it. Commands of one kind refuse
+  windows of the other.
   Click-through is `WS_EX_LAYERED | WS_EX_TRANSPARENT`; while any window has it, one worker thread
   polls every 50 ms and, with Alt (not AltGr) over a window, clears it until Alt and any drag it
   started are released (`floats::reveal_step`). The same worker saves moves, resizes and fades
@@ -390,6 +394,64 @@ actions use a fresh dry-run count before confirmation, then display the write re
   while a move runs, so none reaches the old path. A move rewrites the note's relative links for its
   new folder (`movedLinks` in `features/notes/links.ts`), as an edit in the editor or a versioned save
   that never recreates the note. Links in other notes are not rewritten.
+- **Undo of a move**, of a note or a folder, as of an archive, lives in the UI's notice until the panel
+  hides (`removed.moved`, `undoMove` in `Notes.svelte`), and a move that ends after the panel hid or
+  the folder changed shows none: the same move back (`relocateNote`, `relocateFolder`) to the path
+  left, or a free name there, so pinned items, collapsed state and floating windows follow as for any
+  move. The folders above that path are created again if removed since, as Unarchive does (`undo`
+  of `relocate_file` and `move_folder_in`).
+  The notice also holds each link rewrite the move made, the text before and after with the note's
+  path and folder before; `revertedLinks` puts the text from before back, pointed from the free name
+  if Undo took one, while the note still holds what the move wrote, and otherwise recomputes its
+  links, keeping a later edit. Either is a versioned save, or an edit in the editor, so a change made
+  since is never overwritten. The texts are dropped with the notice, and with every note's when the
+  folder goes away.
+- **The item moved is the item checked:** a move opens the note or folder once
+  (`platform::open_to_move`, with delete access and without sharing deletion, so no other process can
+  rename, replace or delete it meanwhile), checks it through that handle (a note's version is read
+  from it) and renames it through the same handle (`platform::rename_open`, never replacing). It
+  answers that item's file identity, volume and file index, which a rename keeps, read from the
+  handle under the save lock, and Rust remembers it for the panel session (`MOVED`, cleared by
+  `forget_deleted`). Undo passes it back and Rust checks it on the item it holds for the rename:
+  another that took the path since is refused (`movedSince`), whatever its content. A save replaces
+  the note's file (`ReplaceFileW`), which gives it another index, so each save of the app's own
+  (`replace_note`) carries the identity over from the file replaced (the backup) to the one written,
+  and Undo still finds the note; a note another app replaced since is refused, one it wrote in place
+  is taken. Known limit: the carry-over reads the temporary and backup identities by path, so another
+  process swapping the app's own temporary or backup file inside one save could pass as the note.
+  A move that ends after the panel session it began in remembers nothing (`remember_moved` checks
+  the session under the trash lock). `MOVED` is a leaf: nothing is taken while it is held. An open
+  never waits (a sharing violation fails at once and is retried), so the lock order stays `SAVING`,
+  the floating registry, then `READING`.
+- **The rename itself** (`rename_held`) waits for the app's own reads below the notes folder
+  (`READING`, taken around listing and reading notes and images): Windows refuses to rename a folder
+  while any handle is open below it (`ERROR_ACCESS_DENIED`, on NTFS as on a vault mounted by WinFsp),
+  and a save sets off such reads, the listing and texts reread on its change event and the images of
+  the card it leaves, which would overlap a move started right after leaving the editor. Another
+  process opening the file just saved, such as a scanner, is waited for about 1.5 s (`patiently`),
+  for the open as for the rename; a taken name never is.
+- **Folder move** (`notes/folder_move.rs`): one directory rename under the save lock into an existing
+  folder, never over a taken name (the UI then tries " 2" and so on), into itself or below, into or
+  out of `_archived` (source and target parent must not be short-name aliases), or while any editor
+  holds a note inside: the move runs holding the editors' registry (`floating::with_folder_unedited`),
+  so no edit lease starts meanwhile, and answers `folderEditing`. A note or folder deleted in this
+  panel session, to the Recycle Bin or the folder's own trash (`InTrash`, until `forget_deleted` or
+  its restore), keeps the path its Undo needs: inside the folder it refuses the move
+  (`folderUndoPending`), and where the folder would go it takes another name. The UI refuses as long as
+  its notice offers that Undo, since a notice from the trash outlives the panel session. Pinned items, collapsed card and group keys follow; so do
+  post-its and floating images inside, through the floating worker, whose rename pairs may name a
+  folder. The panel leaves an editor on a note inside first and refuses while a post-it edits one. Each moved note's relative links are
+  rewritten with `movedLinks` given the moved folder, so links between notes inside keep reaching
+  each other; links in other notes are not rewritten, as for a note. Its Undo is a folder move back.
+- **Archive** ([0016](decisions/0016-archived-notes.md)): `notes/archive.rs` moves a note into
+  `_archived/` (root name compared ignoring case) keeping its folders, and back, with the file part
+  of `relocate` (`relocate_file`), which creates the missing folders above the target under the save
+  lock once the base version matched; Rust refuses any other folder. The UI picks the path
+  (`features/notes/archive.ts`) and rewrites links as for a move. Archiving removes the note's pinned
+  items and remembers the list's change until the panel hides (`forget_deleted`, checked under its
+  lock so a late archive keeps no record); unarchiving it, as Undo does, puts them back with `repin`
+  under the name it took. Undo of an unarchive is a plain move back, so its pinned items follow. The
+  UI closes the note's post-it.
 - **Delete** goes to the Recycle Bin (`platform/recycle.rs`), whose copy is read back and kept in
   memory for Undo until the panel hides; meanwhile the path is reserved, so a late save cannot
   recreate it. Where the bin would delete for good (a vault, a network share, a full bin), the item
@@ -439,7 +501,8 @@ names is in use too, whatever the file's version, so deleting a note never sends
 floating window shows: both paths compare once resolved (either separator, `.` and `..`, empty
 parts, case) and as the file the saved path reaches. The scan reads Markdown text in Rust and keeps
 it in memory only. A scan that cannot read a note or folder stops. Before moving any selected image,
-Rust scans again under the save lock and skips images now in use. Accepted gap: a reference through a
+Rust scans again under the save lock and skips images now in use. Archived notes are ordinary notes
+here. Accepted gap: a reference through a
 Windows 8.3 short name (`MAPA~1.PNG`) is not recognized; DocDock never writes one.
 
 ### Pinned items
@@ -456,9 +519,17 @@ recognized.
 `features/notes/search.ts` keeps an in-memory index in the UI, synced from `notes_list` modification
 times and `notes_texts`; it tracks `hasGallery` using `markdown.ts`'s `hasImageGallery`, and nothing
 about tags or text is persisted. `query.ts` parses free text, `#tag`, `date:`, `is:link` and
-`has:gallery` tokens (rules in "Search filters" in `docs/DESIGN.md`). `features/notes/list.ts` is
+`has:gallery` tokens (rules in "Search filters" in `docs/DESIGN.md`), and `is:archived`: `search`
+answers notes in `_archived/` apart (`archived`), so they never count as an exact title, and only
+that token puts them in `hits`. `features/notes/list.ts` is
 the pure
-model of cards, sections and keyboard actions; `Notes.svelte` runs the effects. The edited card keeps a
+model of cards, sections and keyboard actions; `Notes.svelte` runs the effects. `grouping.ts` splits
+folder breadcrumbs and defines segment-boundary ancestry. `list.ts` filters collapsed groups, counts
+hidden unpinned notes across descendants, and keeps an active editor mounted. Folder and date labels
+are navigation keys; section jumps include collapsed groups. `notes.rs` atomically stores the set of
+collapse keys in `.docdock/collapsed-groups.json`, beside pinned `collapsed.json`, under a dedicated
+mutex and the trusted root guard (0009). Folder deletion drops descendant keys; a folder move and
+watcher folder rename pairs remap them, including empty folders. Global settings hold no folder names. The edited card keeps a
 fixed key, so pinning, a `_pinned.md` change or a rename moves it instead of rebuilding the editor.
 `tauri.conf.json` disables native file-drop interception so HTML drag and drop works.
 

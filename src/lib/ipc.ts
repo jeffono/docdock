@@ -274,14 +274,44 @@ export const notesRename = (from: string, to: string, base: string, title: [stri
   invoke<void>("notes_rename", { from, to, base, title });
 /**
  * Moves a note to `to` in another existing folder, as `notesRename` does, keeping the link text of its
- * pinned items. Hidden folders and the note's own folder are refused.
+ * pinned items. Hidden folders and the note's own folder are refused. Answers the note's identity,
+ * null if unknown. `undo`, that identity, makes it the Undo of that move: `movedSince` unless the same
+ * note, as the app's saves left it, is still at `from`, and the folder is created again if removed.
  */
-export const notesMove = (from: string, to: string, base: string) =>
-  invoke<void>("notes_move", { from, to, base });
+export const notesMove = (from: string, to: string, base: string, undo: string | null = null) =>
+  invoke<string | null>("notes_move", { from, to, base, undo });
+/**
+ * Moves a note into `_archived/` as `to`, keeping its folders (`a/n.md` to `_archived/a/n.md`, or a
+ * free name there), as `notesMove` does, and removes its pinned items (decision 0016).
+ * `pinnedNotRenamed`: the note is archived but still pinned. Answers its identity, as `notesMove`.
+ */
+export const notesArchive = (from: string, to: string, base: string) =>
+  invoke<string | null>("notes_archive", { from, to, base });
+/**
+ * Moves an archived note back out of `_archived/` as `to`, its folders without `_archived/`, answering
+ * its identity and taking `undo` as `notesMove` does. After an archive in this panel session, it gets
+ * its pinned items again under `to` (`pinnedNotRestored` if not).
+ */
+export const notesUnarchive = (
+  from: string,
+  to: string,
+  base: string,
+  undo: string | null = null,
+) => invoke<string | null>("notes_unarchive", { from, to, base, undo });
 /** Every folder listing visits, as `/` paths; the root is not included. */
 export const notesFolders = () => invoke<{ path: string; empty: boolean }[]>("notes_folders");
 /** Creates a folder, nested with `/`, keeping one that exists; `invalidFolderName` otherwise. */
 export const notesCreateFolder = (path: string) => invoke<void>("notes_create_folder", { path });
+/**
+ * Moves the folder `from` with everything in it to `to`, a new name in another existing folder: a
+ * taken name answers `renameConflict`; itself, a folder below it and `_archived` are refused. Pinned
+ * items and collapsed state follow, as do post-its and floating images. `pinnedNotRenamed`: the folder
+ * moved but its pinned items did not. Answers the folder's identity where it went, null if unknown.
+ * `undo`, that identity, makes it the Undo of that move: `movedSince` unless the same folder is still
+ * at `from`, and the folders above `to` are created again if removed since.
+ */
+export const notesMoveFolder = (from: string, to: string, undo: string | null = null) =>
+  invoke<string | null>("notes_move_folder", { from, to, undo });
 /**
  * Where a deleted note or folder went. `undo`: `notesUndoDelete` can bring the note back from the
  * Recycle Bin until the panel closes. `trash`: the Recycle Bin could not take it, as on an encrypted
@@ -407,14 +437,24 @@ export type NotesChanges = { renames: [string, string][] };
 export const onNotesChanged = (handler: (changes: NotesChanges) => void): Promise<UnlistenFn> =>
   listen<NotesChanges>("notes-changed", (event) => handler(event.payload));
 
-/** A post-it asked to edit its note: the panel took focus and opens it in the editor. */
+/** What a post-it asks the panel to do with its note: "Open in panel" (`edit`) or a card menu item. */
+export type NoteAction =
+  | "edit"
+  | "rename"
+  | "pin"
+  | "unpin"
+  | "move"
+  | "archive"
+  | "addDates"
+  | "delete";
 /**
- * A post-it asks to edit its note `path`, from the notes folder of floating windows' `epoch`:
- * `floatingEditCurrent` tells whether that folder is still the configured one.
+ * A post-it asks the panel to run `action` on its note `path`, from the notes folder of floating
+ * windows' `epoch`: `floatingEditCurrent` tells whether that folder is still the configured one.
+ * `summoned`: the panel took focus for it (all but `pin` and `unpin`), so the UI shows the notes.
  */
-export type EditNoteRequest = { path: string; epoch: number };
-export const onPanelEditNote = (handler: (request: EditNoteRequest) => void): Promise<UnlistenFn> =>
-  listen<EditNoteRequest>("panel-edit-note", (event) => handler(event.payload));
+export type NoteRequest = { path: string; epoch: number; action: NoteAction; summoned: boolean };
+export const onPanelNote = (handler: (request: NoteRequest) => void): Promise<UnlistenFn> =>
+  listen<NoteRequest>("panel-note", (event) => handler(event.payload));
 
 /** The panel finished sliding out of sight, ending the panel session it carries. */
 export const onPanelHidden = (handler: (session: number) => void): Promise<UnlistenFn> =>
@@ -638,8 +678,11 @@ export const floatSetTextScale = (scale: number) => invoke<void>("float_set_text
 /** Collapses a post-it to its title bar, keeping its top, or expands it back. */
 export const floatSetCollapsed = (collapsed: boolean) =>
   invoke<void>("float_set_collapsed", { collapsed });
-/** Opens a post-it's note in the panel for editing. */
-export const floatEdit = () => invoke<void>("float_edit");
+/** Asks the panel to run `action` on a post-it's note, as for its card ("Open in panel": `edit`). */
+export const floatNoteAction = (action: NoteAction) =>
+  invoke<void>("float_note_action", { action });
+/** Whether a post-it's note is pinned, for its card menu. */
+export const floatPinned = () => invoke<boolean>("float_pinned");
 /** Moves the window with the pointer; call while the primary button is down. */
 export const floatDrag = () => invoke<void>("float_drag");
 /** Signals that a newly created post-it painted its first frame so its drag ghost can hide. */
@@ -790,3 +833,7 @@ export const spellingCheck = (words: string[]) => invoke<boolean[]>("spelling_ch
 export const spellingSuggest = (word: string) => invoke<string[]>("spelling_suggest", { word });
 /** Adds the word to the Windows dictionary of the first language. */
 export const spellingAdd = (word: string) => invoke<void>("spelling_add", { word });
+
+export const notesCollapsedGroups = () => invoke<string[]>("notes_collapsed_groups");
+export const notesSetGroupCollapsed = (key: string, collapsed: boolean) =>
+  invoke<string[]>("notes_set_group_collapsed", { key, collapsed });

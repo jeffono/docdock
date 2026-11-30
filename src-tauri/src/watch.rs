@@ -195,15 +195,25 @@ fn collect_renames(
         _ => None,
     };
     if let Some((old, new)) = pair {
+        // Once for the renamed folder: the stored keys of its descendants move with it.
+        if new.is_dir() && shown_rename(root, &old, &new) {
+            crate::notes::rename_collapsed_folder(
+                root,
+                &crate::notes::relative(root, &old),
+                &crate::notes::relative(root, &new),
+            );
+        }
         rename_paths(root, &old, &new, changes);
     }
 }
+fn shown_rename(root: &Path, old: &Path, new: &Path) -> bool {
+    old.starts_with(root)
+        && new.starts_with(root)
+        && crate::notes::shown_change(root, old)
+        && crate::notes::shown_change(root, new)
+}
 fn rename_paths(root: &Path, old: &Path, new: &Path, changes: &mut Changes) {
-    if !old.starts_with(root)
-        || !new.starts_with(root)
-        || !crate::notes::shown_change(root, old)
-        || !crate::notes::shown_change(root, new)
-    {
+    if !shown_rename(root, old, new) {
         return;
     }
     if new.is_dir() {

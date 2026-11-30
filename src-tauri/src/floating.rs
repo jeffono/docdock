@@ -26,7 +26,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::dock::{EditNoteRequest, Request};
+use crate::dock::{NoteAction, NoteRequest, Request};
 use crate::error::Error;
 use crate::floats::{self, Entry, Kind, MAX_FLOATING};
 use crate::i18n::Locale;
@@ -81,6 +81,9 @@ pub struct State {
     update: Update,
     locale: Locale,
 }
+
+/// A window's saved id and kind, and the path it shows now that its note or folder moved.
+type Moved = (String, Kind, String);
 
 /// A floating window of this run.
 struct Live {
@@ -568,11 +571,26 @@ impl Registry {
     }
 
     fn with_unedited<T>(&self, path: &str, write: impl FnOnce() -> T) -> Option<T> {
-        if self.panel_editing.as_deref().is_some_and(|p| same(p, path))
+        self.with_unedited_where(|edited| same(edited, path), write)
+    }
+    /// As `with_unedited`, for every note below `folder`.
+    fn with_folder_unedited<T>(&self, folder: &str, write: impl FnOnce() -> T) -> Option<T> {
+        self.with_unedited_where(
+            |path| crate::notes::moved_into(path, folder, folder).is_some(),
+            write,
+        )
+    }
+    /// As `with_unedited`, for every note `edited` that `covers` accepts.
+    fn with_unedited_where<T>(
+        &self,
+        covers: impl Fn(&str) -> bool,
+        write: impl FnOnce() -> T,
+    ) -> Option<T> {
+        if self.panel_editing.as_deref().is_some_and(&covers)
             || self
                 .live
                 .iter()
-                .any(|live| live.editing && same(&live.path, path))
+                .any(|live| live.editing && covers(&live.path))
         {
             None
         } else {
@@ -674,17 +692,17 @@ impl Registry {
         gone
     }
 
-    /// Post-its of a note renamed in `root` follow it, and every post-it reads its note again;
-    /// answers the new paths by folder, to save by id. The panel's claim follows only `in_panel`:
-    /// `root` is the configured folder the panel edits in, not one a watcher still flushing after
-    /// a folder change saw.
+    /// Post-its of a note renamed in `root` follow it, as do images in a moved folder, and every
+    /// post-it reads its note again; answers the new paths by folder, to save by id. The panel's
+    /// claim follows only `in_panel`: `root` is the configured folder the panel edits in, not one a
+    /// watcher still flushing after a folder change saw.
     fn follow_renames(
         &mut self,
         root: Option<&std::path::Path>,
         in_panel: bool,
         renames: &[(String, String)],
-    ) -> Vec<(FolderIdentity, Vec<(String, String)>)> {
-        let mut moved: Vec<(FolderIdentity, Vec<(String, String)>)> = Vec::new();
+    ) -> Vec<(FolderIdentity, Vec<Moved>)> {
+        let mut moved: Vec<(FolderIdentity, Vec<Moved>)> = Vec::new();
         if root.is_some()
             && in_panel
             && let Some(to) = self
@@ -694,15 +712,21 @@ impl Registry {
         {
             self.panel_editing = Some(to);
         }
-        for live in self.live.iter_mut().filter(|live| live.kind == Kind::Note) {
+        for live in self.live.iter_mut() {
             // Renames another folder's watcher saw, as one still flushing after a folder change,
             // name other notes.
             let here = root.is_some_and(|root| live.folder.is_at(root));
-            if let Some(to) = here.then(|| renamed(&live.path, renames)).flatten() {
+            let to = here.then(|| renamed(&live.path, renames)).flatten();
+            // An image changes only when its folder moved; its window then shows the new path.
+            if live.kind == Kind::Image && to.is_none() {
+                continue;
+            }
+            if let Some(to) = to {
                 live.path = to.clone();
+                let entry = (live.id.clone(), live.kind, to);
                 match moved.iter_mut().find(|(folder, _)| *folder == live.folder) {
-                    Some((_, ids)) => ids.push((live.id.clone(), to)),
-                    None => moved.push((live.folder.clone(), vec![(live.id.clone(), to)])),
+                    Some((_, ids)) => ids.push(entry),
+                    None => moved.push((live.folder.clone(), vec![entry])),
                 }
             }
             live.revision += 1;
@@ -1094,6 +1118,10 @@ pub fn editing_paths() -> Vec<String> {
 /// Called under `SAVING`; holding the registry through the write prevents a new edit lease.
 pub(crate) fn with_unedited<T>(path: &str, write: impl FnOnce() -> T) -> Option<T> {
     registry().with_unedited(path, write)
+}
+/// As `with_unedited`, for every note below `folder`: no editor holds one while the folder moves.
+pub(crate) fn with_folder_unedited<T>(folder: &str, write: impl FnOnce() -> T) -> Option<T> {
+    registry().with_folder_unedited(folder, write)
 }
 
 fn unlock(app: &AppHandle) {
@@ -1897,20 +1925,41 @@ pub fn set_collapsed(label: &str, collapsed: bool) -> Result<(), Error> {
     Ok(())
 }
 
-/// Opens the post-it's note in the panel for editing, while the notes folder it opened on lasts.
-pub fn edit(label: &str, requests: &Sender<Request>) -> Result<(), Error> {
+/// Asks the panel to run `action` on the post-it's note, as for its card, while the notes folder it
+/// opened on lasts: "Open in panel" or an item of the post-it's card menu.
+pub fn note_action(
+    label: &str,
+    action: NoteAction,
+    requests: &Sender<Request>,
+) -> Result<(), Error> {
     let (kind, path, epoch) = with_live(label, |live| (live.kind, live.path.clone(), live.epoch))?;
     if kind != Kind::Note {
         return Err(Error::unexpected("command restricted to post-its"));
     }
     requests
-        .send(Request::EditNote(EditNoteRequest { path, epoch }))
+        .send(Request::Note(NoteRequest {
+            path,
+            epoch,
+            action,
+            summoned: false,
+        }))
         .map_err(Error::unexpected)
 }
 
-/// A post-it's request to edit, made on `epoch`, still names a note of the configured folder: no
-/// folder change came since, nor is one under way. The panel asks before opening it, since the
-/// request may reach it after another folder was chosen.
+/// Whether `_pinned.md` of the folder the post-it opened on pins its note, for its card menu.
+pub fn pinned(app: &AppHandle, label: &str) -> Result<bool, Error> {
+    let (kind, path, folder) = with_live(label, |live| {
+        (live.kind, live.path.clone(), live.folder.clone())
+    })?;
+    if kind != Kind::Note {
+        return Err(Error::unexpected("command restricted to post-its"));
+    }
+    crate::notes::floating_pinned(app, &folder, &path)
+}
+
+/// A post-it's request about its note (`note_action`), made on `epoch`, still names a note of the
+/// configured folder: no folder change came since, nor is one under way. The panel asks before
+/// acting on it, since the request may reach it after another folder was chosen.
 pub fn edit_current(epoch: u64) -> bool {
     registry().current(epoch)
 }
@@ -2340,13 +2389,16 @@ pub fn notes_changed_requested(root: Option<std::path::PathBuf>, renames: Vec<(S
     send(Message::NotesChanged(root, renames));
 }
 
-/// The path a note at `path` ends at after `renames`, in the order they happened: a chain such as
-/// `a` to `b` then `b` to `c` ends at `c`.
+/// The path a note or image at `path` ends at after `renames`, in the order they happened: a chain
+/// such as `a` to `b` then `b` to `c` ends at `c`. A renamed folder takes what is below it along.
 fn renamed(path: &str, renames: &[(String, String)]) -> Option<String> {
     let mut current: Option<String> = None;
     for (from, to) in renames {
-        if same(current.as_deref().unwrap_or(path), from) {
+        let at = current.as_deref().unwrap_or(path);
+        if same(at, from) {
             current = Some(to.clone());
+        } else if let Some(moved) = crate::notes::moved_into(at, from, to) {
+            current = Some(moved);
         }
     }
     current
@@ -2360,8 +2412,8 @@ fn notes_changed(app: &AppHandle, root: Option<&std::path::Path>, renames: &[(St
     let moved = registry().follow_renames(root, in_panel, renames);
     for (folder, paths) in moved {
         let saved = crate::notes::update_floating(app, &folder, |store| {
-            for (id, path) in &paths {
-                store.set_note_path(id, path);
+            for (id, kind, path) in &paths {
+                store.set_path(id, *kind, path);
             }
             Ok(())
         });
@@ -2969,6 +3021,20 @@ mod tests {
         assert_eq!(renamed("a.md", &chain), Some("c.md".into()));
     }
 
+    // Catches a post-it or image left on the old path when its folder moved, or one beside it taken
+    // along.
+    #[test]
+    fn what_a_moved_folder_holds_follows_it() {
+        let moved = [("a/b".to_owned(), "x/b 2".to_owned())];
+        assert_eq!(renamed("A/B/n.md", &moved), Some("x/b 2/n.md".into()));
+        assert_eq!(
+            renamed("a/b/attachments/i.png", &moved),
+            Some("x/b 2/attachments/i.png".into())
+        );
+        assert_eq!(renamed("a/bb/n.md", &moved), None);
+        assert_eq!(renamed("a/n.md", &moved), None);
+    }
+
     // Catches one floating window's command changing another's opacity or click-through.
     #[test]
     fn a_window_changes_only_itself() {
@@ -3023,6 +3089,17 @@ mod tests {
             None::<()>
         );
         assert_eq!(registry.with_unedited("other.md", || true), Some(true));
+    }
+
+    #[test]
+    fn a_folder_with_a_note_a_post_it_edits_does_not_move() {
+        let mut registry = post_its(&["Inbox/sub/a.md"]);
+        assert!(begins(&mut registry, "float-1"));
+        assert_eq!(
+            registry.with_folder_unedited("inbox", || panic!("edited folder moved")),
+            None::<()>
+        );
+        assert_eq!(registry.with_folder_unedited("Inbox2", || true), Some(true));
     }
 
     #[test]

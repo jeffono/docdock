@@ -1,7 +1,13 @@
 // The note list as a pure model: which cards and rows exist, in which order, and what each keyboard
 // action does. The component only draws it and runs the effects. No IPC here.
 import type { PinnedItem } from "../../ipc";
-import { type DateGroup, type FolderGroup, folderCompare, folderOf } from "./grouping";
+import {
+  type DateGroup,
+  type FolderGroup,
+  folderCompare,
+  folderOf,
+  insideFolder,
+} from "./grouping";
 import { effectiveFilters, filterQuery, type QueryCompletion } from "./query";
 import type { Hit } from "./search";
 
@@ -87,7 +93,10 @@ export function buildList(input: {
   const searching = query.trim() !== "";
   const filters = effectiveFilters(query, now, completing);
   const urlAllowed =
-    filters.tags.length === 0 && filters.dates.length === 0 && !filters.needGallery;
+    filters.tags.length === 0 &&
+    filters.dates.length === 0 &&
+    !filters.needGallery &&
+    !filters.needArchived;
   const urlTerms = filters.text
     ? filters.text.toLocaleLowerCase().split(/\s+/).filter(Boolean)
     : [];
@@ -159,7 +168,7 @@ export function buildList(input: {
 
 export type Row =
   | { key: string; heading: "pinned" | "notes" }
-  | { key: string; group: DateGroup | FolderGroup }
+  | { key: string; group: DateGroup | FolderGroup; collapsed?: boolean; hidden?: number }
   | { key: string; entry: Card | Missing };
 
 /**
@@ -171,6 +180,16 @@ export function rows(
   model: ListModel,
   editing: string,
   headings: ReadonlyMap<string, DateGroup | FolderGroup> = new Map(),
+  folders?: string[],
+  collapsed: ReadonlySet<string> = new Set(),
+): Row[] {
+  return collapseRows(groupRows(model, editing, headings, folders), collapsed, editing);
+}
+
+function groupRows(
+  model: ListModel,
+  editing: string,
+  headings: ReadonlyMap<string, DateGroup | FolderGroup>,
   folders?: string[],
 ): Row[] {
   const key = (entry: Card | Missing) =>
@@ -216,23 +235,73 @@ export function rows(
   ];
 }
 
+/** Collapse only grouped notes; pins and an active editor remain mounted. */
+export function collapseRows(source: Row[], collapsed: ReadonlySet<string>, editing = ""): Row[] {
+  const result: Row[] = [];
+  let dateClosed = false;
+  // Only folders with a visible header can hide descendants: otherwise nothing could expand them.
+  const folderGroups = source.flatMap((row) =>
+    "group" in row && "folder" in row.group ? [row.group] : [],
+  );
+  const closedFolders = folderGroups
+    .filter((group) => collapsed.has(group.key))
+    .map((group) => group.folder);
+  const groupedFolders = folderGroups.length > 0;
+  for (let i = 0; i < source.length; i++) {
+    const row = source[i];
+    if ("heading" in row) dateClosed = false;
+    if ("group" in row) {
+      const group = row.group;
+      if (
+        "folder" in group &&
+        closedFolders.some(
+          (parent) => parent !== group.folder && insideFolder(group.folder, parent),
+        )
+      )
+        continue;
+      const closed = collapsed.has(group.key);
+      let hidden = 0;
+      for (let j = i + 1; closed && j < source.length; j++) {
+        const next = source[j];
+        if ("heading" in next) break;
+        if (
+          "group" in next &&
+          (!("folder" in group) ||
+            !("folder" in next.group) ||
+            !insideFolder(next.group.folder, group.folder))
+        )
+          break;
+        if ("entry" in next && !isMissing(next.entry) && next.entry.hit.path !== editing) hidden++;
+      }
+      dateClosed = !("folder" in group) && closed;
+      result.push({ ...row, collapsed: closed, hidden: closed ? hidden : 0 });
+    } else if (
+      "entry" in row &&
+      !isMissing(row.entry) &&
+      !row.entry.pinned &&
+      row.entry.hit.path !== editing &&
+      (dateClosed ||
+        (groupedFolders &&
+          closedFolders.some((parent) => insideFolder(folderOf(entryKey(row.entry)), parent))))
+    ) {
+    } else result.push(row);
+  }
+  return result;
+}
+
 /** The selection key of a list entry: a card's path, or a missing item's target. */
 export const entryKey = (entry: Card | Missing) =>
   isMissing(entry) ? entry.target : entry.hit.path;
 
 /**
  * Keys of what arrows can select, top to bottom: "create" first when offered, then every pinned entry,
- * missing ones included so the keyboard can remove them, then folder labels and notes as displayed.
+ * missing ones included so the keyboard can remove them, then folder/date labels and notes as displayed.
  */
 export function navKeys(model: ListModel, visibleRows = rows(model, "")): string[] {
   return [
     ...(model.create === null ? [] : ["create"]),
     ...visibleRows.flatMap((row) =>
-      "entry" in row
-        ? [entryKey(row.entry)]
-        : "group" in row && "folder" in row.group
-          ? [row.group.key]
-          : [],
+      "entry" in row ? [entryKey(row.entry)] : "group" in row ? [row.group.key] : [],
     ),
   ];
 }
@@ -251,8 +320,9 @@ export function move(keys: string[], current: string, delta: -1 | 1): string {
 }
 
 /**
- * Jump to the first note or web pin of the previous / next visible section. Folder labels are not
- * destinations; from a label, its own section counts as the next one.
+ * Jump to the first note or web pin of the previous / next visible section. Group labels are not
+ * destinations when expanded; collapsed labels remain reachable. From an expanded label, its own
+ * section counts as the next one.
  */
 export function jumpSection(visibleRows: Row[], current: string, delta: -1 | 1): string {
   const starts: string[] = [];
@@ -261,8 +331,13 @@ export function jumpSection(visibleRows: Row[], current: string, delta: -1 | 1):
   let boundary = true;
   for (const row of visibleRows) {
     if ("heading" in row || "group" in row) boundary = true;
-    if ("group" in row && "folder" in row.group && row.group.key === current) {
+    if ("group" in row && row.group.key === current) {
       section = starts.length - 0.5;
+    }
+    if ("group" in row && row.collapsed) {
+      starts.push(row.group.key);
+      if (row.group.key === current) section = starts.length - 1;
+      boundary = true;
     }
     if (!("entry" in row)) continue;
     const key = entryKey(row.entry);
@@ -452,6 +527,26 @@ export function movedPath(from: string, folder: string, paths: Iterable<string>)
   const extension = name.slice(-3);
   let moved = name;
   for (let n = 2; taken.has(moved.toLowerCase()); n++) moved = `${stem} ${n}${extension}`;
+  return prefix + moved;
+}
+
+/** `path` is the folder `folder` or lies below it, ignoring case as Windows does. */
+export function withinFolder(path: string, folder: string): boolean {
+  const [inner, outer] = [path.toLowerCase(), folder.toLowerCase()];
+  return inner === outer || inner.startsWith(`${outer}/`);
+}
+
+/**
+ * The path the folder `from` gets when moved into `folder` ("" for the root): its own name, numbered
+ * " 2" and so on when a folder there has it (ignoring case), as Move numbers a note. `folders` are
+ * every folder's path.
+ */
+export function movedFolderPath(from: string, folder: string, folders: Iterable<string>): string {
+  const name = from.slice(from.lastIndexOf("/") + 1);
+  const prefix = folder ? `${folder}/` : "";
+  const taken = new Set([...folders].map((path) => path.toLowerCase()));
+  let moved = name;
+  for (let n = 2; taken.has(`${prefix}${moved}`.toLowerCase()); n++) moved = `${name} ${n}`;
   return prefix + moved;
 }
 

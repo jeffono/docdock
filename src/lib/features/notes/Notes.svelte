@@ -5,7 +5,6 @@ import { dateTime, errorText, t } from "../../i18n";
 import {
   type CaptureChoice,
   clipboardWrite,
-  type EditNoteRequest,
   floatingClosePath,
   floatingDragEnd,
   floatingDragStart,
@@ -20,10 +19,13 @@ import {
   type Leftover,
   type Listing,
   type Note,
+  type NoteRequest,
   type NotesChanges,
   type NotesFolder,
+  notesArchive,
   notesBackfillDates,
   notesChoose,
+  notesCollapsedGroups,
   notesCreateFolder,
   notesCreateWithImage,
   notesDelete,
@@ -34,6 +36,7 @@ import {
   notesList,
   notesMissingDates,
   notesMove,
+  notesMoveFolder,
   notesOpen,
   notesPasteImage,
   notesPasteTarget,
@@ -42,9 +45,11 @@ import {
   notesRewrite,
   notesSave,
   notesSendPending,
+  notesSetGroupCollapsed,
   notesTexts,
   notesTrashRestore,
   notesTrust,
+  notesUnarchive,
   notesUndoDelete,
   type OpenNote,
   onFloatingEditing,
@@ -101,6 +106,7 @@ import {
   webEntries,
   webQuery,
 } from "../web/suggestions";
+import { archivePath, isArchived, isArchiveFolder, unarchivePath } from "./archive";
 import type { AutosaveState } from "./autosave";
 import { backfillNotice } from "./backfill";
 import CardView from "./Card.svelte";
@@ -116,9 +122,16 @@ import {
 import Editor from "./Editor.svelte";
 import { folderAction, folderNotice } from "./folder-state";
 import { seedDates } from "./frontmatter-dates";
-import { dateHeadings, folderOf } from "./grouping";
+import {
+  type DateGroup,
+  dateHeadings,
+  type FolderGroup,
+  folderBreadcrumb,
+  folderOf,
+  insideFolder,
+} from "./grouping";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
-import { movedLinks } from "./links";
+import { type LinkRewrite, movedLinks, revertedLinks } from "./links";
 import {
   arrowScroll,
   buildList,
@@ -137,15 +150,18 @@ import {
   type Level,
   MADE_NAME,
   move,
+  movedFolderPath,
   movedPath,
   nameRoom,
   navKeys,
   noteFileName,
+  type Row,
   renamedPath,
   revealScroll,
   rows,
   shallower,
   TYPED_NAME,
+  withinFolder,
 } from "./list";
 import {
   listingState,
@@ -157,6 +173,7 @@ import {
 } from "./listing";
 import MovePicker from "./MovePicker.svelte";
 import { repairTags, retitle } from "./markdown";
+import NoteMenu, { type NoteMenuAction } from "./NoteMenu.svelte";
 import NoteOrder from "./NoteOrder.svelte";
 import { orderHits } from "./order";
 import { grouping, loadNoteOrder, noteOrder, recordFrontmatterDates } from "./order-store";
@@ -453,6 +470,7 @@ export async function prepareExit(): Promise<boolean> {
     creating ||
     opening ||
     movingPath ||
+    movingFolder ||
     deletingPath ||
     deletingFolder
   ) {
@@ -516,7 +534,8 @@ async function edit(path: string, start?: EditStart, since = generation) {
     since !== generation ||
     path === deletingPath ||
     path === movingPath ||
-    inDeletingFolder(path)
+    inDeletingFolder(path) ||
+    inMovingFolder(path)
   )
     return;
   const pending = { path, cancelled: false };
@@ -677,11 +696,33 @@ const results = $derived.by(() => {
     completionItems.length ? completionContext : null,
   );
 });
+/** The query whose archived matches the footer showed; another query hides them again. */
+let archivedShownFor = $state<string | null>(null);
+const pinnedNotes = $derived(
+  new Set(pinned.items.filter((item) => item.kind === "note").map((item) => item.target)),
+);
+/** Archived matches the footer offers: pinned ones always show, in Pinned. */
+const archivedHidden = $derived(
+  archivedShownFor === query ? [] : results.archived.filter((hit) => !pinnedNotes.has(hit.path)),
+);
+const shownHits = $derived.by(() => {
+  const hidden = new Set(archivedHidden.map((hit) => hit.path));
+  return [...results.hits, ...results.archived.filter((hit) => !hidden.has(hit.path))];
+});
+const archivedFooter = $derived(
+  ready && intent === null && query.trim() !== "" && archivedHidden.length > 0,
+);
+const archivedLabel = (count: number) =>
+  t(count === 1 ? "list.archivedOne" : "list.archived", { count });
+function showArchived() {
+  archivedShownFor = query;
+  selection = archivedHidden[0]?.path ?? selection;
+}
 const kept = $derived.by(() => {
   void indexVersion;
   return keptNote({
     expanded,
-    hits: results.hits,
+    hits: shownHits,
     notes,
     hasContent: !!contents[expanded],
     editing: editing && expanded === selected,
@@ -692,7 +733,7 @@ const kept = $derived.by(() => {
 const pinnedItems = $derived(shownPinned(pinned.items, listing.skipped, notes));
 const model = $derived.by(() => {
   const built = buildList({
-    hits: orderHits(results.hits, notes, $noteOrder, query),
+    hits: orderHits(shownHits, notes, $noteOrder, query),
     exactTitle: results.exactTitle,
     query,
     pinned: pinnedItems,
@@ -728,31 +769,97 @@ const previewModel = $derived.by(() => {
   entries.splice(to, 0, ...entries.splice(from, 1));
   return { ...model, pinned: entries };
 });
+function groupLabel(group: DateGroup | FolderGroup): string {
+  if ("folder" in group) return group.folder;
+  return group.kind === "calendarMonth"
+    ? new Intl.DateTimeFormat(undefined, { month: "long" }).format(group.date)
+    : group.kind === "year"
+      ? String(new Date(group.date).getFullYear())
+      : t(`group.${group.kind}`);
+}
+let collapsedGroups = $state<Set<string>>(new Set());
+let togglingGroup = false;
+let collapseRevision = 0;
+async function toggleGroup(key: string, collapsed = !collapsedGroups.has(key)) {
+  if (togglingGroup) return;
+  togglingGroup = true;
+  const current = generation;
+  try {
+    if (!(await leaveEditor()) || current !== generation) return;
+    const stored = await notesSetGroupCollapsed(key, collapsed);
+    if (current !== generation) return;
+    collapseRevision++;
+    collapsedGroups = new Set(stored);
+    selection = key;
+    list?.focus({ preventScroll: true });
+    if (!collapsed) await revealGroup(key);
+  } catch (e) {
+    error = errorText(e);
+  } finally {
+    togglingGroup = false;
+  }
+}
+/**
+ * Scrolls a group just expanded so its notes show, as far as the list allows without hiding the
+ * group's own label: a group taller than the list shows from its label down.
+ */
+async function revealGroup(key: string) {
+  await tick();
+  const at = listRows.findIndex((row) => "group" in row && row.group.key === key);
+  const header = listRows[at];
+  if (!header || !("group" in header)) return;
+  const folder = "folder" in header.group ? header.group.folder : null;
+  // Its rows run to the next section or group, except folders nested in it, which it shows too.
+  let last: Row = header;
+  for (const row of listRows.slice(at + 1)) {
+    if ("heading" in row) break;
+    if (
+      "group" in row &&
+      !(folder && "folder" in row.group && insideFolder(row.group.folder, folder))
+    )
+      break;
+    last = row;
+  }
+  const entry = (rowKey: string) =>
+    list?.querySelector<HTMLElement>(`.list-entry[data-row="${CSS.escape(rowKey)}"]`);
+  entry(last.key)?.scrollIntoView({ block: "nearest" });
+  entry(listRows[at].key)?.scrollIntoView({ block: "nearest" });
+}
 const listRows = $derived(
   rows(
     previewModel,
     editing ? selected : "",
     headings,
     $grouping === "folder" && !query.trim() ? folders : undefined,
+    collapsedGroups,
   ),
 );
 const noteKeys = $derived(browser || intent !== null || !ready ? [] : navKeys(model, listRows));
 const shownWebItems = $derived(
   showingHistory ? historyEntries(history) : browser && !addressEditing ? [] : webItems,
 );
-const keys = $derived([...noteKeys, ...shownWebItems.map((item) => item.key)]);
+const keys = $derived([
+  ...noteKeys,
+  ...(archivedFooter && !browser ? ["archived"] : []),
+  ...shownWebItems.map((item) => item.key),
+]);
 const active = $derived(
   keys.includes(selection)
     ? selection
     : barDefault(inputQuery, browser, ready ? defaultKey(model, query) : "", shownWebItems),
 );
 
+const selectedGroup = $derived(listRows.find((row) => "group" in row && row.group.key === active));
+
 /** What a screen reader hears when the selection changes. */
 const announced = $derived.by(() => {
   const webEntry = shownWebItems.find((entry) => entry.key === active);
   if (webEntry) return webLabel(webEntry);
   if (active === "create" && model.create !== null) return t("list.create", { text: model.create });
-  if (active.startsWith("folder:")) return active.slice(7);
+  const groupRow = listRows.find((row) => "group" in row && row.group.key === active);
+  if (groupRow && "group" in groupRow)
+    return `${groupLabel(groupRow.group)}: ${groupRow.collapsed ? t("group.expand", { count: groupRow.hidden ?? 0 }) : t("group.collapse")}`;
+  if (active === "archived") return archivedLabel(archivedHidden.length);
   const entry = [...model.pinned, ...model.notes].find((e) => entryKey(e) === active);
   if (!entry) return "";
   return isMissing(entry) ? `${entry.title}, ${t("card.missing")}` : entry.hit.title;
@@ -825,6 +932,8 @@ async function reloadContents(current: number) {
  * what menus, selection and drags still point at.
  */
 function forget() {
+  forgotten++;
+  collapsedGroups = new Set();
   notes = [];
   listing = { notes: [], skipped: [] };
   folders = [];
@@ -870,15 +979,28 @@ async function refresh(value: NotesFolder | null) {
  * secondary: a failure must not hide readable notes.
  */
 async function relist(stale = () => false) {
-  const [found, directories] = await settledRead(
-    () => Promise.all([notesList(), notesFolders().catch(() => [])]),
+  const revision = collapseRevision;
+  const [found, directories, collapsed] = await settledRead(
+    () =>
+      Promise.all([
+        notesList(),
+        notesFolders().catch(() => []),
+        notesCollapsedGroups().catch((e) => {
+          if (!stale()) error = errorText(e);
+          return [];
+        }),
+      ]),
     () => knownChanges,
   );
   if (stale()) return;
   const retained = unreadKnown(notes, found);
+  if (revision === collapseRevision) collapsedGroups = new Set(collapsed);
   listing = found;
   notes = [...found.notes, ...retained];
-  folders = folderLabels(notes, directories);
+  folders = folderLabels(
+    notes,
+    directories.filter((directory) => !isArchiveFolder(directory.path)),
+  );
   await sync(found.notes, retained);
 }
 
@@ -1557,6 +1679,9 @@ async function editTitle(path: string) {
     await edit(path);
   }
   if (!editing || selected !== path) return;
+  await focusTitle();
+}
+async function focusTitle() {
   await tick();
   const input = list?.querySelector<HTMLInputElement>(".card.editing .rename input");
   input?.focus();
@@ -1841,6 +1966,18 @@ let removed = $state<{
   undo: boolean;
   /** Images only the note used, which follow it after the panel hides. */
   images: number;
+  /**
+   * Not deleted but moved, archived or unarchived from `back`, where Undo takes it, with the link
+   * rewrites the move made, by each note's path after it. `identity`, which the move answered, tells
+   * the item moved from another that takes its path later (`notesMove`, `notesMoveFolder`): Undo
+   * moves only that one.
+   */
+  moved?: {
+    back: string;
+    kind: "move" | "archive" | "unarchive";
+    links: Record<string, LinkRewrite>;
+    identity: string | null;
+  };
 } | null>(null);
 let deleting = false;
 /** Why the app would not delete a note, or a capture saved without opening or clipped, until
@@ -1870,6 +2007,17 @@ async function showDeleting<T>(path: string, work: Promise<T>): Promise<T> {
 }
 /** Counts panel hides: a delete that ends after one offers no Undo, which Rust no longer keeps. */
 let panelSession = 0;
+/** Counts `forget`: another folder chosen, or the folder left. */
+let forgotten = 0;
+/**
+ * Whether the panel session and the notes shown are still those of when it was called: a move that
+ * ends after the panel hid or the folder changed shows no notice, whose Undo ended with them.
+ */
+function sameSession(): () => boolean {
+  const session = panelSession;
+  const shown = forgotten;
+  return () => session === panelSession && shown === forgotten;
+}
 
 /**
  * The delete notice leaves after 10 seconds in sight, as snackbars do. Time stops while the pointer
@@ -1885,10 +2033,13 @@ let noticeFocused = false;
 let noticeAway = false;
 /** Preferences or the page covers the notes. */
 let noticeCovered = false;
+/** The move picker covers the notice, as a choice that may need its Undo is made. */
+let noticeAsking = false;
 
 function noticeRun() {
   noticePause();
-  if (!removed || noticeHovered || noticeFocused || noticeAway || noticeCovered) return;
+  if (!removed || noticeHovered || noticeFocused || noticeAway || noticeCovered || noticeAsking)
+    return;
   noticeSince = Date.now();
   noticeTimer = window.setTimeout(() => {
     removed = null;
@@ -1917,6 +2068,18 @@ $effect(() => {
   untrack(() => (covered ? noticePause() : noticeRun()));
 });
 
+/** Waits for `question`, a dialog over the notice, with the notice's time stopped meanwhile. */
+async function overNotice<T>(question: Promise<T>): Promise<T> {
+  noticeAsking = true;
+  noticePause();
+  try {
+    return await question;
+  } finally {
+    noticeAsking = false;
+    noticeRun();
+  }
+}
+
 /** Back in sight: the pointer moved or focus arrived while the panel was hidden. */
 function noticeBack() {
   if (!noticeAway) return;
@@ -1941,6 +2104,13 @@ async function removal(work: Promise<Removal>): Promise<Removal & { problem: str
 /** What the notice says: where the item went, with the images that follow a note. */
 function removedText(item: NonNullable<typeof removed>): string {
   const params = { title: item.title, count: item.images };
+  if (item.moved?.kind === "move") {
+    const into = folderOf(item.path);
+    const moved = { ...params, folder: into || t("move.root") };
+    return t(item.folder ? "moveFolder.done" : "move.done", moved);
+  }
+  if (item.moved)
+    return t(item.moved.kind === "archive" ? "archive.done" : "unarchive.done", params);
   const many = item.images > 1;
   if (item.trash) {
     if (!item.images) return t("delete.trashed", params);
@@ -2003,6 +2173,7 @@ async function deleteNote(card: Card) {
 async function undoDelete() {
   const item = removed;
   if (!item) return;
+  if (item.moved) return undoMove(item);
   error = "";
   let path = item.path;
   try {
@@ -2042,84 +2213,245 @@ async function moveNote(card: Card) {
   if (moving || card.url || blockFloatingChange(card.hit.path)) return;
   moving = true;
   const from = card.hit.path;
+  const current = sameSession();
   try {
     const header = list?.querySelector(`.card[data-path="${CSS.escape(from)}"] header`);
-    const choice = await movePicker.ask(
-      card.hit.title,
-      (await notesFolders()).map((folder) => folder.path),
-      folderOf(from),
-      header?.getBoundingClientRect(),
-      list,
+    const choice = await overNotice(
+      movePicker.ask(
+        card.hit.title,
+        (await notesFolders()).map((folder) => folder.path),
+        folderOf(from),
+        header?.getBoundingClientRect(),
+        list,
+      ),
     );
     if (!choice || !notes.some((note) => note.path === from)) return;
     if (blockFloatingChange(from)) return;
     error = "";
+    warning = "";
     if (choice.create) await notesCreateFolder(choice.folder);
-    const go = async (version: string): Promise<string> => {
-      const taken = notes.map((note) => note.path);
-      for (let attempt = 0; attempt < 50; attempt++) {
-        const to = movedPath(from, choice.folder, taken);
-        try {
-          await notesMove(from, to, version);
-          changed({ renames: [[from, to]] });
-          return to;
-        } catch (e) {
-          const code = (e as { code?: string }).code;
-          if (code === "pinnedNotRenamed") {
-            changed({ renames: [[from, to]] });
-            error = errorText(e);
-            return to;
-          }
-          if (code !== "renameConflict") throw e;
-        }
-        taken.push(to);
-      }
-      throw { code: "saveFailed", detail: from };
+    const moved = await relocateNote(
+      from,
+      (taken) => movedPath(from, choice.folder, taken),
+      notesMove,
+    );
+    if (!moved || !current()) return;
+    removed = {
+      path: moved.to,
+      title: card.hit.title,
+      folder: false,
+      trash: null,
+      undo: moved.identity !== null,
+      images: 0,
+      moved: { back: from, kind: "move", links: moved.links, identity: moved.identity },
     };
-    await renamingTask;
-    if (blockFloatingChange(from)) return;
-    if (editing && selected === from && editor) {
-      const current = editor;
-      // Registered as a rename: leaving the editor waits for the move and its link rewrite, so the
-      // rewrite is saved before the editor closes.
-      const task = (async () => {
-        try {
-          await current.rename(
-            () => null,
-            async (version, _retitled, rewrite) => {
-              const to = await go(version);
-              rewrite((text) => {
-                const next = movedLinks(text, from, to);
-                return next === text ? null : next;
-              });
-            },
-          );
-        } catch (e) {
-          error = errorText(e);
-        }
-      })();
-      renamingTask = task;
-      void task.finally(() => {
-        if (renamingTask === task) renamingTask = null;
-      });
-      await task;
-      return;
-    }
-    movingPath = from;
-    // An editor open that started before is dropped when it answers.
-    if (opening?.path === from) opening.cancelled = true;
-    const to = await go((await notesOpen(from)).version);
-    movingPath = to;
-    const note = await notesOpen(to);
-    const next = movedLinks(note.text, from, to);
-    // A conflict: the note changed since it was read, and that change is kept as it is.
-    if (next !== note.text && (await notesRewrite(to, next, note.version)).status === "conflict")
-      error = t("move.linksKept");
   } catch (e) {
     error = errorText(e);
   } finally {
     moving = false;
     movingPath = "";
+  }
+}
+/** How a move rewrites a note's links: `movedLinks`, or `revertedLinks` for its Undo. */
+type Relinked = (
+  text: string,
+  from: string,
+  to: string,
+  folder?: { from: string; to: string },
+) => string;
+/**
+ * Takes the note `from` to the path `pick` chooses among the notes' paths, through `run`, as Move
+ * does: a taken name tries the next one `pick` gives, and an edited note stays in its editor while its
+ * relative links follow, through `relink`. Answers the new path with the link rewrite made there, by
+ * that path, and the identity `run` answered, for an Undo; null when the editor kept the note where
+ * it was.
+ */
+async function relocateNote(
+  from: string,
+  pick: (taken: string[]) => string,
+  run: (from: string, to: string, base: string) => Promise<string | null>,
+  relink: Relinked = movedLinks,
+): Promise<{ to: string; links: Record<string, LinkRewrite>; identity: string | null } | null> {
+  let identity: string | null = null;
+  const go = async (version: string): Promise<string> => {
+    const taken = notes.map((note) => note.path);
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const to = pick(taken);
+      try {
+        identity = await run(from, to, version);
+        changed({ renames: [[from, to]] });
+        return to;
+      } catch (e) {
+        const code = (e as { code?: string }).code;
+        // Only the pinned list stayed behind: the note moved, but without an Undo.
+        if (code === "pinnedNotRenamed" || code === "pinnedNotRestored") {
+          changed({ renames: [[from, to]] });
+          error = errorText(e);
+          return to;
+        }
+        if (code !== "renameConflict") throw e;
+      }
+      taken.push(to);
+    }
+    throw { code: "saveFailed", detail: from };
+  };
+  const links: Record<string, LinkRewrite> = {};
+  await renamingTask;
+  if (blockFloatingChange(from)) return null;
+  if (editing && selected === from && editor) {
+    const current = editor;
+    let moved: string | null = null;
+    let failed: unknown = null;
+    // Registered as a rename: leaving the editor waits for the move and its link rewrite, so the
+    // rewrite is saved before the editor closes.
+    const task = (async () => {
+      try {
+        await current.rename(
+          () => null,
+          async (version, _retitled, rewrite) => {
+            const to = await go(version);
+            moved = to;
+            const applied = rewrite((text) => {
+              const next = relink(text, from, to);
+              if (next === text) return null;
+              links[to] = { before: text, after: next, path: from };
+              return next;
+            });
+            if (!applied) delete links[to];
+          },
+        );
+      } catch (e) {
+        failed = e;
+      }
+    })();
+    renamingTask = task;
+    void task.finally(() => {
+      if (renamingTask === task) renamingTask = null;
+    });
+    await task;
+    // Thrown only to the caller, such as an Undo that ends its notice on `movedSince`: those waiting
+    // for the rename task go on.
+    if (failed) throw failed;
+    return moved === null ? null : { to: moved, links, identity };
+  }
+  movingPath = from;
+  // An editor open that started before is dropped when it answers.
+  if (opening?.path === from) opening.cancelled = true;
+  // The text moved is the one read here: Rust moves the note only while it holds this version.
+  const note = await notesOpen(from);
+  const to = await go(note.version);
+  movingPath = to;
+  const next = relink(note.text, from, to);
+  if (next !== note.text) {
+    // A conflict: the note changed since it was read, and that change is kept as it is.
+    if ((await notesRewrite(to, next, note.version)).status === "conflict")
+      error = t("move.linksKept");
+    else links[to] = { before: note.text, after: next, path: from };
+  }
+  return { to, links, identity };
+}
+/**
+ * Archives a note into `_archived/`, keeping its folders, or brings an archived one back (decision
+ * 0016), as Move takes it. Archiving also unpins it and closes its post-it. The notice offers Undo
+ * until the panel hides, as for a delete; the selection moves on, since the note leaves the view.
+ */
+async function archiveNote(card: Card) {
+  if (moving || card.url || blockFloatingChange(card.hit.path)) return;
+  moving = true;
+  const from = card.hit.path;
+  const archiving = !isArchived(from);
+  const current = sameSession();
+  try {
+    error = "";
+    warning = "";
+    const at = keys.indexOf(from);
+    const next = keys[at + 1] ?? keys[at - 1] ?? "";
+    const moved = await relocateNote(
+      from,
+      (taken) => (archiving ? archivePath : unarchivePath)(from, taken),
+      archiving ? notesArchive : notesUnarchive,
+    );
+    if (!moved) return;
+    const { to, links, identity } = moved;
+    if (archiving) {
+      // A post-it may have followed the rename already, or not yet.
+      closeFloating(from);
+      closeFloating(to);
+    }
+    if (!current()) return;
+    removed = {
+      path: to,
+      title: card.hit.title,
+      folder: false,
+      trash: null,
+      undo: identity !== null,
+      images: 0,
+      moved: { back: from, kind: archiving ? "archive" : "unarchive", links, identity },
+    };
+    if (selection === to && !(editing && selected === to)) selection = next;
+  } catch (e) {
+    error = errorText(e);
+  } finally {
+    moving = false;
+    movingPath = "";
+  }
+}
+/**
+ * Undo of a move, archive or unarchive, of a note or a folder: it goes back to the path it left, else
+ * a free name there, creating that folder again if it was removed, with its pinned items, collapsed
+ * state and floating windows, as a move takes them. Only the item moved goes, never another that took
+ * its path since (`movedSince`, which ends the notice). Each note whose links the move rewrote gets its exact text back while it still holds what the
+ * move wrote, otherwise its links recomputed (`revertedLinks`), never over a change made since.
+ * Undoing an unarchive is a plain move, so pinned items follow rather than being removed again.
+ */
+async function undoMove(item: NonNullable<typeof removed>) {
+  const moved = item.moved;
+  if (!moved || moving || deleting) return;
+  if (!item.folder && blockFloatingChange(item.path)) return;
+  moving = true;
+  const relink: Relinked = (text, from, to, folder) =>
+    revertedLinks(text, moved.links[from], from, to, folder);
+  try {
+    error = "";
+    warning = "";
+    let back: string;
+    if (item.folder) {
+      const folder = await relocateFolder(
+        item.path,
+        (taken) => movedFolderPath(moved.back, folderOf(moved.back), taken),
+        relink,
+        "",
+        moved.identity,
+      );
+      if (!folder) return;
+      back = `folder:${folder.to}`;
+    } else {
+      // Rust checks the identity on the note it holds for the rename: another that took the path
+      // since stays put.
+      const note = await relocateNote(
+        item.path,
+        (taken) => movedPath(moved.back, folderOf(moved.back), taken),
+        (from, to, base) =>
+          (moved.kind === "archive" ? notesUnarchive : notesMove)(from, to, base, moved.identity),
+        relink,
+      );
+      if (!note) return;
+      back = note.to;
+    }
+    removed = null;
+    list?.focus({ preventScroll: true });
+    selection = back;
+  } catch (e) {
+    // A note gone from the listing since, such as deleted in Explorer, fails its read before Rust
+    // can answer `movedSince`: that Undo can never succeed either. Other failures keep the notice.
+    const gone =
+      !item.folder && !notes.some((note) => normalizePath(note.path) === normalizePath(item.path));
+    error = gone ? errorText({ code: "movedSince" }) : errorText(e);
+    if (gone || (e as { code?: string }).code === "movedSince") removed = null;
+  } finally {
+    moving = false;
+    movingPath = "";
+    movingFolder = "";
   }
 }
 
@@ -2210,7 +2542,7 @@ async function deleteFolder() {
     const { trash, problem } = await removal(notesDeleteFolder(path));
     if (trash || hadNotes)
       removed = { path, title: path, folder: true, trash, undo: false, images: 0 };
-    else if (removed && inDeletingFolder(removed.path)) removed = null;
+    else if (removed && withinFolder(removed.path, path)) removed = null;
     for (const note of notes) {
       if (!inDeletingFolder(note.path)) continue;
       renamedAway.add(note.path);
@@ -2227,6 +2559,139 @@ async function deleteFolder() {
     deleting = false;
     deletingFolder = "";
   }
+}
+
+/** The folder being moved; its notes cannot open in the editor meanwhile. */
+let movingFolder = "";
+/** The notice's Undo would bring a deleted note or folder back to `folder` or below it. */
+const undoWithin = (folder: string) =>
+  !!removed &&
+  !removed.moved &&
+  (removed.trash !== null || removed.undo) &&
+  withinFolder(removed.path, folder);
+const inMovingFolder = (path: string) => movingFolder !== "" && withinFolder(path, movingFolder);
+/**
+ * Moves a folder with everything in it into the folder picked, creating that folder first when asked.
+ * It keeps its name, or takes the next free one there, as Move does a note (`relocateFolder`). The
+ * notice offers Undo until the panel hides, as for a note.
+ */
+async function moveFolder(path: string) {
+  if (moving || deleting) return;
+  moving = true;
+  const current = sameSession();
+  try {
+    error = "";
+    warning = "";
+    const all = (await notesFolders()).map((folder) => folder.path);
+    const label = Array.from(list?.querySelectorAll<HTMLElement>("[data-folder]") ?? []).find(
+      (element) => element.dataset.folder === path,
+    );
+    const choice = await overNotice(
+      movePicker.ask(path, all, folderOf(path), label?.getBoundingClientRect(), list, path),
+    );
+    if (!choice) return;
+    // Rust holds back the deletes of this panel session; a notice from the trash outlives it.
+    if (undoWithin(path)) {
+      error = t("error.folderUndoPending");
+      return;
+    }
+    const moved = await relocateFolder(
+      path,
+      (taken) => movedFolderPath(path, choice.folder, taken),
+      movedLinks,
+      choice.create ? choice.folder : "",
+    );
+    if (!moved || !current()) return;
+    removed = {
+      path: moved.to,
+      title: moved.to.slice(moved.to.lastIndexOf("/") + 1),
+      folder: true,
+      trash: null,
+      undo: moved.identity !== null,
+      images: 0,
+      moved: { back: path, kind: "move", links: moved.links, identity: moved.identity },
+    };
+  } catch (e) {
+    error = errorText(e);
+  } finally {
+    moving = false;
+    movingFolder = "";
+  }
+}
+/**
+ * Takes the folder `path` to the path `pick` chooses among the folders' paths, as Move folder does: a
+ * taken name, or one where a pending Undo would put a deleted item back, tries the next one `pick`
+ * gives. `create`: a folder to create first, the new parent. An editor on a note inside is left
+ * first, the guarded way, and a post-it editing one stops the move; other post-its follow. Links
+ * between notes inside still reach each other; each moved note's other relative links are rewritten
+ * through `relink`, as a save that only applies to the moved text. Links in other notes are not
+ * rewritten, as for a note. Answers the new path with the link rewrites made, by each note's new
+ * path, and the folder's identity, for an Undo; null when it did not move. `undo`: the identity of
+ * the move this takes back, as `notesMoveFolder` takes it. The caller clears `movingFolder`.
+ */
+async function relocateFolder(
+  path: string,
+  pick: (taken: string[]) => string,
+  relink: Relinked,
+  create = "",
+  undo: string | null = null,
+): Promise<{ to: string; links: Record<string, LinkRewrite>; identity: string | null } | null> {
+  await renamingTask;
+  if (editing && withinFolder(selected, path) && !(await leaveEditor())) return null;
+  if (folderHasFloatingEdit(path)) {
+    error = t("floating.editing");
+    return null;
+  }
+  movingFolder = path;
+  if (opening && inMovingFolder(opening.path)) opening.cancelled = true;
+  if (create) await notesCreateFolder(create);
+  const inside = notes.map((note) => note.path).filter((note) => withinFolder(note, path));
+  const taken = (await notesFolders()).map((folder) => folder.path);
+  let to = "";
+  let identity: string | null = null;
+  for (let attempt = 0; !to; attempt++) {
+    if (attempt === 50) throw { code: "saveFailed", detail: path };
+    const target = pick(taken);
+    if (undoWithin(target)) {
+      taken.push(target);
+      continue;
+    }
+    try {
+      identity = await notesMoveFolder(path, target, undo);
+      to = target;
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      // Only the pinned list stayed behind: the folder moved.
+      if (code === "pinnedNotRenamed") {
+        to = target;
+        error = errorText(e);
+      } else if (code === "renameConflict") taken.push(target);
+      else throw e;
+    }
+  }
+  const depth = path.split("/").length;
+  const renames = inside.map((from): [string, string] => [
+    from,
+    [to, ...from.split("/").slice(depth)].join("/"),
+  ]);
+  changed({ renames });
+  if (selection === `folder:${path}`) selection = `folder:${to}`;
+  const links: Record<string, LinkRewrite> = {};
+  let kept = false;
+  for (const [from, at] of renames) {
+    try {
+      const note = await notesOpen(at);
+      const next = relink(note.text, from, at, { from: path, to });
+      if (next === note.text) continue;
+      // A conflict: the note changed since it was read, and that change is kept as it is.
+      if ((await notesRewrite(at, next, note.version)).status === "conflict") kept = true;
+      else links[at] = { before: note.text, after: next, path: from, folder: path };
+    } catch {
+      kept = true;
+    }
+  }
+  if (kept) error = t("moveFolder.linksKept");
+  return { to, links, identity };
 }
 
 let cardMenu: Menu;
@@ -2537,23 +3002,95 @@ function toggleNoteFloating(card: Card) {
     error = errorText(e);
   });
 }
+/** Runs a card menu item on `card`, from its menu or its post-it's. */
+function cardAction(card: Card, action: NoteMenuAction) {
+  switch (action) {
+    case "rename":
+      return void editTitle(card.hit.path);
+    case "pin":
+    case "unpin":
+      return void pinOrUnpin(card);
+    case "move":
+      return void moveNote(card);
+    case "archive":
+      return void archiveNote(card);
+    case "float":
+      return toggleNoteFloating(card);
+    case "addDates":
+      return void addDates(card.hit.path);
+    case "delete":
+      return void deleteNote(card);
+  }
+}
 /**
- * A post-it asked to edit its note: the panel, already focused, shows it expanded in the editor,
- * leaving the page, the reader view and any other note being edited. A request that reaches the
- * panel after another folder was chosen, or while one is, names a note of the folder before: it is
- * dropped. Checked after leaving the editor, which may wait for the user, against the generation
- * taken before asking: a folder chosen after the answer bumps it, and `edit` drops the note.
+ * The card of the note at `path`, as Rust spells it, whether the list shows it or not (a search, a
+ * collapsed group or the archive may hide it): a post-it acts on its note as on its card.
  */
-export async function editNote({ path, epoch }: EditNoteRequest) {
-  if (editing && normalizePath(selected) === normalizePath(path)) {
+function noteCard(path: string): Card | undefined {
+  const key = normalizePath(path);
+  const note = notes.find((entry) => normalizePath(entry.path) === key);
+  if (!note) return;
+  const shown = cardFor(note.path);
+  if (shown) return shown;
+  const entry = folderIndex.index.get(note.path);
+  return {
+    hit: {
+      path: note.path,
+      title: entry?.title ?? note.name,
+      tags: entry?.tags ?? [],
+      url: entry?.url,
+      modified: entry?.modified ?? note.modified,
+      snippet: null,
+    },
+    pinned: pinned.items.some((item) => item.kind === "note" && item.target === note.path),
+    level: "line",
+    gone: false,
+  };
+}
+/**
+ * A post-it asked to act on its note: to edit it ("Open in panel"), or an item of its card menu,
+ * run as from the note's card. A request that reaches the panel after another folder was chosen,
+ * or while one is, names a note of the folder before: the caller drops it. Pin and Unpin say which
+ * one the post-it showed, so a panel that has not heard of a change yet does not undo it.
+ * Menu items are checked again here, after the waits on the way: the folder must still be the
+ * post-it's, and a post-it must still show `path`, so a note renamed meanwhile, or another note that
+ * took its old name, is never acted on.
+ */
+export async function noteAction({ path, epoch, action }: NoteRequest) {
+  if (action !== "edit") {
+    if (!(await floatingEditCurrent(epoch))) return;
+    if (!floatingPaths.has(normalizePath(path))) return;
+  }
+  if (action === "edit" || action === "rename")
+    return editFromFloat(path, epoch, action === "rename");
+  const card = noteCard(path);
+  if (!card) return;
+  if (action === "pin" || action === "unpin")
+    return cardAction({ ...card, pinned: action === "unpin" }, action);
+  cardAction(card, action);
+}
+/**
+ * Shows the post-it's note expanded in the editor, leaving the page, the reader view and any other
+ * note being edited; with `title`, in its title field, as F2 does. The folder is checked again after
+ * leaving the editor, which may wait for the user, against the generation taken before asking: a
+ * folder chosen after the answer bumps it, and `edit` drops the note.
+ */
+async function editFromFloat(path: string, epoch: number, title: boolean) {
+  if (title && blockFloatingChange(path)) return;
+  const current = () => editing && normalizePath(selected) === normalizePath(path);
+  if (current() && !title) {
     editor?.focus();
     return;
   }
-  if (!(await leaveEditor())) return;
-  const since = generation;
-  if (!(await floatingEditCurrent(epoch))) return;
-  await openInEditor(path, since);
-  if (since === generation) reveal(path);
+  if (!current()) {
+    if (!(await leaveEditor())) return;
+    if (title && blockFloatingChange(path)) return;
+    const since = generation;
+    if (!(await floatingEditCurrent(epoch))) return;
+    await openInEditor(path, since);
+    if (since === generation) reveal(path);
+  }
+  if (title && current()) await focusTitle();
 }
 
 let tools = $state<HTMLElement>();
@@ -2715,6 +3252,11 @@ function listKey(event: KeyboardEvent, inBar: boolean) {
       if (modified || event.altKey) return;
       // In the bar the arrows move the caret; they open and close only from its natural place, the end.
       if (inBar && !caretAtEnd(event)) return;
+      if (selectedGroup && "group" in selectedGroup) {
+        event.preventDefault();
+        void toggleGroup(selectedGroup.group.key, event.key === "ArrowLeft");
+        return;
+      }
       const card = cardFor(active);
       const level = card && (event.key === "ArrowRight" ? deeper(card) : shallower(card));
       if (!card || !level) return;
@@ -2722,8 +3264,18 @@ function listKey(event: KeyboardEvent, inBar: boolean) {
       void setLevel(card, level);
       return;
     }
+    case " ":
+      if (inBar || modified || event.altKey || !selectedGroup || !("group" in selectedGroup))
+        return;
+      event.preventDefault();
+      void toggleGroup(selectedGroup.group.key);
+      return;
     case "Enter": {
       event.preventDefault();
+      if (!modified && !event.altKey && selectedGroup && "group" in selectedGroup) {
+        void toggleGroup(selectedGroup.group.key);
+        return;
+      }
       if (event.ctrlKey) {
         if (!browser && intent === null && ready && query.trim()) void create(creationText(query));
         return;
@@ -2731,6 +3283,10 @@ function listKey(event: KeyboardEvent, inBar: boolean) {
       const webEntry = shownWebItems.find((entry) => entry.key === active);
       if (webEntry) {
         void activateWeb(webEntry);
+        return;
+      }
+      if (active === "archived") {
+        showArchived();
         return;
       }
       const action = enter(model, active);
@@ -2925,6 +3481,11 @@ function shortcut(event: KeyboardEvent) {
   }
   // In the editor, Ctrl+M stays CodeMirror's.
   if (!browser && ctrl && key === "m" && !field) {
+    if (active.startsWith("folder:")) {
+      event.preventDefault();
+      if (!event.repeat) void moveFolder(active.slice(7));
+      return;
+    }
     const card = cardFor(active);
     if (!card || card.url) return;
     event.preventDefault();
@@ -3091,6 +3652,7 @@ onMount(() => {
   {@const prefix = menuFolder}
   <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => addDates(undefined, prefix)}>{t("dates.add")}</button>
   {@const blocked = folderHasFloatingEdit(menuFolder)}
+  <button role="menuitem" tabindex="-1" disabled={blocked} title={blocked ? t("floating.editing") : undefined} onclick={() => moveFolder(prefix)}>{t("moveFolder.menu")}<kbd>Ctrl+M</kbd></button>
   <button role="menuitem" tabindex="-1" disabled={blocked} title={blocked ? t("floating.editing") : undefined} onclick={deleteFolder}>{t("deleteFolder.menu")}</button>
 </Menu>
 <!-- Closing forgets the card: it holds the note's title, tags and snippet. -->
@@ -3115,17 +3677,15 @@ onMount(() => {
 <Menu bind:this={cardMenu} label={t("menu.label")} ontoggle={(open) => { if (!open) menuCard = null; }}>
   {#if menuCard}
     {@const card = menuCard}
-    {@const blocked = editingInFloat(card.hit.path)}
-    {#if blocked}<p>{t("floating.editing")}</p>{/if}
-    <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => editTitle(card.hit.path)}>{t("menu.rename")}<kbd>F2</kbd></button>
-    <button role="menuitem" tabindex="-1" onclick={() => pinOrUnpin(card)}>{t(card.pinned ? "menu.unpin" : "menu.pin")}<kbd>Ctrl+D</kbd></button>
-    <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => moveNote(card)}>{t("menu.move")}<kbd>Ctrl+M</kbd></button>
-    <button role="menuitem" tabindex="-1" onclick={() => toggleNoteFloating(card)}>{t(noteFloats(card) ? "float.unfloat" : "float.open")}</button>
-    {#if folderIndex.index.get(card.hit.path)?.missingDates}
-      <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => addDates(card.hit.path)}>{t("dates.add")}</button>
-    {/if}
-    <hr />
-    <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => deleteNote(card)}>{t("menu.delete")}<kbd>Ctrl+Delete</kbd></button>
+    <NoteMenu
+      pinned={card.pinned}
+      archived={isArchived(card.hit.path)}
+      floating={noteFloats(card)}
+      missingDates={!!folderIndex.index.get(card.hit.path)?.missingDates}
+      blocked={editingInFloat(card.hit.path)}
+      {datesBusy}
+      onaction={(action) => cardAction(card, action)}
+    />
   {/if}
 </Menu>
 
@@ -3137,6 +3697,9 @@ onMount(() => {
     </button>
     <button role="menuitemcheckbox" aria-checked={filters.gallery} tabindex="-1" onclick={() => applyFilter(toggleFilterToken(query, "has", "gallery"))}>
       <span class="check" aria-hidden="true">{filters.gallery ? "✓" : ""}</span>{t("filter.galleries")}
+    </button>
+    <button role="menuitemcheckbox" aria-checked={filters.archived} tabindex="-1" onclick={() => applyFilter(toggleFilterToken(query, "is", "archived"))}>
+      <span class="check" aria-hidden="true">{filters.archived ? "✓" : ""}</span>{t("filter.archived")}
     </button>
   </div>
   <hr />
@@ -3314,7 +3877,7 @@ onMount(() => {
         <!-- Hovering only pauses the notice timer: no interaction of its own. -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="notice-hold" onpointerenter={() => { noticeHovered = true; noticePause(); }} onpointerleave={() => { noticeHovered = false; noticeRun(); }} onfocusin={() => { noticeFocused = true; noticePause(); }} onfocusout={(event) => { if (event.currentTarget.contains(event.relatedTarget as Node | null)) return; noticeFocused = false; noticeRun(); }}>
-        <Notice icon="trash" attention={item.trash !== null || item.undo}>
+        <Notice icon={item.moved?.kind === "move" ? "folder" : item.moved ? "archive" : "trash"} attention={item.trash !== null || item.undo}>
           {removedText(item)}
           {#snippet actions()}
             {#if item.trash || item.undo}<Button variant="neutral" onclick={undoDelete}>{t("editor.undo")}</Button>{/if}
@@ -3379,19 +3942,26 @@ onMount(() => {
       {/if}
       <!-- One block for both sections, so a card that changes section moves instead of being rebuilt. -->
       {#each (intent === null ? listRows : []) as row (row.key)}
-        <div class="list-entry" data-pin={"entry" in row && previewModel.pinned.includes(row.entry) ? entryKey(row.entry) : undefined} class:drag-active={dragged !== null && !dragOutside && "entry" in row && entryKey(row.entry) === dragged.target} animate:slide>
+        <div class="list-entry" data-row={row.key} data-pin={"entry" in row && previewModel.pinned.includes(row.entry) ? entryKey(row.entry) : undefined} class:drag-active={dragged !== null && !dragOutside && "entry" in row && entryKey(row.entry) === dragged.target} animate:slide>
         {#if "heading" in row}
           <div class="section-heading"><h2>{t(row.heading === "pinned" ? "list.pinned" : "list.notes")}</h2>{#if row.heading === "notes"}<NoteOrder />{/if}</div>
         {:else if "group" in row}
           {@const group = row.group}
-          {#if "folder" in group}
-            <h2><button tabindex="-1" data-folder={group.folder} aria-current={active === group.key || undefined} class="folder-label" class:selected={active === group.key} {@attach (element) => { if (active === group.key) element.scrollIntoView({ block: "nearest" }); }} onclick={() => { selection = group.key; }} oncontextmenu={(event) => openFolderMenu(event, group.folder)} onkeydown={(event) => openFolderMenu(event, group.folder)}>{group.folder}</button></h2>
-          {:else}
-          <h2>{group.kind === "calendarMonth"
-            ? new Intl.DateTimeFormat(undefined, { month: "long" }).format(group.date)
-            : group.kind === "year" ? new Date(group.date).getFullYear()
-            : t(`group.${group.kind}`)}</h2>
-          {/if}
+          {@const breadcrumb = "folder" in group ? folderBreadcrumb(group.folder) : null}
+          <h2 class:folder-heading={"folder" in group && !group.folder.includes("/")}>
+            <button tabindex="-1" data-folder={"folder" in group ? group.folder : undefined}
+              aria-current={active === group.key || undefined} aria-expanded={!row.collapsed}
+              aria-label={`${groupLabel(group)}: ${row.collapsed ? t("group.expand", { count: row.hidden ?? 0 }) : t("group.collapse")}`}
+              class="folder-label" class:selected={active === group.key} class:collapsed={row.collapsed}
+              {@attach (element) => { if (active === group.key) element.scrollIntoView({ block: "nearest" }); }}
+              onclick={() => { void toggleGroup(group.key); }}
+              oncontextmenu={(event) => { if ("folder" in group) openFolderMenu(event, group.folder); }}
+              onkeydown={(event) => { if ("folder" in group) openFolderMenu(event, group.folder); }}>
+              {#if breadcrumb}<span class="folder-icon"><Icon name={row.collapsed ? "folder" : "folderOpen"} /></span><span class="breadcrumb-parent">{breadcrumb.parent}</span><span class="breadcrumb-leaf">{breadcrumb.leaf}</span>
+              {:else}{groupLabel(group)}{/if}
+              {#if row.collapsed}<span class="hidden-count">{row.hidden}</span>{/if}
+            </button>
+          </h2>
         {:else if isMissing(row.entry)}
           {@const entry = row.entry}
           {@const current = active === entry.target}
@@ -3456,11 +4026,16 @@ onMount(() => {
         {/if}
         </div>
       {/each}
+      {#if archivedFooter}
+        <button tabindex="-1" aria-current={active === "archived" || undefined} class="archived" class:selected={active === "archived"} {@attach (element) => { if (active === "archived") element.scrollIntoView({ block: "nearest" }); }} onclick={showArchived}>
+          {archivedLabel(archivedHidden.length)}
+        </button>
+      {/if}
       {#if shownWebItems.length}<div class="section-heading"><h2>{t("list.web")}</h2></div>{/if}
       {#each shownWebItems as entry (entry.key)}
         {@render webSuggestion(entry, true, true)}
       {/each}
-      {#if ready && !model.pinned.length && !notes.some((note) => !isPinnedList(note.path)) && !query.trim()}<p class="message">{t("notes.emptyFolder")}</p>{/if}
+      {#if ready && !model.pinned.length && !notes.some((note) => !isPinnedList(note.path) && !isArchived(note.path)) && !query.trim()}<p class="message">{t("notes.emptyFolder")}</p>{/if}
     </div>
   {:else}
     {#each shownWebItems as entry (entry.key)}
@@ -3480,7 +4055,8 @@ onMount(() => {
 
 <style>
   .folder-label {
-    display: inline-flex;
+    display: flex;
+    width: 100%;
     align-items: center;
     border: 0;
     border-radius: var(--radius-sm);
@@ -3492,6 +4068,20 @@ onMount(() => {
     cursor: default;
     transition: color var(--duration);
   }
+  .folder-heading { margin-top: var(--space-3); }
+  .breadcrumb-parent { color: var(--color-muted); white-space: pre-wrap; }
+  .breadcrumb-leaf { color: var(--color-fg); }
+  .folder-label.selected :is(.breadcrumb-parent, .breadcrumb-leaf) { color: inherit; }
+  .hidden-count { margin-left: auto; padding-left: var(--space-2); color: var(--color-muted); }
+  .folder-label:not(.collapsed)::before { content: "\25bc"; }
+  .folder-icon {
+    display: flex;
+    margin-right: var(--space-1);
+    color: var(--color-muted);
+    --size-icon: var(--font-size-sm);
+  }
+  .folder-label.selected .folder-icon { color: inherit; }
+  .folder-label.collapsed::before { width: var(--space-3); opacity: 1; }
   .folder-label::before {
     content: "\25b6";
     width: 0;
@@ -3583,6 +4173,32 @@ onMount(() => {
   .create:hover,
   .create.selected {
     background: var(--color-selected);
+  }
+
+  .archived {
+    display: block;
+    box-sizing: border-box;
+    width: calc(100% - var(--panel-inset-left) - var(--panel-inset-right));
+    min-height: var(--size-control);
+    margin: var(--space-1) var(--panel-inset-right) var(--space-2) var(--panel-inset-left);
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--color-muted);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .archived:hover {
+    color: var(--color-fg);
+  }
+
+  .archived.selected {
+    background: var(--color-selected);
+    color: var(--color-accent);
   }
 
   .create.selected {

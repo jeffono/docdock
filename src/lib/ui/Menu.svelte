@@ -3,7 +3,7 @@ import type { Snippet } from "svelte";
 import { panelColumns } from "./place";
 
 /**
- * A menu inside the panel, never a native popup. Items are buttons with a `menuitem` role in
+ * A menu inside the panel or a post-it, never a native popup. Items are buttons with a `menuitem` role in
  * `children`; choosing one closes the menu and returns focus before its own click runs, so an item
  * may move the focus elsewhere. Arrows, Home and End move between items; Esc and Tab close it.
  */
@@ -29,17 +29,20 @@ const items = () => [
 ];
 
 /**
- * Opens with focus on the checked item, else the first, or on the last. `at` places the menu at a
- * point in the viewport, kept inside the panel; `from` takes the focus back when the menu closes.
+ * Opens with focus on the checked item, else the first, or on the last; without `focus`, as in a
+ * window that never activates, nothing takes it. `at` places the menu at a point in the viewport,
+ * kept inside the panel; `from` takes the focus back when the menu closes.
  */
 export function show({
   last = false,
   at,
   from,
+  focus = true,
 }: {
   last?: boolean;
   at?: { x: number; y: number };
   from?: HTMLElement | null;
+  focus?: boolean;
 } = {}) {
   returnTo = from ?? null;
   menu.showPopover();
@@ -52,6 +55,7 @@ export function show({
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
   }
+  if (!focus) return;
   const found = items();
   (last
     ? found.at(-1)
