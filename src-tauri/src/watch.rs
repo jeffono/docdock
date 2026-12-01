@@ -220,12 +220,20 @@ fn emit_gone(app: &AppHandle, gone: Vec<Cached>) {
 /// leaving, the watch stops, so the next listing starts a new one, and the deleted notes kept for Undo
 /// are forgotten. A different folder is the picker's change, which the UI already follows.
 pub fn monitor(app: AppHandle) {
+    // Kept spaces on a thread of their own: a look at the active or primary folder that hangs, as
+    // on an offline share, never delays dropping a kept space that left.
+    let kept = app.clone();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(POLL);
+            poll_cached(&kept);
+        }
+    });
     thread::spawn(move || {
         let mut last = crate::notes::folder_state(&app);
         let mut last_primary = crate::notes::other_primary_state(&app);
         loop {
             thread::sleep(POLL);
-            poll_cached(&app);
             // The primary space, when it is not the active one, holds the Scratchpad: its leaving
             // and returning matter as much, and a watch started now may have missed a change.
             let primary = crate::notes::other_primary_state(&app);

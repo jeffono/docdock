@@ -823,7 +823,9 @@ fn cached_holds_in(config: &Path, space: &str, folder_id: &str) -> bool {
     let Some(path) = recorded_folder(&settings, space, folder_id) else {
         return false;
     };
+    // As `open_chosen` checks a folder before any command uses it.
     folder_availability(path) == Availability::Available
+        && platform::open_folder(path).is_ok()
         && read_marker(path).ok().flatten().as_deref() == Some(folder_id)
 }
 /// Whether the settings still record the space `space` with the marker id `folder_id`, without

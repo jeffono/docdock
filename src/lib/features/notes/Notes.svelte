@@ -1115,6 +1115,7 @@ function publishKept() {
 function keepShown() {
   if (folder?.state !== "available" || !folder.folderId || !listed || editing) return;
   const index = folderIndex.snapshot();
+  const texts = $state.snapshot(contents);
   spacesKept.put(
     { space: folder.space, folderId: folder.folderId },
     {
@@ -1124,9 +1125,9 @@ function keepShown() {
       folders: [...folders],
       collapsed: new Set(collapsedGroups),
       pinned: $state.snapshot(pinned),
-      contents: $state.snapshot(contents),
+      contents: texts,
     },
-    indexSize(index),
+    indexSize(index) + Object.values(texts).reduce((sum, note) => sum + note.text.length, 0),
   );
   publishKept();
 }
@@ -1155,7 +1156,9 @@ async function refresh(value: ActiveFolder | null) {
   forget();
   // A space left earlier shows what it held at once; the reads below bring it up to date,
   // rereading only the notes whose modified time changed.
-  const restored = takeKept(value);
+  // Only whether it was: a read that hangs below must not hold the texts after they are dropped.
+  let restored: Kept | null = takeKept(value);
+  const wasKept = !!restored;
   if (restored) {
     folderIndex.reset(restored.index);
     indexVersion++;
@@ -1166,6 +1169,7 @@ async function refresh(value: ActiveFolder | null) {
     pinned = restored.pinned;
     contents = restored.contents;
     listed = true;
+    restored = null;
   }
   selected = "";
   opened = null;
@@ -1178,7 +1182,7 @@ async function refresh(value: ActiveFolder | null) {
     const state = await pinnedList();
     if (current !== generation) return;
     pinned = state;
-    if (restored) await reloadContents(current);
+    if (wasKept) await reloadContents(current);
     if (current !== generation) return;
     const found = await notesLeftovers();
     if (current === generation) leftovers = found;

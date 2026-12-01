@@ -363,8 +363,9 @@ at the first or the active space.
   rereads the listing, pinned items and texts, and syncs the index, which rereads only notes whose
   modified time changed; any other answer drops it. Inactive spaces are not watched, so a note
   changed or deleted meanwhile shows stale until that reread. The UI names what it keeps
-  (`spaces_cached`); `watch::monitor` looks at each such folder at every poll, each on its own
-  thread (`watch::poll_cached`), and emits `space-cache-gone` once it is unavailable, missing or has
+  (`spaces_cached`); `watch::monitor` looks at each such folder at every poll, on a loop of its
+  own so a hung look at the active folder never delays it, each on its own thread
+  (`watch::poll_cached`, with the checks `open_chosen` makes), and emits `space-cache-gone` once it is unavailable, missing or has
   another marker, or when its look is still running at the next poll, as for an offline share; a
   choice, a trust or a removal drops at once those the settings no longer record with that marker
   (`watch::prune_cached`). The total is capped (`KEPT_LIMIT`, in characters) and the least recently
