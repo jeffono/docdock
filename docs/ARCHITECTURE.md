@@ -698,7 +698,8 @@ source visible.
 **Code-fence renderers** ([0019](decisions/0019-plugins.md)): the model marks a fence whose language
 a built-in manifest lists (`lib/plugins/contract.ts`; only `mermaid`) when its source is within
 Mermaid's limit. Only the expanded panel card and post-its pass `fences` to `renderNote`; there
-`lib/plugins/host.ts` wraps the code block with an iframe (`sandbox="allow-scripts"`, no referrer,
+`lib/plugins/host.ts` wraps the code block of each of the note's first 20 fences (`MAX_FRAMES`;
+later ones stay code) with an iframe (`sandbox="allow-scripts"`, no referrer,
 no tab stop, no pointer input) from `http://docdock-plugin.localhost/sandbox/<entry>`. On load the
 host posts the source; the frame answers sizes, which replace the code block, or an error, which
 removes the frame and keeps the block. The host finds a frame by its window in a `WeakMap`, filled

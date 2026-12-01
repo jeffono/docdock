@@ -5,7 +5,11 @@
 import { t } from "../i18n";
 import { CONTRACT, frameMessage, frameUrl, type HostMessage, type Manifest } from "./contract";
 
+/** Renderers one note may start; later fences stay code. Each frame loads its plugin anew. */
+export const MAX_FRAMES = 20;
+
 type Frame = { iframe: HTMLIFrameElement; block: HTMLElement };
+type FenceFrame = (plugin: Manifest, source: string, block: HTMLElement) => HTMLElement;
 // Keyed by the frame's window, which only its mounted iframe holds: a frame that leaves the note
 // (a discarded render, a closed card, a locked folder) takes its code block and source with it,
 // with no cleanup step that could be missed.
@@ -29,7 +33,7 @@ function receive(event: MessageEvent) {
 }
 
 /** `block`, the fence's code block, wrapped with a frame that replaces it once drawn. */
-export function fenceFrame(plugin: Manifest, source: string, block: HTMLElement): HTMLElement {
+function fenceFrame(plugin: Manifest, source: string, block: HTMLElement): HTMLElement {
   if (!listening) {
     addEventListener("message", receive);
     listening = true;
@@ -55,3 +59,12 @@ export function fenceFrame(plugin: Manifest, source: string, block: HTMLElement)
   wrapper.append(block, iframe);
   return wrapper;
 }
+
+/** `frame` for the first `limit` fences of one rendered note; later ones keep their code block. */
+export function firstFrames(limit: number, frame: FenceFrame): FenceFrame {
+  let left = limit;
+  return (plugin, source, block) => (left-- > 0 ? frame(plugin, source, block) : block);
+}
+
+/** Frames for one rendered note's fences, at most `MAX_FRAMES`. */
+export const fenceFrames = (): FenceFrame => firstFrames(MAX_FRAMES, fenceFrame);

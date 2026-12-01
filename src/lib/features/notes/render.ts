@@ -2,7 +2,7 @@
 // DOM nodes. Note text only ever becomes text nodes or allowlisted attribute values; no HTML is parsed.
 import type { SyntaxNode } from "@lezer/common";
 import { fenceRenderer, MAX_SOURCE, type Manifest } from "../../plugins/contract";
-import { fenceFrame } from "../../plugins/host";
+import { fenceFrames } from "../../plugins/host";
 import { attachmentKind, noteAssetUrl } from "./asset-url";
 import { codeLanguage, codeSpans } from "./code-colors";
 import { type Embed, fillEmbed } from "./embeds";
@@ -640,7 +640,7 @@ function push(out: Content[], item: Content) {
 
 export type TaskClick = (offset: number) => void;
 type MathRender = typeof import("./math").renderMath;
-type FenceFrame = typeof fenceFrame;
+type FenceFrame = ReturnType<typeof fenceFrames>;
 
 /**
  * Builds DOM nodes from the model, delegating only formula contents to the MathML renderer and,
@@ -776,7 +776,7 @@ export async function renderNote(
       noteModel(source, note, imagesOnly),
       task,
       renderer?.renderMath,
-      fences ? fenceFrame : undefined,
+      fences ? fenceFrames() : undefined,
     );
   } catch (error) {
     console.error(error);

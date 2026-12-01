@@ -45,7 +45,8 @@ registered URI scheme counts as a local origin for the IPC.
 
 - A plugin's output is pixels in a frame: the reading view cannot select, copy or search text
   inside it, and the frame takes no pointer input, so clicks reach the note around it.
-- Every frame loads its plugin's code again: a note with many diagrams costs one renderer each.
+- Every frame loads its plugin's code again: a note with many diagrams costs one renderer each, so
+  a rendered note starts at most 20 and leaves later fences as code.
 - Third-party plugins need a later decision on their distribution, signing and the permission
   prompts; these two invariants still bind it.
 - `main`, post-its, the IPC barrier and `note-asset` stay as they are; the plugin scheme answers
