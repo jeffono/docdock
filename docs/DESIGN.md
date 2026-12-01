@@ -711,9 +711,12 @@ writing history to disk.
   with `--color-muted` borders, lines and arrows `--color-muted`, text `--color-fg` in
   `--font-sans`, alternate fills `--color-selected`, groups and label backgrounds
   `--color-surface` with `--color-line` borders, and notes in the warning tints; no accent,
-  shadows or gradients. The fence shows as a code block until the diagram is drawn, and stays one
-  when it cannot be drawn or would be taller than 4096 px; a note draws its first 20 diagrams and shows later ones as code. A diagram takes no clicks, selection or focus, and links inside it never
-  open. Compact cards, the side preview, the reader view and the editor show the fence as code.
+  shadows or gradients. While a diagram loads its fence shows nothing, and a redrawn note keeps
+  each diagram's last height; after 1.5 s without a drawing the fence shows as code until the
+  diagram is drawn. It stays code when it cannot be drawn or would be taller than 4096 px, and a
+  note draws its first 20 diagrams and shows later ones as code. A diagram takes no clicks,
+  selection or focus, and links inside it never open. Compact cards, the side preview, the reader
+  view and the editor show the fence as code.
 - Footnote references and labels are small raised text, references in accent; definitions are small
   muted text where they are written.
 - GitHub alerts show the English kind names without icons. Note, Tip and Important use the accent.

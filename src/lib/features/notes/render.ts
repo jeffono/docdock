@@ -2,7 +2,7 @@
 // DOM nodes. Note text only ever becomes text nodes or allowlisted attribute values; no HTML is parsed.
 import type { SyntaxNode } from "@lezer/common";
 import { fenceRenderer, MAX_SOURCE, type Manifest } from "../../plugins/contract";
-import { fenceFrames } from "../../plugins/host";
+import { fenceFrames, keepFrameHeights } from "../../plugins/host";
 import { attachmentKind, noteAssetUrl } from "./asset-url";
 import { codeLanguage, codeSpans } from "./code-colors";
 import { type Embed, fillEmbed } from "./embeds";
@@ -704,7 +704,7 @@ function toDom(
   return fragment;
 }
 
-/** Keep open callouts and the focused task when a saved marker redraws the same note. */
+/** Keep open callouts, the focused task and diagram heights when a saved marker redraws the note. */
 export function replaceReading(element: HTMLElement, fragment: DocumentFragment) {
   const range = (node: Node) => {
     const item = builtFrom(node);
@@ -733,6 +733,7 @@ export function replaceReading(element: HTMLElement, fragment: DocumentFragment)
       : Array.from(fragment.querySelectorAll<HTMLInputElement>("input:enabled")).find(
           (input) => range(input)?.from === focusedOffset,
         );
+  keepFrameHeights(element, fragment);
   element.replaceChildren(fragment);
   nextFocus?.focus({ preventScroll: true });
 }

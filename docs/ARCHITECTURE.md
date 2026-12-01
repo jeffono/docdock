@@ -698,17 +698,20 @@ source visible.
 **Code-fence renderers** ([0019](decisions/0019-plugins.md)): the model marks a fence whose language
 a built-in manifest lists (`lib/plugins/contract.ts`; only `mermaid`) when its source is within
 Mermaid's limit. Only the expanded panel card and post-its pass `fences` to `renderNote`; there
-`lib/plugins/host.ts` wraps the code block of each of the note's first 20 fences (`MAX_FRAMES`;
-later ones stay code) with an iframe (`sandbox="allow-scripts"`, no referrer,
-no tab stop, no pointer input) from `http://docdock-plugin.localhost/sandbox/<entry>`. On load the
-host posts the source; the frame answers sizes, which replace the code block, or an error (or a
-height above `MAX_HEIGHT`, 4096 px), which removes the frame and keeps the block. The host finds a frame by its window in a `WeakMap`, filled
-on load: nothing global holds a frame, its code block or its source once it leaves the note
-([0009](decisions/0009-note-privacy.md)). Compact cards, the side preview and the reader keep code.
-The frame (`src/sandbox/mermaid.ts`) imports Mermaid lazily, draws with `securityLevel: "strict"`
-and the app's tokens resolved in its own document (its text size too, so the drawing's natural
-width, which it never exceeds, matches the note's text; `frame.css` strips Mermaid's shadows), redraws on a theme change and reports its height
-on resize. Vite builds it as a second page (`vite.config.js`); the UI's own page never loads it.
+`lib/plugins/host.ts` wraps the code blocks of the note's first 20 fences (`MAX_FRAMES`; later ones
+stay code) with an iframe (`sandbox="allow-scripts"`, no referrer, no tab stop, no pointer input)
+from `http://docdock-plugin.localhost/sandbox/<entry>`. On load the host posts the source; the frame
+answers sizes, which replace the code block, or an error (or a height above `MAX_HEIGHT`, 4096 px),
+which removes the frame and keeps the block. The block waits hidden for the first answer and shows
+after 1.5 s without one; `replaceReading` gives a redrawn note's frames the heights the previous
+ones had, in order, so a redraw neither flashes code nor jumps. The host finds a frame by its window
+in a `WeakMap`, filled on load: nothing global holds a frame, its code block or its source once it
+leaves the note ([0009](decisions/0009-note-privacy.md)). Compact cards, the side preview and the
+reader keep code. The frame (`src/sandbox/mermaid.ts`) imports Mermaid lazily and draws with
+`securityLevel: "strict"` and the app's tokens resolved in its own document, its text size
+included, so a drawing's natural width matches the note's text; it never draws wider than that, and
+`frame.css` strips Mermaid's shadows. It redraws on a theme change and reports its height on
+resize. Vite builds it as a second page (`vite.config.js`); the UI's own page never loads it.
 
 **Note links** carry their relative Markdown destination as data on an inert reading anchor.
 `notePath` in `features/notes/links.ts` resolves it inside the notes folder and ignores its fragment.
