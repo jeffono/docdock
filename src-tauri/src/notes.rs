@@ -4760,7 +4760,7 @@ mod tests {
     fn image_response(webview: &str, root: Option<PathBuf>, uri: &str) -> Response<Vec<u8>> {
         assets::asset_response_for(
             webview,
-            root.map(|path| (path, None)),
+            || root.map(|path| (path, None, ())),
             |_| None,
             webview == "main",
             &Request::get(uri).body(Vec::new()).unwrap(),
@@ -6867,10 +6867,9 @@ mod tests {
         let (elsewhere, _) = read_floating_at(&settings).unwrap();
         let label = crate::floating::register_for_tests(&identity);
         let status = |root: &Path, identity: &FolderIdentity| {
-            let root = Some((root.canonicalize().unwrap(), Some(identity.clone())));
             assets::asset_response_for(
                 &label,
-                root,
+                || Some((root.canonicalize().unwrap(), Some(identity.clone()), ())),
                 crate::floating::folder_of,
                 false,
                 &Request::get("/attachments/a.png").body(Vec::new()).unwrap(),

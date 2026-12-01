@@ -196,26 +196,22 @@ fn read_asset(
 }
 
 pub fn asset_for(app: &AppHandle, webview: &str, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    if !main_window::reads_images(webview) {
-        return response(Vec::new(), StatusCode::FORBIDDEN);
-    }
-    let root = root(app).ok();
-    // Keep the recognized folder's handle until the asset has been read.
-    let checked = root
-        .as_ref()
-        .and_then(|root| Some((root.real().ok()?, identity_of(root).ok())));
     asset_response_for(
         webview,
-        checked,
+        || {
+            let root = root(app).ok()?;
+            // Keep the recognized folder's handle until the asset has been read.
+            Some((root.real().ok()?, identity_of(&root).ok(), root))
+        },
         floating::folder_of,
         webview == "main" || floating::note_folder(webview).is_some(),
         request,
     )
 }
 
-pub(super) fn asset_response_for(
+pub(super) fn asset_response_for<Held>(
     webview: &str,
-    root: Option<(PathBuf, Option<FolderIdentity>)>,
+    root: impl FnOnce() -> Option<(PathBuf, Option<FolderIdentity>, Held)>,
     owner: impl FnOnce(&str) -> Option<FolderIdentity>,
     playback: bool,
     request: &Request<Vec<u8>>,
@@ -223,8 +219,9 @@ pub(super) fn asset_response_for(
     if !main_window::reads_images(webview) {
         return response(Vec::new(), StatusCode::FORBIDDEN);
     }
+    let root = root();
     if crate::floats::parse_label(webview).is_some() {
-        let here = root.as_ref().and_then(|(_, identity)| identity.as_ref());
+        let here = root.as_ref().and_then(|(_, identity, _)| identity.as_ref());
         if here.is_none() || owner(webview).as_ref() != here {
             return response(Vec::new(), StatusCode::FORBIDDEN);
         }
@@ -232,7 +229,7 @@ pub(super) fn asset_response_for(
     if !matches!(*request.method(), Method::GET | Method::HEAD) {
         return response(Vec::new(), StatusCode::METHOD_NOT_ALLOWED);
     }
-    root.and_then(|(path, _)| read_asset(&path, request, playback))
+    root.and_then(|(path, _, _held)| read_asset(&path, request, playback))
         .unwrap_or_else(|| response(Vec::new(), StatusCode::NOT_FOUND))
 }
 
@@ -453,6 +450,19 @@ mod tests {
         assert_eq!(result.status(), StatusCode::RANGE_NOT_SATISFIABLE);
         assert_eq!(result.headers()[CONTENT_RANGE], "bytes */3");
         assert!(result.body().is_empty());
+    }
+
+    #[test]
+    fn a_web_page_asset_request_does_not_open_the_notes_folder() {
+        let request = Request::get("/image.png").body(Vec::new()).unwrap();
+        let result = asset_response_for::<()>(
+            "web",
+            || panic!("must reject the request before opening the folder"),
+            |_| None,
+            false,
+            &request,
+        );
+        assert_eq!(result.status(), StatusCode::FORBIDDEN);
     }
 
     #[test]
