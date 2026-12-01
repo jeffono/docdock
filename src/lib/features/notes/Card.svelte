@@ -150,6 +150,7 @@ $effect(() => {
 });
 
 function bodyClick(event: MouseEvent) {
+  if ((event.target as Element).closest(".pdf-card, audio, video")) return;
   const badged = badgeImage(event.target);
   if (badged) {
     onimagefloat(badged, true);
@@ -194,7 +195,9 @@ function bodyDoubleClick(event: MouseEvent) {
   if (
     editing ||
     card.url ||
-    (event.target as Element).closest("a, .image-thumb, img, .float-badge, input, summary")
+    (event.target as Element).closest(
+      "a, .image-thumb, img, .float-badge, .note-embed, input, summary",
+    )
   )
     return;
   onedit(body && text !== undefined ? editStart(body, text, event) : undefined);
@@ -348,9 +351,9 @@ function middleClickFloats(event: MouseEvent): boolean {
           const task = expanded && !editingInFloat && !card.gone && source !== undefined && base
             ? (offset: number) => { if (current) ontask(source, base, offset); }
             : undefined;
-          void renderNote(source ?? "", path, task).then((fragment) => {
+          void renderNote(source ?? "", path, { task }).then((fragment) => {
             if (!current) return;
-            for (const stop of fragment.querySelectorAll<HTMLElement>("a, .image-thumb, summary"))
+            for (const stop of fragment.querySelectorAll<HTMLElement>("a, .image-thumb, summary, .pdf-card, audio, video"))
               stop.tabIndex = -1;
             replaceReading(element, fragment);
             decorate(element);

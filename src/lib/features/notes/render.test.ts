@@ -17,6 +17,55 @@ const html = (content: Content[]): string =>
     })
     .join("");
 
+test("local attachments use their allowlisted embed kind and decoded path", () => {
+  for (const [filename, kind] of [
+    ["sound.M4A", "audio"],
+    ["video.webm", "video"],
+    ["table.CSV", "csv"],
+    ["a%20b.PDF", "pdf"],
+  ]) {
+    const model = noteModel(`![label](../attachments/${filename})`, "sub/note.md");
+    expect(model).toMatchObject([
+      {
+        tag: "p",
+        children: [
+          {
+            embed: {
+              kind,
+              path: `attachments/${decodeURIComponent(filename)}`,
+              label: "label",
+            },
+          },
+        ],
+      },
+    ]);
+  }
+});
+
+test("SVG uses an image and side previews show only the labels of other embeds", () => {
+  const source = "![](attachments/map.svg)\n![Recording](attachments/recording.mp3)";
+  const preview = html(noteModel(source, "note.md", true));
+  expect(preview).toContain('<img src="http://note-asset.localhost/attachments/map.svg"');
+  expect(preview).toContain("Recording");
+  expect(preview).not.toContain("recording.mp3");
+});
+
+test("remote and escaping attachment destinations stay text", () => {
+  for (const url of ["https://example.test/remote.mp4", "../outside.pdf", "%2fabsolute.csv"]) {
+    expect(html(noteModel(`![label](${url})`, "note.md"))).toBe("<p>label</p>");
+  }
+});
+
+test("a media line does not take neighboring pictures out of their image grid", () => {
+  const source = "![](a.png)\n![](b.svg)\n![](sound.mp3)";
+  expect(noteModel(source, "note.md")).toMatchObject([
+    {
+      attrs: { class: "image-split" },
+      children: [{ attrs: { class: "image-grid" } }, { children: [{ embed: { kind: "audio" } }] }],
+    },
+  ]);
+});
+
 test("highlighted code preserves hostile text using only fixed-class spans", async () => {
   await codeLanguage("html")?.load();
   const source = '<script>alert(1)</script><img src=x onerror="alert(1)"> &amp;';

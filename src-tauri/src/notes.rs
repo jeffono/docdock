@@ -1,5 +1,6 @@
 //! Local note storage and validation.
 pub mod archive;
+mod assets;
 pub mod backfill;
 pub mod folder_move;
 pub mod referrers;
@@ -10,7 +11,7 @@ use crate::i18n::Locale;
 use crate::pinned::{self, Kind};
 use crate::platform::{self, hold_ancestry};
 use crate::trash;
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{
     collections::BTreeSet,
@@ -26,12 +27,10 @@ use std::{
     thread,
     time::{Duration, UNIX_EPOCH},
 };
-use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue, X_CONTENT_TYPE_OPTIONS};
-use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, Manager};
 
-/// On Windows, images are at `http://note-asset.localhost/<relative path>`.
-pub const IMAGE_SCHEME: &str = "note-asset";
+pub use assets::{ASSET_SCHEME, CsvPreview, asset_for, open_pdf, read_csv};
+use assets::{is_attachment, is_image};
 
 /// A third-party note must not block the UI: conversion and inserting HTML into the DOM are costly.
 const MAX_NOTE_BYTES: u64 = 2 * 1024 * 1024;
@@ -1450,7 +1449,7 @@ fn still_there(settings: &Settings, answer: &mut OtherSpaces) {
             reason: Availability::Unavailable,
         }));
 }
-/// The notes `list` finds in `root`, each read as `read_resolved` reads a note.
+/// The notes `list` finds in `root`, each read as `read_resolved_note` reads a note.
 fn space_notes(root: &Root) -> Result<Vec<OtherNote>, Error> {
     let listing = list(root)?;
     let real = root.real()?;
@@ -1652,7 +1651,10 @@ fn too_large(size: u64) -> Result<(), Error> {
 /// A note's bytes, refused over `MAX_NOTE_BYTES` and never read past it, so a file growing during the
 /// read is refused too.
 fn read_bytes(path: &Path) -> Result<Vec<u8>, Error> {
-    let file = fs::File::open(path)?;
+    read_note_bytes(fs::File::open(path)?)
+}
+
+fn read_note_bytes(file: fs::File) -> Result<Vec<u8>, Error> {
     too_large(file.metadata()?.len())?;
     let mut bytes = Vec::new();
     file.take(MAX_NOTE_BYTES + 1).read_to_end(&mut bytes)?;
@@ -1662,36 +1664,29 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, Error> {
 fn read_note(path: &Path) -> Result<String, Error> {
     String::from_utf8(read_bytes(path)?).map_err(|_| Error::NotUtf8)
 }
-/// Reads the file `relative` names in the notes folder whose real path, links resolved, is `real`
-/// (`Root::real`), only if the file opened is the one `resolve` found there: a folder on the way
-/// swapped for a junction in between is refused, wherever it points. `bounded`: a note, refused over
-/// `MAX_NOTE_BYTES` (`too_large`) and never read past it, so a file growing during the read is
-/// refused too; otherwise the file is read whole.
-fn read_resolved(
+/// Reads a note below the real path of its folder, with the same limit as `read_bytes`.
+fn read_resolved_note(real: &Path, relative: &str) -> Result<String, Error> {
+    String::from_utf8(read_resolved(real, relative)?.1).map_err(|_| Error::NotUtf8)
+}
+
+fn read_resolved(real: &Path, relative: &str) -> Result<(PathBuf, Vec<u8>), Error> {
+    let _reading = reading(real);
+    let (target, file) = open_resolved(real, relative, markdown)?;
+    Ok((target, read_note_bytes(file)?))
+}
+
+/// A junction swapped in after resolution is refused when the open handle names a different file.
+fn open_resolved(
     real: &Path,
     relative: &str,
     allowed: fn(&Path) -> bool,
-    bounded: bool,
-) -> Result<(PathBuf, Vec<u8>), Error> {
+) -> Result<(PathBuf, fs::File), Error> {
     let target = resolve_below(real, relative, allowed)?;
-    let _reading = reading(real);
-    let mut file = platform::open_plain_file(&target)?;
+    let file = platform::open_plain_file(&target)?;
     if platform::final_path(&file)? != target {
         return Err(Error::OutsideFolder);
     }
-    let mut bytes = Vec::new();
-    if bounded {
-        too_large(file.metadata()?.len())?;
-        file.take(MAX_NOTE_BYTES + 1).read_to_end(&mut bytes)?;
-        too_large(bytes.len() as u64)?;
-    } else {
-        file.read_to_end(&mut bytes)?;
-    }
-    Ok((target, bytes))
-}
-/// A note as `read_resolved` reads it.
-fn read_resolved_note(real: &Path, relative: &str) -> Result<String, Error> {
-    String::from_utf8(read_resolved(real, relative, markdown, true)?.1).map_err(|_| Error::NotUtf8)
+    Ok((target, file))
 }
 /// Identifies the exact bytes the editor loaded. Hashing the content, rather than using mtime and size,
 /// also catches same-size edits and tools that preserve mtime. Tokens are never persisted, so the
@@ -4221,7 +4216,7 @@ fn attachment_path(path: &Path) -> bool {
     let Some(parent) = path.parent() else {
         return false;
     };
-    is_image(path)
+    is_attachment(path)
         && parent
             .iter()
             .any(|name| name.eq_ignore_ascii_case("attachments"))
@@ -4689,74 +4684,6 @@ pub fn restore(app: &AppHandle, leftover: &str) -> Result<String, Error> {
     };
     restore_in(&root(app)?, leftover, label)
 }
-/// SVG is excluded because it can contain scripts.
-fn image_type(path: &Path) -> Option<&'static str> {
-    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    match extension.as_str() {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
-        "gif" => Some("image/gif"),
-        "webp" => Some("image/webp"),
-        _ => None,
-    }
-}
-fn is_image(path: &Path) -> bool {
-    image_type(path).is_some()
-}
-/// `real`: the folder's real path (`Root::real`). Images have no size limit.
-fn read_image(real: &Path, uri_path: &str) -> Option<(Vec<u8>, &'static str)> {
-    let relative = percent_decode_str(uri_path.strip_prefix('/')?)
-        .decode_utf8()
-        .ok()?;
-    let (target, bytes) = read_resolved(real, &relative, is_image, false).ok()?;
-    Some((bytes, image_type(&target)?))
-}
-fn empty_response(status: StatusCode) -> Response<Vec<u8>> {
-    let mut response = Response::new(Vec::new());
-    *response.status_mut() = status;
-    response
-}
-/// The `web` window also has the protocol, but its content is remote: only app windows read images.
-/// `no-store` prevents the WebView2 profile shared between windows from caching the image.
-fn image_response(webview: &str, root: Option<PathBuf>, uri_path: &str) -> Response<Vec<u8>> {
-    if !crate::main_window::reads_images(webview) {
-        return empty_response(StatusCode::FORBIDDEN);
-    }
-    let Some((body, content_type)) = root.and_then(|root| read_image(&root, uri_path)) else {
-        return empty_response(StatusCode::NOT_FOUND);
-    };
-    let mut response = Response::new(body);
-    let headers = response.headers_mut();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
-    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
-}
-pub fn image_for(app: &AppHandle, webview: &str, uri_path: &str) -> Response<Vec<u8>> {
-    // Held until the image is read, so the folder checked is the one read from.
-    let root = root(app).ok();
-    // Read below where the folder really is, as its handle tells.
-    let checked = root
-        .as_ref()
-        .and_then(|root| Some((root.real().ok()?, identity_of(root).ok())));
-    image_response_for(webview, checked, crate::floating::folder_of, uri_path)
-}
-/// `image_response`, and a floating window reads images only from the folder it opened on
-/// (`owner`), which `root`'s identity must still be: one of another folder gets 403.
-fn image_response_for(
-    webview: &str,
-    root: Option<(PathBuf, Option<FolderIdentity>)>,
-    owner: impl FnOnce(&str) -> Option<FolderIdentity>,
-    uri_path: &str,
-) -> Response<Vec<u8>> {
-    if crate::floats::parse_label(webview).is_some() {
-        let here = root.as_ref().and_then(|(_, identity)| identity.clone());
-        if here.is_none() || owner(webview) != here {
-            return empty_response(StatusCode::FORBIDDEN);
-        }
-    }
-    image_response(webview, root.map(|(path, _)| path), uri_path)
-}
 /// Whether `path`, relative to the notes folder `identity`, is still what a floating window of
 /// `kind` may show: `false` when it is gone or never could be, an error when the folder or the disk
 /// cannot tell, such as a locked vault, or the folder is no longer `identity`.
@@ -4812,6 +4739,20 @@ pub fn is_configured_folder(app: &AppHandle, path: &Path) -> bool {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+    use tauri::http::{
+        Request, Response, StatusCode,
+        header::{CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS},
+    };
+
+    fn image_response(webview: &str, root: Option<PathBuf>, uri: &str) -> Response<Vec<u8>> {
+        assets::asset_response_for(
+            webview,
+            root.map(|path| (path, None)),
+            |_| None,
+            webview == "main",
+            &Request::get(uri).body(Vec::new()).unwrap(),
+        )
+    }
     pub(super) struct Temp(pub(super) PathBuf);
     impl Temp {
         pub(super) fn new() -> Self {
@@ -5350,7 +5291,12 @@ mod tests {
         fs::create_dir_all(notas.join("com espaco")).unwrap();
         fs::create_dir(&fora).unwrap();
         fs::write(fora.join("segredo.png"), "x").unwrap();
-        for p in ["com espaco/foto.PNG", "nota.md", "vetor.svg", "fragil.SVG"] {
+        for p in [
+            "com espaco/foto.PNG",
+            "nota.md",
+            "tabela.csv",
+            "arquivo.pdf",
+        ] {
             fs::write(notas.join(p), "imagem").unwrap();
         }
         assert!(mklink(&["/J"], &notas.join("atalho"), &fora));
@@ -5377,8 +5323,8 @@ mod tests {
             "/..%2ffora%2fsegredo.png",
             "/..%5cfora%5csegredo.png",
             "/atalho/segredo.png",
-            "/vetor.svg",
-            "/fragil.SVG",
+            "/tabela.csv",
+            "/arquivo.pdf",
             "/nota.md",
             "/com%20espaco/foto.PNG%3Aoculto",
             "/%FF.png",
@@ -6018,14 +5964,14 @@ mod tests {
             .unwrap()
     }
     #[test]
-    fn unused_candidates_are_supported_images_inside_visible_attachment_folders() {
+    fn unused_candidates_are_supported_files_inside_visible_attachment_folders() {
         let t = Temp::new();
         let candidates = [
             "sub/ATTACHMENTS/deeper/cover.JPEG",
             "other/cover.png",
             ".hidden/attachments/hidden.png",
             "sub/ATTACHMENTS/.hidden/hidden.png",
-            "sub/ATTACHMENTS/vector.svg",
+            "sub/ATTACHMENTS/unsupported.exe",
         ];
         for path in candidates {
             let file = t.0.join(path);
@@ -6033,6 +5979,27 @@ mod tests {
             fs::write(file, b"fixture").unwrap();
         }
         assert_eq!(unused_images_in(&t.0, None, None).unwrap(), [candidates[0]]);
+    }
+    #[test]
+    fn unused_scan_protects_referenced_media_and_lists_every_new_type() {
+        let t = Temp::new();
+        fs::create_dir(t.0.join("attachments")).unwrap();
+        let extensions = [
+            "svg", "mp3", "m4a", "ogg", "wav", "mp4", "webm", "csv", "pdf",
+        ];
+        let mut expected = Vec::new();
+        let mut text = String::new();
+        for ext in extensions {
+            let unused = format!("attachments/unused.{ext}");
+            let used = format!("attachments/in use.{ext}");
+            fs::write(t.0.join(&unused), b"fixture").unwrap();
+            fs::write(t.0.join(&used), b"fixture").unwrap();
+            text.push_str(&format!("![](attachments/in%20use.{ext})\n"));
+            expected.push(unused);
+        }
+        fs::write(t.0.join("note.md"), text).unwrap();
+        sort_paths(&mut expected, |path| path);
+        assert_eq!(unused_images_in(&t.0, None, None).unwrap(), expected);
     }
     #[test]
     fn a_note_in_a_trashed_folder_resolves_links_from_its_original_path() {
@@ -6839,11 +6806,12 @@ mod tests {
         let label = crate::floating::register_for_tests(&identity);
         let status = |root: &Path, identity: &FolderIdentity| {
             let root = Some((root.canonicalize().unwrap(), Some(identity.clone())));
-            image_response_for(
+            assets::asset_response_for(
                 &label,
                 root,
                 crate::floating::folder_of,
-                "/attachments/a.png",
+                false,
+                &Request::get("/attachments/a.png").body(Vec::new()).unwrap(),
             )
             .status()
         };

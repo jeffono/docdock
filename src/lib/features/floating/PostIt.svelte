@@ -440,7 +440,9 @@ async function read() {
     return;
   }
   const snapshot = { ...note, path: at };
-  const fragment = await renderNote(note.text, at, (offset) => void saveTask(snapshot, offset));
+  const fragment = await renderNote(note.text, at, {
+    task: (offset) => void saveTask(snapshot, offset),
+  });
   if (current !== reads) return;
   shown = snapshot;
   for (const element of fragment.querySelectorAll<HTMLElement>("a, button")) element.tabIndex = -1;
@@ -539,7 +541,7 @@ function theirs(event: MouseEvent) {
   const target = event.target as Element;
   if (
     collapsed ||
-    target.closest("button, input, summary, .title-bar, .edge, .edit, [role='menu']")
+    target.closest("button, input, summary, audio, video, .title-bar, .edge, .edit, [role='menu']")
   )
     return true;
   const box = scroller.getBoundingClientRect();
@@ -616,7 +618,7 @@ let menuRequests = 0;
  * editing nothing in the menu takes focus, since the window never activates.
  */
 async function contextMenu(event: MouseEvent) {
-  if ((event.target as Element).closest(".edit, input")) return;
+  if ((event.target as Element).closest(".edit, input, audio, video")) return;
   event.preventDefault();
   // A note that went, or whose folder did, has no card to act on, as in the panel.
   const menuless = () => gone || edit.mode === "parked";

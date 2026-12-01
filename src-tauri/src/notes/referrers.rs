@@ -72,7 +72,7 @@ pub fn link_texts(app: &AppHandle, folder: &str, paths: &[String]) -> Result<Vec
 }
 
 fn read_text(real: &Path, path: &str) -> Result<String, Error> {
-    let (_, bytes) = read_resolved(real, path, markdown, true)?;
+    let (_, bytes) = read_resolved(real, path)?;
     String::from_utf8(bytes).map_err(|_| Error::NotUtf8)
 }
 

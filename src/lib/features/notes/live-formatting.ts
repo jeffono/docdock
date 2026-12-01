@@ -191,12 +191,15 @@ function paragraphGrids(
   const { doc } = state;
   if (doc.lineAt(node.from).from !== node.from) return [];
   const grids: EditorGrid[] = [];
-  runs: for (const run of imageRuns(node, slice)) {
+  const source = (image: SyntaxNode) => {
+    const url = linkTarget(image, slice, defs)?.url;
+    return url && note !== null ? imageUrl(url, note) : null;
+  };
+  runs: for (const run of imageRuns(node, slice, node.from, (image) => source(image) !== null)) {
     const from = doc.lineAt(run.from).from;
     const images: GridImage[] = [];
     for (const child of run.images) {
-      const url = linkTarget(child, slice, defs)?.url;
-      const src = url && note !== null ? imageUrl(url, note) : null;
+      const src = source(child);
       if (!src) continue runs;
       const alt = slice(child.from, child.to).match(/^!\[([^\]]*)\]/)?.[1] ?? "";
       images.push({ src, alt, offset: child.from - from });

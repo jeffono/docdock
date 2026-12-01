@@ -19,6 +19,11 @@ The installer is not code-signed. If Windows SmartScreen displays “Windows pro
 
 Launch DocDock and choose a folder for your notes. Move the pointer to the right edge of the screen: a DocDock tab appears near the middle, and touching the edge beside it opens the panel. A quick move to the edge opens it at once. You can also press **Ctrl+Alt+Space**, which you can change in Preferences > Shortcuts. The tray menu lets you change the side, start DocDock with Windows, install an update or quit. Use the panel pin to keep it open and the gear to change preferences. Press **Ctrl+/** for shortcuts.
 
+To embed a local file, use Markdown image syntax such as `![Report](attachments/report.pdf)`.
+Resolve paths from the note's folder. Images display inline, audio and video use playback controls,
+CSV shows a table preview, and PDF opens in the default app when you select its card. To find
+files in `attachments` folders that no note uses, open **Preferences > Trash**.
+
 ## Privacy
 
 Notes are stored locally in your chosen folder. DocDock has no telemetry. When checking for updates it asks GitHub whether a new version exists. Web browsing and web search suggestions contact the sites and search provider you use. To block ads and trackers on web pages, DocDock downloads public filter lists from `easylist.to` and `secure.fanboy.co.nz` about every four days, without cookies.

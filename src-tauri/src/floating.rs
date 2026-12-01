@@ -1782,6 +1782,15 @@ pub fn folder_of(label: &str) -> Option<FolderIdentity> {
         .map(|live| live.folder.clone())
 }
 
+/// Only a live post-it can read note embeds other than images.
+pub fn note_folder(label: &str) -> Option<FolderIdentity> {
+    registry()
+        .live
+        .iter()
+        .find(|live| live.label == label && live.kind == Kind::Note)
+        .map(|live| live.folder.clone())
+}
+
 /// The user closed `label`: its saved entry goes first, then its window. The window is marked
 /// closing before anything else, so a folder change that revokes it meanwhile forgets the entry
 /// itself (`revoke_all`) while its folder is still configured; the folder identity check keeps the

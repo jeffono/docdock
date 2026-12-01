@@ -142,7 +142,7 @@ async function showNote(notePath: string, mine: number) {
     empty.textContent = t("preview.emptyNote");
     node = empty;
   } else {
-    const fragment = await renderNote(trimmed, notePath);
+    const fragment = await renderNote(trimmed, notePath, { imagesOnly: true });
     if (mine !== noteRead) return;
     const body = document.createElement("div");
     body.className = "note-content note-preview";
@@ -167,7 +167,7 @@ async function showPostIt(notePath: string, mine: number) {
   const body = document.createElement("div");
   body.className = "body note-content";
   if (trimmed.trim()) {
-    const fragment = await renderNote(trimmed, notePath);
+    const fragment = await renderNote(trimmed, notePath, { imagesOnly: true });
     if (mine !== noteRead) return;
     body.append(fragment);
     for (const stop of body.querySelectorAll<HTMLElement>("a, button, input, .image-thumb"))

@@ -27,8 +27,8 @@ pub use self::clipboard::{
 };
 pub use self::files::{
     MAX_NAME, delete_on_close, file_id, final_path, fit_name, hold_ancestry, hold_directory,
-    in_use, move_new, open_exclusive, open_folder, open_plain_file, open_to_move, rename_open,
-    replace_file,
+    hold_plain_file, in_use, move_new, open_exclusive, open_folder, open_plain_file, open_to_move,
+    rename_open, replace_file,
 };
 pub use self::guard::guard;
 pub use self::memory::set_memory_low;

@@ -4222,6 +4222,7 @@ function shortcut(event: KeyboardEvent) {
   const field = !inBar && inField(event);
   const ctrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
   const key = event.key.toLowerCase();
+  if (event.target instanceof HTMLMediaElement && key !== "tab" && key !== "escape") return;
   // Cycle panel areas and expanded note controls without leaving the WebView.
   if (
     key === "tab" &&
@@ -4245,7 +4246,7 @@ function shortcut(event: KeyboardEvent) {
         ? [
             list,
             ...list.querySelectorAll<HTMLElement>(
-              ".note-order > button, .card.expanded .body :is(a[href], .image-thumb, input:enabled, summary)",
+              ".note-order > button, .card.expanded .body :is(a[href], .image-thumb, input:enabled, summary, .pdf-card, audio, video)",
             ),
           ]
         : []),

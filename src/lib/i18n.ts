@@ -103,14 +103,19 @@ const en = {
   "trash.emptyOne": "1 item will be deleted for good. This cannot be undone.",
   "trash.emptyMany": "{count} items will be deleted for good. This cannot be undone.",
   "trash.emptyConfirm": "Delete for good",
-  "unusedImages.title": "Unused images",
+  "unusedImages.title": "Unused attachments",
   "unusedImages.about":
-    "Images in attachments folders that no note uses. Select the ones to send to the bin.",
-  "unusedImages.loading": "Looking for unused images…",
-  "unusedImages.empty": "No unused images.",
-  "unusedImages.unavailable": "Unused images appear when the notes folder is available.",
+    "Files in attachments folders that no note uses. Select the ones to send to the bin.",
+  "unusedImages.loading": "Looking for unused attachments…",
+  "unusedImages.empty": "No unused attachments.",
+  "unusedImages.unavailable": "Unused attachments appear when the notes folder is available.",
   "unusedImages.selectAll": "Select all",
   "unusedImages.send": "Send to bin",
+  "embed.csvLoading": "Loading table…",
+  "embed.csvTruncated": "Table preview truncated.",
+  "embed.csvUnavailable": "Could not read this CSV file.",
+  "embed.openPdf": "Open {name} in the default PDF app",
+  "embed.pdfUnavailable": "Could not open this PDF.",
   "preferences.side": "Panel side",
   "preferences.autostart": "Start with Windows",
   "preferences.left": "Left",
@@ -362,12 +367,12 @@ const en = {
     "Links in {count} notes were not restored: they are being edited or changed meanwhile.",
   "deleteFolder.done": "Folder “{title}” moved to the Recycle Bin.",
   "delete.trashed": "Deleted “{title}”. It stays in the trash for 30 days (Preferences).",
-  "delete.doneImage": "“{title}” and its image moved to the Recycle Bin.",
-  "delete.doneImages": "“{title}” and its {count} images moved to the Recycle Bin.",
+  "delete.doneImage": "“{title}” and its attachment moved to the Recycle Bin.",
+  "delete.doneImages": "“{title}” and its {count} attachments moved to the Recycle Bin.",
   "delete.trashedImage":
-    "Deleted “{title}” and its image. They stay in the trash for 30 days (Preferences).",
+    "Deleted “{title}” and its attachment. They stay in the trash for 30 days (Preferences).",
   "delete.trashedImages":
-    "Deleted “{title}” and its {count} images. They stay in the trash for 30 days (Preferences).",
+    "Deleted “{title}” and its {count} attachments. They stay in the trash for 30 days (Preferences).",
   "delete.tooLarge":
     "This note is over {limitMb} MB, too large to keep a copy for Undo, so it was not deleted. Delete it in File Explorer instead.",
   "pinned.deleted": "The pinned list was deleted.",
@@ -552,7 +557,7 @@ const en = {
   "error.saveFailed": "Could not save the note: {detail}",
   "error.captureFailed": "Could not capture the page. Try again once it has loaded.",
   "error.folderChanged": "The notes folder changed during the capture, so nothing was saved.",
-  "error.imagesFolderChanged": "The notes folder changed. Select images again.",
+  "error.imagesFolderChanged": "The notes folder changed. Select attachments again.",
   "error.imageKept":
     "Could not create the note for the capture; the image was kept in the attachments folder at {path}.",
   "error.previousKept":
@@ -574,9 +579,9 @@ const en = {
   "error.undoUnavailable": "The note can no longer be restored here; it is in the Recycle Bin.",
   "error.restoreTaken": "Another file now uses the name {path}. Rename it and undo again.",
   "error.imagesLeftInTrash.one":
-    "This image could not return to its folder and stays in the trash (Preferences): {images}.",
+    "This attachment could not return to its folder and stays in the trash (Preferences): {images}.",
   "error.imagesLeftInTrash.other":
-    "These {count} images could not return to their folder and stay in the trash (Preferences): {images}.",
+    "These {count} attachments could not return to their folder and stay in the trash (Preferences): {images}.",
   "error.trashItemMissing":
     "This item is no longer in the trash: it was restored or deleted, perhaps on another computer.",
   "error.pinnedNotRestored":
@@ -706,15 +711,19 @@ const ptBR: Record<MessageKey, string> = {
   "trash.emptyOne": "1 item será excluído definitivamente. Isso não pode ser desfeito.",
   "trash.emptyMany": "{count} itens serão excluídos definitivamente. Isso não pode ser desfeito.",
   "trash.emptyConfirm": "Excluir definitivamente",
-  "unusedImages.title": "Imagens sem uso",
+  "unusedImages.title": "Anexos sem uso",
   "unusedImages.about":
-    "Imagens em pastas de anexos que nenhuma nota usa. Selecione as que devem ir para a lixeira.",
-  "unusedImages.loading": "Procurando imagens sem uso…",
-  "unusedImages.empty": "Nenhuma imagem sem uso.",
-  "unusedImages.unavailable":
-    "As imagens sem uso aparecem quando a pasta de notas está disponível.",
-  "unusedImages.selectAll": "Selecionar todas",
+    "Arquivos em pastas de anexos que nenhuma nota usa. Selecione os que devem ir para a lixeira.",
+  "unusedImages.loading": "Procurando anexos sem uso…",
+  "unusedImages.empty": "Nenhum anexo sem uso.",
+  "unusedImages.unavailable": "Os anexos sem uso aparecem quando a pasta de notas está disponível.",
+  "unusedImages.selectAll": "Selecionar todos",
   "unusedImages.send": "Enviar à lixeira",
+  "embed.csvLoading": "Carregando tabela…",
+  "embed.csvTruncated": "A prévia mostra apenas parte da tabela.",
+  "embed.csvUnavailable": "Não foi possível ler este arquivo CSV.",
+  "embed.openPdf": "Abrir {name} no aplicativo padrão de PDF",
+  "embed.pdfUnavailable": "Não foi possível abrir este PDF.",
   "preferences.side": "Lado do painel",
   "preferences.autostart": "Iniciar com o Windows",
   "preferences.left": "Esquerdo",
@@ -968,12 +977,12 @@ const ptBR: Record<MessageKey, string> = {
     "Os links de {count} notas não foram restaurados: elas estão em edição ou mudaram nesse meio-tempo.",
   "deleteFolder.done": "A pasta “{title}” foi para a Lixeira.",
   "delete.trashed": "“{title}” excluída. Fica 30 dias na lixeira (Preferências).",
-  "delete.doneImage": "“{title}” e sua imagem foram para a Lixeira.",
-  "delete.doneImages": "“{title}” e suas {count} imagens foram para a Lixeira.",
+  "delete.doneImage": "“{title}” e seu anexo foram para a Lixeira.",
+  "delete.doneImages": "“{title}” e seus {count} anexos foram para a Lixeira.",
   "delete.trashedImage":
-    "“{title}” e sua imagem excluídas. Ficam 30 dias na lixeira (Preferências).",
+    "“{title}” e seu anexo foram excluídos. Ficam 30 dias na lixeira (Preferências).",
   "delete.trashedImages":
-    "“{title}” e suas {count} imagens excluídas. Ficam 30 dias na lixeira (Preferências).",
+    "“{title}” e seus {count} anexos foram excluídos. Ficam 30 dias na lixeira (Preferências).",
   "delete.tooLarge":
     "Esta nota passa de {limitMb} MB, grande demais para guardar uma cópia para desfazer, por isso não foi excluída. Exclua-a pelo Explorador de Arquivos.",
   "pinned.deleted": "A lista de fixados foi apagada.",
@@ -1165,7 +1174,7 @@ const ptBR: Record<MessageKey, string> = {
   "error.captureFailed":
     "Não foi possível capturar a página. Tente de novo depois que ela carregar.",
   "error.folderChanged": "A pasta de notas mudou durante a captura, então nada foi salvo.",
-  "error.imagesFolderChanged": "A pasta de notas mudou. Selecione as imagens novamente.",
+  "error.imagesFolderChanged": "A pasta de notas mudou. Selecione os anexos novamente.",
   "error.imageKept":
     "Não foi possível criar a nota da captura; a imagem ficou na pasta de anexos em {path}.",
   "error.previousKept":
@@ -1187,9 +1196,9 @@ const ptBR: Record<MessageKey, string> = {
   "error.undoUnavailable": "A nota não pode mais ser restaurada aqui; ela está na Lixeira.",
   "error.restoreTaken": "Outro arquivo agora usa o nome {path}. Renomeie-o e desfaça de novo.",
   "error.imagesLeftInTrash.one":
-    "Esta imagem não pôde voltar para a pasta e continua na lixeira (Preferências): {images}.",
+    "Este anexo não pôde voltar para a pasta e continua na lixeira (Preferências): {images}.",
   "error.imagesLeftInTrash.other":
-    "Estas {count} imagens não puderam voltar para a pasta e continuam na lixeira (Preferências): {images}.",
+    "Estes {count} anexos não puderam voltar para a pasta e continuam na lixeira (Preferências): {images}.",
   "error.trashItemMissing":
     "Este item não está mais na lixeira: foi restaurado ou excluído, talvez em outro computador.",
   "error.pinnedNotRestored":
