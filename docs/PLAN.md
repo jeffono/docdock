@@ -6,9 +6,6 @@ git history (`git log --merges`) and releases in the tags.
 
 ## In progress
 
-- M25 — Instant space switch: implemented on branch `m25`; awaiting manual verification in the
-  app and merge.
-
 ## Next
 
 - M26 — Rich content and plugin boundary (standard to advanced, M–L):
