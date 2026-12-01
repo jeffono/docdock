@@ -582,29 +582,29 @@ actions use a fresh dry-run count before confirmation, then display the write re
   (`remembered_reach`), warmed with the trash purge: a vault mounted by WinFsp takes about 2 s to
   refuse, and its items go straight to the trash. Only a refusal of the path itself is remembered,
   until another folder is chosen; any other failure tries the bin as before.
-- **A note's attachments** follow it after the panel hides: those in `attachments/` folders that it
+- **A note's images** follow it after the panel hides: those in `attachments/` folders that it
   references and no other note does, live or in the trash, by the
   [unused attachments](#unused-attachments) reference rule.
   The delete moves only the note and records their paths as pending (`Pending`), with the folder's
   marker id and the panel session, never their bytes, so an Undo needs nothing for them; it drops the
   record. A hide ends the session (`forget_deleted`); the UI then leaves the editor the guarded way
-  and, once that save succeeded, calls `notes_send_pending`, so a note that just gained a link to an
+  and, once that save succeeded, calls `notes_send_pending`, so a note that just gained a link to a
   file is on disk first. The request names the session its hide ended, so a late one never takes a
-  later session's attachments. Only records of ended sessions go, and only if the folder is still the one
+  later session's images. Only records of ended sessions go, and only if the folder is still the one
   recorded, by path and, under the save lock, by marker id and no folder chosen since. Each is checked again under that lock,
-  ignoring only the deleted note's own trash entry, and the attachments still unused go into that entry
+  ignoring only the deleted note's own trash entry, and the images still unused go into that entry
   under `.images` ([0013](decisions/0013-trash-entries-with-images.md)), so restoring the note brings
   them back, or, where the note went to the bin or the entry is confirmed gone, as "Send to bin" sends
-  them. Any doubt or error keeps an attachment in place, only logged, where "Unused attachments" lists it; so
+  them. Any doubt or error keeps an image in place, only logged, where "Unused attachments" lists it; so
   does a folder going away or chosen anew, a failed save, or the app closing first.
-  Accepted gaps: the record holds paths, not file identities, so an attachment another app replaces under
+  Accepted gaps: the record holds paths, not file identities, so an image another app replaces under
   the same name before the panel hides goes in its place (to the bin or the entry, recoverable); and a
-  sync client holding an entry's folders or adding a conflicted copy of its note can leave attachments in
+  sync client holding an entry's folders or adding a conflicted copy of its note can leave images in
   an entry that keeps its old date or does not restore from Preferences.
-- **Restoring an entry with attachments** returns each to its own path, never under a free name its note's
+- **Restoring an entry with images** returns each to its own path, never under a free name its note's
   link would miss nor through a link (`place_image`), each on its own. One whose name is taken, that
   cannot move or has an unsupported extension stays in the entry and never holds back the note or
-  the other attachments. The entry then holds only attachments, lists and restores as an
+  the other images. The entry then holds only images, lists and restores as an
   item, and is renamed as made now (`trash::renew`), so its 30 days start again; the answer says so
   (`imagesLeftInTrash`, with their count) while the note is back.
 - **The save lock** (`SAVING`) also covers emptying and purging the trash, so an entry never goes while
@@ -615,6 +615,8 @@ actions use a fresh dry-run count before confirmation, then display the write re
 
 The cleanup considers supported [local embeds](#rendering-and-editing) under folders named
 `attachments` at any depth, ignoring case and skipping hidden folders, symlinks and junctions.
+Only images, including SVG, follow a note on deletion and restoration. PDF, CSV, audio and video
+are eligible for manual cleanup from Preferences.
 An attachment is in use if a Markdown or HTML link resolves to it relative to the note, or the
 note contains its filename as a substring.
 Matching ignores case and recognizes percent encoding. Notes in the folder's trash use their

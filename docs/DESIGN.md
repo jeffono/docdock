@@ -356,7 +356,7 @@ notes differ only in section and starting state.
   first. A `Notice` under the search bar, amber with a trash icon, a neutral Undo and a quiet close,
   says "“title” moved to the Recycle Bin." (Undo until the panel closes) or, where the bin refuses it
   (a vault, a network folder), "Deleted “title”. It stays in the trash for 30 days (Preferences)."
-  (Undo while it is in the trash). Attachments in `attachments/` folders that only this note uses
+  (Undo while it is in the trash). Images in `attachments/` folders that only this note uses
   follow it, and the notice counts them: "“title” and its 2 attachments moved to the Recycle Bin."
   or "Deleted “title” and its 2 attachments. They stay in the trash for 30 days (Preferences)." They move
   after the panel hides and the note left open is saved, if no note uses them by then: until then

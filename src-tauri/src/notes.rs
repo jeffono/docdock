@@ -2839,7 +2839,7 @@ fn undo_delete_in(root: &Path, relative: &str) -> Result<(), Error> {
 /// file in a folder's place or a path that is no image in an `attachments` folder fails, and `source`
 /// stays where it is.
 fn place_image(root: &Path, source: &Path, path: &str) -> Result<(), Error> {
-    let image = checked(path, attachment_path)?;
+    let image = checked(path, |path| is_image(path) && attachment_path(path))?;
     if !image
         .iter()
         .all(|name| name.to_str().is_some_and(windows_name))
@@ -4323,7 +4323,7 @@ fn images_of(root: &Path, note: &Path) -> Result<Vec<String>, Error> {
     let mut candidates = Vec::new();
     scan_notes(root, &mut |file| {
         let path = file.strip_prefix(root).map_err(|_| Error::OutsideFolder)?;
-        if attachment_path(path) {
+        if is_image(path) && attachment_path(path) {
             candidates.push(relative(root, file));
         }
         Ok(())
@@ -6875,6 +6875,25 @@ mod tests {
         assert_eq!(fs::read(bin.join("only.png")).unwrap(), b"only");
         assert!(exists(&root.join("attachments/shared.png")));
         assert!(exists(&root.join("other/loose.png")));
+    }
+    #[test]
+    fn a_pdf_stays_when_its_only_note_is_deleted() {
+        let _serial = deleting();
+        let t = Temp::new();
+        let root = folder_with(
+            &t,
+            &[
+                ("a.md", b"![](attachments/manual.pdf)"),
+                ("attachments/manual.pdf", b"pdf"),
+            ],
+        );
+        let bin = t.0.join("bin");
+        assert_eq!(delete_to(&root, &bin, "a.md").images, 0);
+        hide(&root, |file| to_bin(file, &bin));
+        assert_eq!(
+            fs::read(root.join("attachments/manual.pdf")).unwrap(),
+            b"pdf"
+        );
     }
     #[test]
     fn undo_before_the_panel_hides_moves_no_image() {
