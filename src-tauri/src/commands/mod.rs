@@ -823,6 +823,13 @@ pub async fn floating_open_note(
     crate::floating::open_note(&app, &requests, path, rect)
 }
 
+/// Gives keyboard focus to the named post-it while it is reading.
+#[tauri::command(async)]
+pub fn floating_focus_note(chosen: u64, path: String) -> Result<(), Error> {
+    let _issued = crate::notes::issued(chosen)?;
+    crate::floating::focus_note(&path)
+}
+
 /// Starts a pointer drag for a note card, preparing an opaque ghost or grabbing its open post-it.
 #[tauri::command]
 pub async fn floating_drag_start(
@@ -981,6 +988,22 @@ pub fn float_save_note(
     recreate: bool,
 ) -> Result<crate::notes::Saved, Error> {
     crate::floating::save_note(&app, window.label(), &content, &base, lease, recreate)
+}
+/// Toggles one task marker in the calling post-it, against the version it displays.
+#[tauri::command(async)]
+pub fn float_save_task(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+    base: String,
+    offset: usize,
+) -> Result<crate::notes::Saved, Error> {
+    crate::floating::save_task(&app, window.label(), &path, &base, offset)
+}
+/// Gives keyboard focus to a reading post-it's task controls, or returns it on Escape.
+#[tauri::command(async)]
+pub fn float_focus_task(window: tauri::WebviewWindow, take: bool) -> Result<bool, Error> {
+    crate::floating::focus_task(window.label(), take)
 }
 /// The post-it answers Rust's request number `request` to finish its edit: it saved, which also
 /// ends the edit, or could not.

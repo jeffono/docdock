@@ -85,6 +85,7 @@
 .note-content :is(ol),
 .note-content :is(pre),
 .note-content :is(table),
+.note-content :is(details),
 .note-content :is(blockquote) {
   margin: 0 0 var(--space-2);
 }
@@ -127,7 +128,7 @@
   background: transparent;
 }
 
-.note-content :is(blockquote),
+.note-content :is(blockquote, details),
 .note-content .quote {
   padding-left: var(--space-3);
   border-left: 2px solid var(--color-line);
@@ -223,6 +224,20 @@
 .note-content .strike {
   text-decoration: line-through;
 }
+
+.note-content :is(mark, .highlight) {
+  background: var(--color-selected);
+  color: var(--color-accent);
+}
+
+.note-content .math-block {
+  margin-bottom: var(--space-2);
+  overflow-x: auto;
+}
+
+.note-content math[display="block"] {
+  display: block math;
+}
 .note-content .link {
   text-decoration: underline;
 }
@@ -280,6 +295,9 @@
   border-width: 0 2px 2px 0;
   transform: translateY(-1px) rotate(45deg);
 }
+.note-content :is(input:enabled, summary) {
+  cursor: pointer;
+}
 .note-content .list-marker {
   display: inline-block;
   width: calc(var(--space-4) - var(--space-1));
@@ -306,11 +324,14 @@
   color: var(--color-fg);
 }
 .note-content blockquote[class*="markdown-alert-"]::before,
+.note-content details[class*="markdown-alert-"] > summary,
 .note-content .alert-title {
-  display: block;
   color: var(--alert-color);
   font-weight: 600;
   margin-bottom: var(--space-1);
+}
+.note-content blockquote[class*="markdown-alert-"]::before {
+  display: block;
 }
 .note-content blockquote.markdown-alert-note::before {
   content: "NOTE";

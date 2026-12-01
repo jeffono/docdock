@@ -3775,6 +3775,32 @@ pub fn floating_save(
         current_path,
     )
 }
+
+/// Changes one ASCII task marker in the displayed version and passes it to the floating writer.
+pub fn floating_save_task(
+    app: &AppHandle,
+    identity: &FolderIdentity,
+    path: &str,
+    base: &str,
+    offset: usize,
+    current_path: impl FnOnce() -> Result<String, Error>,
+) -> Result<Saved, Error> {
+    let Some(mut note) = floating_note(app, identity, path)? else {
+        return Ok(Saved::Conflict);
+    };
+    if note.version != base {
+        return Ok(Saved::Conflict);
+    }
+    let mark = offset..offset.saturating_add(3);
+    let next = match note.text.get(mark) {
+        Some("[ ]") => "x",
+        Some("[x]" | "[X]") => " ",
+        _ => return Ok(Saved::Conflict),
+    };
+    note.text.replace_range(offset + 1..offset + 2, next);
+    floating_save(app, identity, &note.text, base, false, current_path)
+}
+
 fn floating_save_at(
     config: &Path,
     identity: &FolderIdentity,

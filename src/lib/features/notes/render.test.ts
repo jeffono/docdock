@@ -3,6 +3,7 @@ import { highlightTree } from "@lezer/highlight";
 import { expect, test } from "vitest";
 import { codeHighlighter, codeLanguage, codeSpans } from "./code-colors";
 import { editorExtensions, editorState } from "./editor";
+import { mathText, noteParser, toggleTask } from "./markdown";
 import { type Content, type Element, noteModel, noteName, sourceRange } from "./render";
 
 const html = (content: Content[]): string =>
@@ -166,6 +167,52 @@ test("alerts follow the GFM rule and footnotes link only when defined", () => {
   expect(out).toContain(
     '<div class="footnote" id="note-fn-1"><span class="footnote-label">1</span> The <strong>note</strong>.</div>',
   );
+});
+
+test("the task offset points past frontmatter and quote prefixes into the original note", () => {
+  const source = "---\r\ntitle: Test\n---\r\n\r> [!NOTE]-\r\n> - [ ] task\n";
+  const note = noteModel(source, "a.md");
+  const detail = note[1] as Element;
+  expect(detail.attrs?.open).toBe(false);
+  expect(detail.children?.[0]).toMatchObject({ tag: "summary", children: ["NOTE"] });
+  const list = detail.children?.[1] as Element;
+  const item = list.children?.[0] as Element;
+  const task = item.children?.[0] as Element;
+  expect(task.tag).toBe("input");
+  expect(toggleTask(source, sourceRange(task)?.from ?? -1)).toBe(source.replace("[ ]", "[x]"));
+});
+
+test.each(["$5 and $10", "$5 and$10", "$ x$", "$x $", String.raw`\$x$`])(
+  "dollars in %s remain ordinary text",
+  (source) => expect(noteParser.parse(source).toString()).not.toContain("InlineMath"),
+);
+
+test("an equation in a quote excludes the Markdown container marks", () => {
+  const source = String.raw`> $$
+> x^2
+> + \frac{1}{2}
+> $$`;
+  const math = noteParser.parse(source).topNode.getChild("Blockquote")?.getChild("DisplayMath");
+  expect(math && mathText(math, (from, to) => source.slice(from, to)).trim()).toBe(
+    String.raw`x^2
++ \frac{1}{2}`,
+  );
+});
+
+test("highlight and math keep hostile markup as text in the reading model", () => {
+  const mark = '<img src=x onerror="alert(1)">';
+  const formula = String.raw`$\text{<script>alert(1)</script>}$`;
+  expect(noteModel(`==${mark}== ${formula}`, "a.md")).toEqual([
+    {
+      tag: "p",
+      attrs: {},
+      children: [
+        { tag: "mark", attrs: {}, children: [mark] },
+        " ",
+        { tag: "span", attrs: {}, children: [formula] },
+      ],
+    },
+  ]);
 });
 
 test("frontmatter becomes the header and is never rendered as Markdown", () => {

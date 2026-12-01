@@ -62,10 +62,142 @@ const Footnotes: MarkdownConfig = {
   ],
 };
 
-export const markdownExtensions = [GFM, Footnotes];
+const highlight = { resolve: "Highlight", mark: "HighlightMark" };
+const Highlight: MarkdownConfig = {
+  defineNodes: ["Highlight", "HighlightMark"],
+  parseInline: [
+    {
+      name: "Highlight",
+      parse(cx, next, pos) {
+        if (next !== 61 || cx.char(pos + 1) !== 61) return -1;
+        let end = pos + 2;
+        while (cx.char(end) === 61) end++;
+        if (end > pos + 2) return end;
+        return cx.addDelimiter(
+          highlight,
+          pos,
+          end,
+          end < cx.end && !/\s/.test(cx.slice(end, end + 1)),
+          pos > cx.offset && !/\s/.test(cx.slice(pos - 1, pos)),
+        );
+      },
+    },
+  ],
+};
+
+const mathFence = /^\$\$[ \t]*$/;
+const singleLineMath = /^\$\$(?!\$)((?:\\.|[^\\$]|\$(?!\$))+)\$\$[ \t]*$/;
+const MathMarkdown: MarkdownConfig = {
+  defineNodes: [{ name: "DisplayMath", block: true }, "InlineMath", "MathMark", "MathText"],
+  parseBlock: [
+    {
+      name: "DisplayMath",
+      parse(cx, line) {
+        const first = line.text.slice(line.pos);
+        const match = singleLineMath.exec(first);
+        if (!match?.[1].trim() && !mathFence.test(first)) return false;
+        const from = cx.lineStart + line.pos;
+        const children = [cx.elt("MathMark", from, from + 2)];
+        let end = from + first.length;
+        if (match) {
+          const close = from + 2 + match[1].length;
+          children.push(cx.elt("MathText", from + 2, close));
+          children.push(cx.elt("MathMark", close, close + 2));
+          cx.nextLine();
+        } else {
+          let quotes = 0;
+          for (let depth = 0; depth < cx.depth; depth++)
+            if (cx.parentType(depth).name === "Blockquote") quotes++;
+          const indented = line.baseIndent > 0;
+          while (cx.nextLine() && line.pos < line.text.length) {
+            // A blank line or the end of the surrounding quote/list ends an unclosed formula.
+            if (line.markers.length < quotes || (indented && !line.baseIndent)) break;
+            const start = cx.lineStart + line.pos;
+            end = cx.lineStart + line.text.length;
+            children.push(...line.markers);
+            if (mathFence.test(line.text.slice(line.pos))) {
+              children.push(cx.elt("MathMark", start, start + 2));
+              cx.nextLine();
+              break;
+            }
+            children.push(cx.elt("MathText", start, end));
+          }
+        }
+        cx.addElement(cx.elt("DisplayMath", from, end, children));
+        return true;
+      },
+      endLeaf: (_, line) =>
+        mathFence.test(line.text.slice(line.pos)) || singleLineMath.test(line.text.slice(line.pos)),
+    },
+  ],
+  parseInline: [
+    {
+      name: "InlineMath",
+      parse(cx, next, pos) {
+        if (next !== 36 || pos + 1 >= cx.end) return -1;
+        if (cx.char(pos + 1) === 36) {
+          let end = pos + 2;
+          while (cx.char(end) === 36) end++;
+          return end;
+        }
+        if (/\s/.test(cx.slice(pos + 1, pos + 2))) return -1;
+        // Stop at the first unescaped dollar. It can start another candidate if it cannot close
+        // this one (as in prices), so failed matches never scan the same text again.
+        for (let end = pos + 1; end < cx.end; end++) {
+          const char = cx.char(end);
+          if (char === 10) break;
+          if (char === 92 && (cx.char(end + 1) === 36 || cx.char(end + 1) === 92)) {
+            end++;
+          } else if (char === 36) {
+            if (cx.char(end + 1) === 36 || /\s/.test(cx.slice(end - 1, end))) break;
+            if (/\d/.test(cx.slice(end + 1, end + 2))) break;
+            return cx.addElement(
+              cx.elt("InlineMath", pos, end + 1, [cx.elt("MathText", pos + 1, end)]),
+            );
+          }
+        }
+        return -1;
+      },
+    },
+  ],
+};
+
+export const markdownExtensions = [GFM, Footnotes, Highlight, MathMarkdown];
 export const noteParser = parser.configure(markdownExtensions);
 
 type Slice = (from: number, to: number) => string;
+
+/** The formula without Markdown container marks. An unclosed block has no formula. */
+export function mathText(node: SyntaxNode, slice: Slice): string {
+  if (node.name === "DisplayMath" && node.getChildren("MathMark").length !== 2) return "";
+  return node
+    .getChildren("MathText")
+    .map((body) => slice(body.from, body.to))
+    .join("\n");
+}
+
+/** Locate the parser's task marker in the raw source, which may use mixed line breaks. */
+export function taskMarkerOffset(source: string, from: number): number | null {
+  if (!Number.isInteger(from) || from < 0) return null;
+  // Every CRLF before the marker adds one code unit. Lone CRs count like LFs.
+  let offset = from;
+  const breaks = /\r\n/g;
+  for (let match = breaks.exec(source); match && match.index < offset; match = breaks.exec(source))
+    offset++;
+  const marker = source.slice(offset, offset + 3);
+  return /^\[[ xX]\]$/.test(marker) ? offset : null;
+}
+
+/** Flip the task marker at the parser's normalized offset in the original note. */
+export function toggleTask(source: string, from: number): string | null {
+  const offset = taskMarkerOffset(source, from);
+  if (offset === null) return null;
+  return (
+    source.slice(0, offset + 1) +
+    (source[offset + 1] === " " ? "x" : " ") +
+    source.slice(offset + 2)
+  );
+}
 
 /** Containers nested deeper than this render as text: deep recursion would overflow the stack. */
 export const maxDepth = 32;
@@ -298,12 +430,12 @@ export function imageUrl(source: string, note: string): string | null {
   return path === null ? null : noteAssetUrl(path);
 }
 
-/** GitHub alert kind, from the text of a quote's first line starting at its `>`. */
-export function alertKind(firstLine: string): string | null {
-  return (
-    firstLine.match(/^> ?\[!(note|tip|important|warning|caution)\][ \t]*$/i)?.[1].toLowerCase() ??
-    null
-  );
+/** GitHub alert and optional Obsidian fold marker, from the quote's first line. */
+export function alert(firstLine: string): { kind: string; open?: boolean } | null {
+  const match = /^> ?\[!(note|tip|important|warning|caution)\]([+-])?[ \t]*$/i.exec(firstLine);
+  return match
+    ? { kind: match[1].toLowerCase(), open: match[2] ? match[2] === "+" : undefined }
+    : null;
 }
 
 /** The supported YAML subset treats an unquoted `#` after whitespace as a comment. */

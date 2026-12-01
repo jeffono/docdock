@@ -663,6 +663,19 @@ sheets under the CSP. It tracks raw text apart from CodeMirror's offsets so mixe
 edits, reloads, undo and redo; no Markdown is serialized. Code fences load local Lezer grammars on
 demand (`code-colors.ts`) for both views.
 
+The Markdown extensions recognize highlights, fold markers on callouts and dollar-delimited TeX.
+Reading loads Temml on demand and builds detached MathML with trust disabled. Linked output is
+refused and generated inline styles are stripped. The note stylesheet supplies display math
+layout within the existing CSP. A failed formula shows its source. The editor keeps TeX source
+visible and decorates highlights and callout titles.
+
+Reading task checkboxes are enabled in the expanded panel card and in post-its. The parser's
+normalized marker offset maps back to the raw note, including mixed line endings. The panel
+rewrites the note with the displayed version. A post-it sends the marker byte offset and displayed
+version. Rust checks that they address its registered note and uses the existing floating save
+path. Both reload on conflict. Post-it task controls can take keyboard focus on request while the
+note stays in reading mode.
+
 **Note links** carry their relative Markdown destination as data on an inert reading anchor.
 `notePath` in `features/notes/links.ts` resolves it inside the notes folder and ignores its fragment.
 The panel matches the result against the current listing, ignoring case, and expands that card

@@ -1,5 +1,15 @@
 import { expect, test } from "vitest";
-import { imagePath, imageUrl, retitle } from "./markdown";
+import { imagePath, imageUrl, retitle, toggleTask } from "./markdown";
+
+test("a task only changes its marker in the original text", () => {
+  const before = "\uFEFF---\r\ntitle: Café 📌\n---\r\n\r> - [ ] retain [x]\n> - [X] next\r\n";
+  const normalized = before.replace(/\r\n?/g, "\n");
+  const first = normalized.indexOf("[ ]");
+  const second = normalized.indexOf("[X]");
+  expect(toggleTask(before, first)).toBe(before.replace("[ ]", "[x]"));
+  expect(toggleTask(before, second)).toBe(before.replace("[X]", "[ ]"));
+  expect(toggleTask(before, first + 1)).toBeNull();
+});
 
 test("image paths expose the decoded vault-relative filename", () => {
   expect(imagePath("../img//./a%20%23%2520.png", "sub/note.md")).toBe("img/a #%20.png");

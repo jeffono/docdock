@@ -9,10 +9,12 @@ joined paragraphs, formatted copy, semantic HTML and tables.
 **Decision:**
 
 - **Parser:** both views use `noteParser` from `features/notes/markdown.ts`: CommonMark, GFM and a
-  local footnote extension. Each construct's rule lives once in that module and both views call it.
+  local extensions. Each construct's rule lives once in that module and both views call it.
 - **Reading:** `render.ts` turns the syntax tree into a small model of allowlisted tags and
   attributes, then into DOM nodes. Note text only becomes text nodes or attribute values; nothing is
   parsed as HTML, so no sanitizer is needed. `{@html}` is not used.
+- **Math:** equation nodes delegate their contents to Temml's MathML DOM renderer with trust
+  disabled. Linked output is refused. Generated inline styles are removed before attachment.
 - **Raw HTML:** inline and block HTML, comments and unknown syntax appear as text in both views.
 - **Destinations:** links only for http(s), mailto (including bare addresses) and in-note `#`
   targets; images only through `imageUrl` to `note-asset`. Anything else shows its label as text.

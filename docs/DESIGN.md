@@ -685,9 +685,11 @@ writing history to disk.
   unsaved the window just goes, as others do. Ctrl+wheel sizes the
   text in 10% steps from 50% to 300%, kept with the window, and Ctrl+double-click returns it to
   100%. A note link opens its destination in the panel, and its right-click menu can open the note
-  or copy the link. Web links in the post-it are inactive, and outside editing nothing in it takes
-  focus. A right click elsewhere outside the editor opens the note's card menu at the pointer, with
-  the same items and rules but no shortcuts. A collapsed post-it first expands to make room, as for opacity, and
+  or copy the link. Web links in the post-it are inactive. Clicking a task or choosing "Focus
+  floating note" in the panel's card menu gives the post-it keyboard focus for reading controls.
+  Escape gives keyboard focus back. A right click elsewhere outside the editor opens the note's card
+  menu at the pointer, with the same items and rules but no shortcuts. A collapsed post-it first
+  expands to make room, as for opacity, and
   moving the pointer off the window closes the menu. "Close floating window" closes the post-it as
   its Close does. Pin and Unpin act without opening the panel; the other items open it, which acts
   as from the card: Rename in its editor, Move with its picker, Archive and Delete with their
@@ -699,8 +701,14 @@ writing history to disk.
   `--color-line` border. The editor frames code lines, fences included while visible, as one block.
 - Footnote references and labels are small raised text, references in accent; definitions are small
   muted text where they are written.
-- GitHub alerts show the English kind names without icons; Note, Tip and Important use the accent,
-  Warning and Caution the danger color.
+- GitHub alerts show the English kind names without icons. Note, Tip and Important use the accent.
+  Warning and Caution use the danger color. The Obsidian `-` and `+` markers make the kind a fold
+  control in reading, initially closed or open respectively.
+- `==Highlight==` uses the search-match colors in reading and editing. Dollar-delimited equations
+  render as inline or display math in reading. A malformed equation shows its TeX source.
+- Task checkboxes toggle with a click or Space in expanded notes and post-its. They stay read-only
+  in the side preview and compact cards. If the displayed version changed outside the view, a
+  quiet "Changed elsewhere." notice appears and the note reloads.
 - Links in reading: a click opens a web link in the panel or expands a linked note, saving any open
   editor first. A missing note shows a quiet notice. Shift+click, middle click and Ctrl+click open
   web links in the system browser and leave note links alone. Email links open the mail handler.
