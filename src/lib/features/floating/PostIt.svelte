@@ -506,7 +506,10 @@ function wheel(event: WheelEvent) {
 /** Over the title bar, resize strips, menu or scrollbar, the body leaves the press alone. */
 function theirs(event: MouseEvent) {
   const target = event.target as Element;
-  if (collapsed || target.closest("button, input, .title-bar, .edge, .edit, [role='menu']"))
+  if (
+    collapsed ||
+    target.closest("button, input, audio, video, .title-bar, .edge, .edit, [role='menu']")
+  )
     return true;
   const box = scroller.getBoundingClientRect();
   return event.clientX >= box.left + scroller.clientWidth && event.clientX < box.right;
@@ -575,7 +578,7 @@ let menuRequests = 0;
  * editing nothing in the menu takes focus, since the window never activates.
  */
 async function contextMenu(event: MouseEvent) {
-  if ((event.target as Element).closest(".edit, input")) return;
+  if ((event.target as Element).closest(".edit, input, audio, video")) return;
   event.preventDefault();
   // A note that went, or whose folder did, has no card to act on, as in the panel.
   const menuless = () => gone || edit.mode === "parked";

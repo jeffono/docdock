@@ -4,6 +4,8 @@
 export const PIP_FRAME = "M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4";
 export const PIP_WINDOW =
   "M14 13h6a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z";
+export const FILE_PATH =
+  "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4";
 const paths = {
   shield: "M20 13c0 5-8 9-8 9s-8-4-8-9V5l8-3 8 3z",
   shieldOff: "m2 2 20 20 M9.5 2.6 12 2l8 3v8c0 .7-.2 1.4-.4 2 M4 5v8c0 5 8 9 8 9s2.5-1.3 4.7-3.3",
@@ -62,8 +64,8 @@ const paths = {
   check: "M20 6 9 17l-5-5",
   eraser:
     "m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21 M22 21H7 M5 11l9 9",
-  filePlus:
-    "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M9 15h6 M12 12v6",
+  file: FILE_PATH,
+  filePlus: `${FILE_PATH} M9 15h6 M12 12v6`,
 };
 export type IconName = keyof typeof paths;
 </script>

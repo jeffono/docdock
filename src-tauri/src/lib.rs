@@ -37,8 +37,8 @@ use tauri::Manager;
 
 /// App commands need no capability from a local origin. Without this barrier, the page window
 /// could reach all of them if it loaded an app origin. `main` reaches `main`'s list; a secondary app
-/// window (`is_secondary`) reaches only `secondary`, a disjoint list whose commands also check their
-/// caller's label; every other window reaches nothing. See `docs/decisions/0014-app-windows.md`.
+/// window (`is_secondary`) reaches only `secondary`, whose commands also check their caller's
+/// label; every other window reaches nothing. See `docs/decisions/0014-app-windows.md`.
 pub fn by_window<R: tauri::Runtime>(
     main: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
     secondary: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
@@ -144,6 +144,8 @@ pub fn run() {
         commands::notes_set_grouping,
         commands::pinned_move,
         commands::notes_open,
+        commands::notes_read_csv,
+        commands::notes_open_pdf,
         commands::notes_texts,
         commands::notes_folder_token,
         commands::notes_referrers,
@@ -226,6 +228,8 @@ pub fn run() {
         commands::float_zoom,
         commands::float_natural,
         commands::float_note,
+        commands::notes_read_csv,
+        commands::notes_open_pdf,
         commands::float_begin_edit,
         commands::float_end_edit,
         commands::float_finished,
@@ -249,7 +253,7 @@ pub fn run() {
                 .open_js_links_on_click(false)
                 .build(),
         )
-        .register_asynchronous_uri_scheme_protocol(notes::IMAGE_SCHEME, commands::note_image)
+        .register_asynchronous_uri_scheme_protocol(notes::ASSET_SCHEME, commands::note_asset)
         .setup(|app| {
             #[cfg(debug_assertions)]
             dev::setup(app)?;

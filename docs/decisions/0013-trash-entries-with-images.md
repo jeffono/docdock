@@ -44,6 +44,9 @@ leave the note's links broken until the user found each image in Preferences.
 
 **Consequences:**
 
+- Since M26, the same format and rules apply to all
+  [supported attachments](../ARCHITECTURE.md#unused-attachments). The on-disk name `.images`
+  stays for compatibility. Builds with the older extension list cannot restore newer types.
 - The notice counts the images at once, but they move only after the panel hides and the editor
   saved; an image a note starts using before then stays.
 - A partial restore gives the entry a new id: an Undo or a row still naming the old one finds it
@@ -51,9 +54,9 @@ leave the note's links broken until the user found each image in Preferences.
 - An older DocDock version sees an entry with images as two candidates (the note's chain and
   `.images`) and lists it as an unrecognized item: it cannot restore it, but empties and purges it as
   any other. Nothing it does splits the note from its images.
-- The unused-images scan and the delete's own reference scan read notes in the trash at their
+- The unused-attachments scan and the delete's own reference scan read notes in the trash at their
   original path by dropping the entry folder; images in `.images` are never notes, so neither scan
-  changes for them, and they are never candidates for the unused-images cleanup.
+  changes for them, and they are never candidates for the unused-attachments cleanup.
 - An older DocDock version lists an entry left with only images as the folder `.images` or one below
   it, and refuses to restore it, since it restores no folder whose name starts with a dot; it
   empties and purges it as any other.

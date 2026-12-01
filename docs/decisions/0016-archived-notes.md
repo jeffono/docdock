@@ -23,7 +23,7 @@ note content and makes bulk archiving outside the app awkward.
   lifecycle as Delete.
 - **Attachments invariant:** notes inside `_archived/` remain live notes for attachment reference
   scanning (`attachments.rs` and delete's pending-image cleanup). Images referenced only by archived
-  notes count as in use and are never offered under "Unused images" or removed when another note is
+  notes count as in use and are never offered under "Unused attachments" or removed when another note is
   deleted.
 - **Visibility and search:**
   - Notes under `_archived/` are excluded from the default unfiltered note list (flat, date-grouped

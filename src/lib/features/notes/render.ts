@@ -1,8 +1,9 @@
 // Reading view: notes rendered from the editor's own parser into a small element model, then into
 // DOM nodes. Note text only ever becomes text nodes or allowlisted attribute values; no HTML is parsed.
 import type { SyntaxNode } from "@lezer/common";
-import { noteAssetUrl } from "./asset-url";
+import { attachmentKind, noteAssetUrl } from "./asset-url";
 import { codeLanguage, codeSpans } from "./code-colors";
+import { type Embed, fillEmbed } from "./embeds";
 import { notePath } from "./links";
 import { MADE_NAME } from "./list";
 import {
@@ -15,6 +16,7 @@ import {
   type ImageRun,
   imagePath,
   imageRuns,
+  imageUrl,
   linkTarget,
   maxDepth,
   noteParser,
@@ -68,7 +70,7 @@ type Attrs = {
   start?: number;
   checked?: boolean;
 };
-export type Element = { tag: Tag; attrs?: Attrs; children?: Content[] };
+export type Element = { tag: Tag; attrs?: Attrs; children?: Content[]; embed?: Embed };
 export type Content = Element | string;
 
 const el = (tag: Tag, attrs?: Attrs, children?: Content[]): Element => ({ tag, attrs, children });
@@ -92,7 +94,7 @@ export function builtFrom(node: Node) {
 }
 
 /** Renders a whole note: the frontmatter header, then the Markdown after it. `note` is its path. */
-export function noteModel(source: string, note: string | null): Content[] {
+export function noteModel(source: string, note: string | null, imagesOnly = false): Content[] {
   const text = source.replace(/\r\n?/g, "\n");
   const lines = text.split("\n");
   const meta = frontmatter((n) => lines[n - 1], lines.length);
@@ -136,6 +138,7 @@ export function noteModel(source: string, note: string | null): Content[] {
     note,
     definitions(tree.topNode, slice),
     text.length - body.length,
+    imagesOnly,
   );
   renderer.blocks(tree.topNode, out);
   return out;
@@ -199,6 +202,7 @@ class Renderer {
     readonly defs: Definitions,
     /** Where the parsed text starts in the note, after any frontmatter. */
     readonly base = 0,
+    readonly imagesOnly = false,
   ) {}
 
   /** Marks `element` as showing the parsed text from `from` to `to`. */
@@ -337,7 +341,11 @@ class Renderer {
       const children = this.inline(node, pos, to);
       if (children.length) parts.push(this.at(el("p", {}, children), pos, to));
     };
-    for (const run of imageRuns(node, this.slice, from)) {
+    const localImage = (child: SyntaxNode) => {
+      const target = linkTarget(child, this.slice, this.defs);
+      return this.note !== null && target !== null && imageUrl(target.url, this.note) !== null;
+    };
+    for (const run of imageRuns(node, this.slice, from, localImage)) {
       const grid = this.imageGrid(run);
       if (!grid) continue;
       text(run.from);
@@ -524,6 +532,21 @@ class Renderer {
         if (!target) return [this.slice(node.from, node.to)];
         const path = this.note === null ? null : imagePath(target.url, this.note);
         if (path === null) return [alt];
+        const kind = attachmentKind(path);
+        if (!kind) return [alt];
+        if (kind !== "image") {
+          const label = alt.trim() || path.slice(path.lastIndexOf("/") + 1);
+          if (this.imagesOnly) return [label];
+          for (let parent = node.parent; parent; parent = parent.parent) {
+            if (parent.name === "Link" || parent.name === "Image") return [label];
+          }
+          return [
+            whole({
+              ...el("span", { class: "note-embed" }),
+              embed: { kind, path, label },
+            }),
+          ];
+        }
         const attrs: Attrs = { src: noteAssetUrl(path), alt, loading: "lazy", "data-image": path };
         if (target.title !== undefined) attrs.title = target.title;
         return [whole(el("img", attrs))];
@@ -613,13 +636,18 @@ function toDom(content: Content[], doc: Document = document): DocumentFragment {
       input.checked = !!attrs.checked;
     }
     if (item.children) node.append(toDom(item.children, doc));
+    if (item.embed) fillEmbed(node, item.embed);
     fragment.append(node);
   }
   return fragment;
 }
 
 /** A note that cannot be rendered still shows its text. */
-export async function renderNote(text: string, note: string | null): Promise<DocumentFragment> {
+export async function renderNote(
+  text: string,
+  note: string | null,
+  { imagesOnly = false } = {},
+): Promise<DocumentFragment> {
   try {
     const loads: Promise<unknown>[] = [];
     noteParser.parse(text).iterate({
@@ -632,7 +660,7 @@ export async function renderNote(text: string, note: string | null): Promise<Doc
     });
     // A failed chunk must not hide the note, including other successfully loaded grammars.
     await Promise.allSettled(loads);
-    return toDom(noteModel(text, note));
+    return toDom(noteModel(text, note, imagesOnly));
   } catch (error) {
     console.error(error);
     return toDom([el("p", { class: "raw" }, [text])]);

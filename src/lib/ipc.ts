@@ -292,6 +292,9 @@ export type OpenNote = {
 };
 export type SaveResult = { status: "saved"; version: string } | { status: "conflict" };
 export const notesOpen = (path: string) => invoke<OpenNote>("notes_open", { path });
+export const notesReadCsv = (path: string) =>
+  invoke<{ rows: string[][]; truncated: boolean }>("notes_read_csv", { path });
+export const notesOpenPdf = (path: string) => invoke<void>("notes_open_pdf", { path });
 /** Raw texts of many notes in one call, for the search index. Unreadable notes are left out. */
 type NoteText = { path: string; text: string; modified: number };
 export const notesTexts = (paths: string[]) => invoke<NoteText[]>("notes_texts", { paths });

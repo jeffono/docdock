@@ -54,8 +54,21 @@ pub fn open_folder(path: &Path) -> io::Result<File> {
 
 /// Opens a regular file without following a symlink at its name. The caller holds its parents.
 pub fn open_plain_file(path: &Path) -> io::Result<File> {
+    plain_file(path, &mut OpenOptions::new())
+}
+
+/// Keeps a pathname stable until the associated app has been asked to open it.
+pub fn hold_plain_file(path: &Path) -> io::Result<File> {
+    use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+    plain_file(
+        path,
+        OpenOptions::new().share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0),
+    )
+}
+
+fn plain_file(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
     use windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-    let file = OpenOptions::new()
+    let file = options
         .read(true)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
         .open(path)?;

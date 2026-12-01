@@ -582,46 +582,48 @@ actions use a fresh dry-run count before confirmation, then display the write re
   (`remembered_reach`), warmed with the trash purge: a vault mounted by WinFsp takes about 2 s to
   refuse, and its items go straight to the trash. Only a refusal of the path itself is remembered,
   until another folder is chosen; any other failure tries the bin as before.
-- **A note's images** follow it after the panel hides: those in `attachments/` folders that it
-  references and no other note does, live or in the trash, by the reference rule of "Unused images".
+- **A note's attachments** follow it after the panel hides: those in `attachments/` folders that it
+  references and no other note does, live or in the trash, by the
+  [unused attachments](#unused-attachments) reference rule.
   The delete moves only the note and records their paths as pending (`Pending`), with the folder's
   marker id and the panel session, never their bytes, so an Undo needs nothing for them; it drops the
   record. A hide ends the session (`forget_deleted`); the UI then leaves the editor the guarded way
   and, once that save succeeded, calls `notes_send_pending`, so a note that just gained a link to an
-  image is on disk first. The request names the session its hide ended, so a late one never takes a
-  later session's images. Only records of ended sessions go, and only if the folder is still the one
+  file is on disk first. The request names the session its hide ended, so a late one never takes a
+  later session's attachments. Only records of ended sessions go, and only if the folder is still the one
   recorded, by path and, under the save lock, by marker id and no folder chosen since. Each is checked again under that lock,
-  ignoring only the deleted note's own trash entry, and the images still unused go: into that entry
+  ignoring only the deleted note's own trash entry, and the attachments still unused go into that entry
   under `.images` ([0013](decisions/0013-trash-entries-with-images.md)), so restoring the note brings
   them back, or, where the note went to the bin or the entry is confirmed gone, as "Send to bin" sends
-  them. Any doubt or error keeps an image in place, only logged, where "Unused images" lists it; so
+  them. Any doubt or error keeps an attachment in place, only logged, where "Unused attachments" lists it; so
   does a folder going away or chosen anew, a failed save, or the app closing first.
-  Accepted gaps: the record holds paths, not file identities, so an image another app replaces under
+  Accepted gaps: the record holds paths, not file identities, so an attachment another app replaces under
   the same name before the panel hides goes in its place (to the bin or the entry, recoverable); and a
-  sync client holding an entry's folders or adding a conflicted copy of its note can leave images in
+  sync client holding an entry's folders or adding a conflicted copy of its note can leave attachments in
   an entry that keeps its old date or does not restore from Preferences.
-- **Restoring an entry with images** returns each to its own path, never under a free name its note's
+- **Restoring an entry with attachments** returns each to its own path, never under a free name its note's
   link would miss nor through a link (`place_image`), each on its own. One whose name is taken, that
-  cannot move or that is no image, such as a file another app left there, stays in the entry and never
-  holds back the note or the other images. The entry then holds only images, lists and restores as an
+  cannot move or has an unsupported extension stays in the entry and never holds back the note or
+  the other attachments. The entry then holds only attachments, lists and restores as an
   item, and is renamed as made now (`trash::renew`), so its 30 days start again; the answer says so
   (`imagesLeftInTrash`, with their count) while the note is back.
 - **The save lock** (`SAVING`) also covers emptying and purging the trash, so an entry never goes while
   a restore or a session's end moves something in or out of it. `DELETED`, the memory for Undo, is
   only ever locked after it.
 
-### Unused images
+### Unused attachments
 
-The cleanup considers PNG, JPEG, GIF and WebP files under folders named `attachments` at any depth,
-ignoring case and skipping hidden folders, symlinks and junctions. An image is in use if a Markdown
-or HTML link resolves to it relative to the note, or the note contains its filename as a substring.
+The cleanup considers supported [local embeds](#rendering-and-editing) under folders named
+`attachments` at any depth, ignoring case and skipping hidden folders, symlinks and junctions.
+An attachment is in use if a Markdown or HTML link resolves to it relative to the note, or the
+note contains its filename as a substring.
 Matching ignores case and recognizes percent encoding. Notes in the folder's trash use their
 original paths, including notes inside deleted folders. An image a path in `.docdock/floating.json`
 names is in use too, whatever the file's version, so deleting a note never sends away the image a
 floating window shows: both paths compare once resolved (either separator, `.` and `..`, empty
 parts, case) and as the file the saved path reaches. The scan reads Markdown text in Rust and keeps
-it in memory only. A scan that cannot read a note or folder stops. Before moving any selected image,
-Rust scans again under the save lock and skips images now in use. Archived notes are ordinary notes
+it in memory only. A scan that cannot read a note or folder stops. Before moving a selected attachment,
+Rust scans again under the save lock and skips files now in use. Archived notes are ordinary notes
 here. Accepted gap: a reference through a
 Windows 8.3 short name (`MAPA~1.PNG`) is not recognized; DocDock never writes one.
 
@@ -663,6 +665,14 @@ sheets under the CSP. It tracks raw text apart from CodeMirror's offsets so mixe
 edits, reloads, undo and redo; no Markdown is serialized. Code fences load local Lezer grammars on
 demand (`code-colors.ts`) for both views.
 
+**Local embeds** use Markdown image syntax and resolve relative to the note. PNG, JPEG, GIF, WebP
+and SVG are images in both views. In reading, MP3, M4A, Ogg audio, WAV, MP4 and WebM use native
+players. `notes/assets.rs` serves at most 1 MiB of playback data per `note-asset` response. Requests
+without a range can read small media in one response, and larger media require ranges. CSV previews
+come from a bounded IPC read with UTF-8 BOM support, RFC 4180 quoting and at most 256 KiB, 100 rows
+and 20 columns. PDF cards call the validated PDF command only when activated. Non-image embeds in
+the side preview show their labels. The editing view keeps their Markdown source visible.
+
 **Note links** carry their relative Markdown destination as data on an inert reading anchor.
 `notePath` in `features/notes/links.ts` resolves it inside the notes folder and ignores its fragment.
 The panel matches the result against the current listing, ignoring case, and expands that card
@@ -683,7 +693,7 @@ one failed IPC request Tauri sends every later one as JSON until the page reload
 commands also take bytes as a JSON array of numbers. Drops from other apps (`features/notes/drop.ts`)
 are read during the drop event; appending reads the note once, before attaching images, and saves
 with that version: a note changed, moved or replaced meanwhile is left alone with `dropChanged`, and
-images already attached are left to the unused-image cleanup. **Copy and cut** in `main` go through
+images already attached are left to the unused-attachment cleanup. **Copy and cut** in `main` go through
 `lib/clipboard.ts` and `platform/clipboard.rs`, which mark the text to stay out of clipboard history
 and cloud clipboard. **Clipboard History (`Win+V`)** (`clipboard.rs` + `platform/clipboard.rs` +
 `features/clipboard/Clipboard.svelte`) runs on a dedicated STA thread with a message-only window
@@ -706,6 +716,11 @@ never deletes the shared profile, which would erase website sessions.
 
 Decisions in [0004](decisions/0004-untrusted-content.md) (CSP, `main` navigation, `note-asset` and
 capabilities) and [0003](decisions/0003-panel-and-web-pages.md) (the page window).
+
+- **Local embeds:** Rust checks extensions on both sides of resolution. Only `main` and live post-its
+  from the active folder can read CSV or dispatch PDF through IPC, or request playback media through
+  `note-asset`. The image windows use the image-only part of the protocol. CSV and PDF have no
+  protocol response.
 
 - **Page window IPC (as of Tauri 2.12.5):** Tauri injects its scripts into every WebView and frame, so
   pages see `window.ipc` and `__TAURI_INTERNALS__.invoke`, but every call fails: no capability names

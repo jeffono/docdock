@@ -146,6 +146,7 @@ $effect(() => {
 });
 
 function bodyClick(event: MouseEvent) {
+  if ((event.target as Element).closest(".pdf-card, audio, video")) return;
   const badged = badgeImage(event.target);
   if (badged) {
     onimagefloat(badged, true);
@@ -182,7 +183,7 @@ function bodyDoubleClick(event: MouseEvent) {
   if (
     editing ||
     card.url ||
-    (event.target as Element).closest("a, .image-thumb, img, .float-badge")
+    (event.target as Element).closest("a, .image-thumb, img, .float-badge, .note-embed")
   )
     return;
   onedit(body && text !== undefined ? editStart(body, text, event) : undefined);
@@ -333,7 +334,7 @@ function middleClickFloats(event: MouseEvent): boolean {
           void renderNote(text ?? "", path).then((fragment) => {
             if (!current) return;
             element.replaceChildren(fragment);
-            for (const stop of element.querySelectorAll<HTMLElement>("a, .image-thumb"))
+            for (const stop of element.querySelectorAll<HTMLElement>("a, .image-thumb, .pdf-card, audio, video"))
               stop.tabIndex = -1;
             decorate(element);
             markFloating(element, floating, floatLabels);

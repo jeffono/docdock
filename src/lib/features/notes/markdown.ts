@@ -1,7 +1,7 @@
 // Markdown rules shared by the reading view and the editor: one parser, one rule for each construct.
 import type { SyntaxNode } from "@lezer/common";
 import { GFM, type MarkdownConfig, parser } from "@lezer/markdown";
-import { noteAssetUrl } from "./asset-url";
+import { attachmentKind, noteAssetUrl } from "./asset-url";
 
 const footnoteStart = /^\[\^([^\]\s]+)\]:/;
 
@@ -117,6 +117,7 @@ export function imageRuns(
   paragraph: SyntaxNode,
   slice: (from: number, to: number) => string,
   from = paragraph.from,
+  localImage: (node: SyntaxNode) => boolean = () => true,
 ): ImageRun[] {
   const runs: ImageRun[] = [];
   let run: SyntaxNode[] = [];
@@ -145,7 +146,7 @@ export function imageRuns(
     read(slice(pos, Math.max(pos, child.from)), true);
     pos = child.to;
     const raw = slice(child.from, child.to);
-    if (child.name === "Image" && !raw.includes("\n")) line.push(child);
+    if (child.name === "Image" && !raw.includes("\n") && localImage(child)) line.push(child);
     else if (besideImages(child, raw)) read(raw, false);
     else {
       read(raw, true);
@@ -169,15 +170,11 @@ export function hasImageGallery(body: string, note: string): boolean {
     for (let child = node.firstChild; child; child = child.nextSibling) {
       if (child.name === "FencedCode" || child.name === "CodeBlock") continue;
       if (child.name === "Paragraph") {
-        for (const run of imageRuns(child, slice)) {
-          if (
-            run.images.every((img) => {
-              const target = linkTarget(img, slice, defs);
-              return target !== null && imagePath(target.url, note) !== null;
-            })
-          )
-            return true;
-        }
+        const runs = imageRuns(child, slice, child.from, (img) => {
+          const target = linkTarget(img, slice, defs);
+          return target !== null && imageUrl(target.url, note) !== null;
+        });
+        if (runs.length) return true;
       } else if (visit(child, depth + 1)) return true;
     }
     return false;
@@ -268,7 +265,7 @@ export function safeHref(url: string): string | null {
 }
 
 /**
- * Resolve an image destination to a path inside the notes folder, relative to the note. Mirrors the
+ * Resolve an embed destination to a path inside the notes folder, relative to the note. Mirrors the
  * `note-asset` protocol: percent-decoded, no scheme, query, fragment or backslash, never above the folder.
  */
 export function imagePath(source: string, note: string): string | null {
@@ -295,7 +292,7 @@ export function imagePath(source: string, note: string): string | null {
 
 export function imageUrl(source: string, note: string): string | null {
   const path = imagePath(source, note);
-  return path === null ? null : noteAssetUrl(path);
+  return path !== null && attachmentKind(path) === "image" ? noteAssetUrl(path) : null;
 }
 
 /** GitHub alert kind, from the text of a quote's first line starting at its `>`. */

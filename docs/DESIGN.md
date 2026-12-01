@@ -356,11 +356,11 @@ notes differ only in section and starting state.
   first. A `Notice` under the search bar, amber with a trash icon, a neutral Undo and a quiet close,
   says "“title” moved to the Recycle Bin." (Undo until the panel closes) or, where the bin refuses it
   (a vault, a network folder), "Deleted “title”. It stays in the trash for 30 days (Preferences)."
-  (Undo while it is in the trash). Images in `attachments/` folders that only this note uses follow
-  it, and the notice counts them: "“title” and its 2 images moved to the Recycle Bin." or "Deleted
-  “title” and its 2 images. They stay in the trash for 30 days (Preferences)." They actually move
+  (Undo while it is in the trash). Attachments in `attachments/` folders that only this note uses
+  follow it, and the notice counts them: "“title” and its 2 attachments moved to the Recycle Bin."
+  or "Deleted “title” and its 2 attachments. They stay in the trash for 30 days (Preferences)." They move
   after the panel hides and the note left open is saved, if no note uses them by then: until then
-  Undo needs nothing for them, and one that cannot go stays in place, under "Unused images". It leaves after 10 seconds in sight, or when
+  Undo needs nothing for them, and one that cannot go stays in place, under "Unused attachments". It leaves after 10 seconds in sight, or when
   closed, undone or replaced; time stops while hovered, focused, hidden or under the Move picker. To be noticed, it slides
   down and fades in over two `--duration`, then Undo pulses twice (accent outline, selected
   background, five `--duration` each); with reduced motion it appears at once with that look. Undo
@@ -583,6 +583,11 @@ writing history to disk.
   `--size-control`, `--space-1` apart) and the preview grows to show whole any grid starting
   within it, then a faded line of what follows. Tab reaches them in the expanded note. A plain
   `<br>` counts as a line break in a grid. Raw HTML elsewhere shows as plain text.
+- Local audio and video use native controls across the available width and start paused. CSV
+  displays a horizontally scrollable table, with a muted line when the preview is truncated. PDF
+  shows a compact button with a file icon and its Markdown label or filename. Activating it opens
+  the associated Windows app. Tab reaches the player and the PDF button in the expanded note.
+  The side preview shows labels for non-image attachments.
 - **Side preview:** hovering a grid thumbnail for 300 ms, or focusing it and pressing Space, shows
   the image larger in a window beside the panel's inner edge, past the edge tab, vertically centered
   on the thumbnail and 24 logical px from the work area's other edges. It takes at most 72% of the
@@ -806,17 +811,17 @@ tab label.
   which says "Restored as path." since a taken name gets a free one. "Empty trash" (danger) asks with
   the item count, confirmed by "Delete for good", the only permanent action and so the only question.
   Empty: "The trash is empty."; folder away: the trash appears when it is back. An entry that cannot
-  be identified shows "Unrecognized item" without Restore. Restoring a note brings back the images
+  be identified shows "Unrecognized item" without Restore. Restoring a note brings back the attachments
   that followed it; one whose name is now taken, or that cannot move, stays, and an error line counts
-  and names them ("This image could not return…" or "These 2 images could not return…"). Such images
+  and names them ("This attachment could not return…" or "These 2 attachments could not return…"). Such files
   show as one row named after the first of them, dated from that restore, and Restore brings them
   all. The
   trash never shows in the list.
-- **Unused images**, under its own heading below the trash: rows show lazy thumbnails, filenames and
-  their folders, with checkboxes to select individual images or all of them. Send to bin moves the
-  selection through the same bin and fallback as Trash. Empty: "No unused images."; folder away: the
-  images appear when it is back. An image a floating window shows, open or to reopen, is in use. For
-  the candidate and reference rules, see [Unused images in Architecture](ARCHITECTURE.md#unused-images).
+- **Unused attachments**, under its own heading below the trash: each row has a filename, its
+  folder and a lazy thumbnail for an image or a file icon for other types. Select individual files
+  or all of them with checkboxes. Send to bin uses the same bin and fallback as Trash. The empty
+  state reads "No unused attachments." Files appear when the notes folder is available. See the
+  [candidate and reference rules](ARCHITECTURE.md#unused-attachments).
 - **About:** the installed version, live update status and last successful check. Check now starts a
   check; development builds say updates are disabled. A verified download shows Restart to update and
   enables the tray action and tooltip. Nothing moves the panel or focus.

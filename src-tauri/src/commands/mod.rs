@@ -1059,7 +1059,7 @@ pub fn float_resize(window: tauri::WebviewWindow, direction: String) -> Result<(
 
 /// Outside the command barrier in `lib.rs`: the protocol exists in every window and Tauri identifies
 /// the requester. Runs on another thread so file reads do not block the WebView.
-pub fn note_image(
+pub fn note_asset(
     context: UriSchemeContext<'_, Wry>,
     request: http::Request<Vec<u8>>,
     responder: UriSchemeResponder,
@@ -1067,12 +1067,26 @@ pub fn note_image(
     let app = context.app_handle().clone();
     let webview = context.webview_label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
-        responder.respond(crate::notes::image_for(
-            &app,
-            &webview,
-            request.uri().path(),
-        ));
+        responder.respond(crate::notes::asset_for(&app, &webview, &request));
     });
+}
+
+#[tauri::command(async)]
+pub fn notes_read_csv(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<crate::notes::CsvPreview, Error> {
+    crate::notes::read_csv(&app, window.label(), &path)
+}
+
+#[tauri::command(async)]
+pub fn notes_open_pdf(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<(), Error> {
+    crate::notes::open_pdf(&app, window.label(), &path)
 }
 
 #[tauri::command(async)]

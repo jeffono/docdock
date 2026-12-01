@@ -19,6 +19,12 @@ O instalador não tem assinatura de código. Se o Windows SmartScreen exibir “
 
 Abra o DocDock e escolha uma pasta para suas notas. Leve o ponteiro à borda direita da tela: uma aba do DocDock aparece perto do meio, e tocar a borda ao lado dela abre o painel. Um movimento rápido até a borda abre na hora. Você também pode pressionar **Ctrl+Alt+Espaço**, que pode ser alterado em Preferências > Atalhos. O menu da bandeja permite mudar o lado, iniciar o DocDock com o Windows, instalar uma atualização ou sair. Use o alfinete do painel para mantê-lo aberto e a engrenagem para alterar as preferências. Pressione **Ctrl+/** para ver os atalhos.
 
+Para incorporar um arquivo local, use a sintaxe de imagem do Markdown, como
+`![Relatório](attachments/relatorio.pdf)`. Use caminhos relativos à pasta da nota. Imagens
+aparecem na nota, áudio e vídeo têm controles de reprodução, CSV mostra uma prévia em tabela e
+o cartão de PDF abre o arquivo no aplicativo padrão. Para encontrar arquivos em pastas
+`attachments` que nenhuma nota usa, abra **Preferências > Lixeira**.
+
 ## Privacidade
 
 As notas são armazenadas localmente na pasta escolhida. O DocDock não tem telemetria. Ao procurar atualizações, ele consulta o GitHub para saber se há uma versão nova. A navegação e as sugestões de pesquisa acessam os sites e o provedor de busca usados por você. Para bloquear anúncios e rastreadores nas páginas, o DocDock baixa listas de filtros públicas de `easylist.to` e `secure.fanboy.co.nz` a cada quatro dias, aproximadamente, sem cookies.

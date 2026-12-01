@@ -15,15 +15,17 @@ joined paragraphs, formatted copy, semantic HTML and tables.
   parsed as HTML, so no sanitizer is needed. `{@html}` is not used.
 - **Raw HTML:** inline and block HTML, comments and unknown syntax appear as text in both views.
 - **Destinations:** links only for http(s), mailto (including bare addresses) and in-note `#`
-  targets; images only through `imageUrl` to `note-asset`. Anything else shows its label as text.
+  targets. Image syntax resolves local embeds relative to the note. Images and playback media use
+  `note-asset`, while CSV and PDF use the restricted commands in [0004](0004-untrusted-content.md).
+  Unrecognized or unsafe destinations show their label as text.
 - **Footnotes:** GitHub syntax. A reference renders only when its label is defined; definitions
   render where they are written, with their label, in both views.
 - **Rust** no longer renders Markdown: `notes_open` returns the raw text and version only.
 
 **Consequences:**
 
-- `pulldown-cmark` and `ammonia` were removed. The CSP, `note-asset` and navigation rules of
-  [0004](0004-untrusted-content.md) are unchanged and remain the outer barrier.
+- `pulldown-cmark` and `ammonia` were removed from the renderer. The CSP, `note-asset` and navigation
+  rules of [0004](0004-untrusted-content.md) remain the outer barrier.
 - Rendering runs in the UI; a parser bug can no longer reach Rust commands as HTML, but it can still
   render wrong text, so the model tests cover unsafe destinations and raw HTML.
 - Paragraph spacing and soft line breaks still differ by nature: the editor shows source lines.
