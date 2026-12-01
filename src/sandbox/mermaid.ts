@@ -3,12 +3,20 @@
 // fence its parent sends and reports only its height, or that it failed.
 // See docs/decisions/0019-plugins.md.
 import "./frame.css";
-import { CONTRACT, type FrameMessage, hostMessage, MAX_SOURCE } from "../lib/plugins/contract";
+import {
+  CONTRACT,
+  type FrameMessage,
+  hostMessage,
+  hostOrigin,
+  MAX_SOURCE,
+} from "../lib/plugins/contract";
 
 const diagram = document.getElementById("diagram") as HTMLElement;
 const dark = matchMedia("(prefers-color-scheme: dark)");
-// The browser's own record of the embedding window, which the page cannot change.
-const host = location.ancestorOrigins?.[0];
+// Named by the plugin scheme's own response (`plugins.rs`), never learned from the embedder.
+const host = hostOrigin(
+  document.querySelector('meta[name="docdock-host"]')?.getAttribute("content"),
+);
 let source: string | undefined;
 let run = 0;
 

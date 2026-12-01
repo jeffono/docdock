@@ -767,7 +767,9 @@ capabilities), [0003](decisions/0003-panel-and-web-pages.md) (the page window) a
   redirect. Every answer, refusals included, carries
   `Content-Security-Policy: sandbox allow-scripts; default-src 'none'`, scripts and styles only from
   its own origin, `frame-ancestors` the UI origin, and `Access-Control-Allow-Origin: null` for the
-  opaque document's module scripts. The opaque origin is what keeps the frame off the IPC: Tauri
+  opaque document's module scripts. HTML answers get a `docdock-host` meta naming the UI origin,
+  the only one the frame accepts messages from and posts to (`location.ancestorOrigins` reads
+  `null` under the frame's `no-referrer` policy in runtimes that follow the standard). The opaque origin is what keeps the frame off the IPC: Tauri
   counts a registered scheme's origin as local, so a frame holding it would pass `by_window` as
   `main`, while `Origin: null` fails to parse. A subframe's requests carry its WebView's label, so
   `note-asset` also refuses requests with `Origin: null` or a plugin referrer

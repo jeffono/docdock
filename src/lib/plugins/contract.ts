@@ -42,6 +42,20 @@ export function frameUrl(plugin: Manifest): string {
   return `${PLUGIN_ORIGIN}/sandbox/${plugin.entry}`;
 }
 
+/**
+ * The origin a frame talks to, from the `docdock-host` meta the plugin scheme adds to its document,
+ * when it names a plain origin; anything else leaves the frame with no host, so it never answers.
+ */
+export function hostOrigin(named: string | null | undefined): string | null {
+  if (!named) return null;
+  try {
+    const origin = new URL(named).origin;
+    return origin === named && origin !== "null" ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Host to frame: the fence to draw, sent once the frame loads. */
 export type HostMessage = { v: typeof CONTRACT; type: "render"; source: string };
 /** Frame to host: its content's height whenever it changes, or that it cannot render. */

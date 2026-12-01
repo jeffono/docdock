@@ -164,6 +164,25 @@ pub fn response_for(
     )
 }
 
+/// A frame document names the one origin it may talk to, from this trusted response: it cannot learn
+/// it itself, since its referrer is withheld and `location.ancestorOrigins` may then read `null`.
+/// Without a `<head>` the frame finds no host and never answers, so its fence stays code.
+fn with_host(body: Vec<u8>, ui: &Url) -> Vec<u8> {
+    match String::from_utf8(body) {
+        Ok(html) => html
+            .replacen(
+                "<head>",
+                &format!(
+                    "<head><meta name=\"docdock-host\" content=\"{}\">",
+                    ui.origin().ascii_serialization()
+                ),
+                1,
+            )
+            .into_bytes(),
+        Err(error) => error.into_bytes(),
+    }
+}
+
 /// Only windows that render fences get files; every answer, refusals included, carries the policy.
 fn serve(
     allowed: bool,
@@ -177,6 +196,9 @@ fn serve(
         (StatusCode::METHOD_NOT_ALLOWED, Vec::new(), None)
     } else {
         match file() {
+            Some((body, kind)) if kind.starts_with("text/html") => {
+                (StatusCode::OK, with_host(body, ui), Some(kind))
+            }
             Some((body, kind)) => (StatusCode::OK, body, Some(kind)),
             None => (StatusCode::NOT_FOUND, Vec::new(), None),
         }
@@ -238,6 +260,25 @@ mod tests {
                  form-action 'none'; frame-ancestors http://tauri.localhost"
             );
         }
+    }
+
+    /// Catches a frame left without its host origin (it would never draw) or given another one.
+    #[test]
+    fn frame_documents_name_the_ui_origin_as_their_host() {
+        let ui = Url::parse(UI).unwrap();
+        let html = serve(true, &get("/sandbox/mermaid.html"), &ui, || {
+            Some((
+                b"<html><head><meta charset=utf-8></head><head></head></html>".to_vec(),
+                "text/html; charset=utf-8".into(),
+            ))
+        });
+        assert_eq!(
+            html.body(),
+            b"<html><head><meta name=\"docdock-host\" content=\"http://tauri.localhost\">\
+              <meta charset=utf-8></head><head></head></html>"
+        );
+        let script = served(true, &get("/assets/mermaid.js"));
+        assert_eq!(script.body(), b"x");
     }
 
     #[test]

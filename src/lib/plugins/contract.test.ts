@@ -4,6 +4,7 @@ import {
   frameMessage,
   frameUrl,
   hostMessage,
+  hostOrigin,
   MAX_HEIGHT,
   MAX_SOURCE,
 } from "./contract";
@@ -19,6 +20,25 @@ test("a fence renders in a plugin only by its exact first info word", () => {
 test("plugin frames come only from the plugin origin's sandbox folder", () => {
   const plugin = fenceRenderer("mermaid");
   expect(plugin && frameUrl(plugin)).toBe("http://docdock-plugin.localhost/sandbox/mermaid.html");
+});
+
+// Catches a frame posting its sizes to, or taking a fence from, anything but the UI's origin.
+test("a frame's host is only the plain origin its document names", () => {
+  expect(hostOrigin("http://tauri.localhost")).toBe("http://tauri.localhost");
+  expect(hostOrigin("http://localhost:1420")).toBe("http://localhost:1420");
+  for (const named of [
+    null,
+    undefined,
+    "",
+    "null",
+    "*",
+    "/",
+    "http://tauri.localhost/",
+    "http://tauri.localhost/x",
+    "javascript:alert(1)",
+    "data:text/html,x",
+  ])
+    expect(hostOrigin(named), String(named)).toBeNull();
 });
 
 test("a frame accepts only a render message, rebuilt from its known fields", () => {

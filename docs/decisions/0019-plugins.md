@@ -36,9 +36,10 @@ registered URI scheme counts as a local origin for the IPC.
 - **Messages:** version `v: 0`. The host sends `{ v, type: "render", source }` once the frame
   loads. The frame answers `{ v, type: "size", height }` whenever its height changes and
   `{ v, type: "error" }` if it cannot render. A height above 4096 px counts as an error, since the
-  drawing would show clipped. The host accepts only messages whose source is one of
-  its frames and whose origin is `null`; the frame accepts only its parent's, from the parent's
-  origin. Anything else is ignored.
+  drawing would show clipped. The host accepts only messages whose source is one of its frames
+  and whose origin is `null`. The frame accepts only its parent's, from the UI origin that the
+  plugin scheme writes into its document (a `docdock-host` meta), and posts only to that origin;
+  without it the frame never answers. Anything else is ignored.
 - **Built in:** Mermaid, with `securityLevel: "strict"` and the app's tokens as its theme.
 - Text actions and widgets or tabs are not part of v0; they come when a real use needs them.
 
