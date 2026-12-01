@@ -701,7 +701,9 @@ Mermaid's limit. Only the expanded panel card and post-its pass `fences` to `ren
 `lib/plugins/host.ts` wraps the code block with an iframe (`sandbox="allow-scripts"`, no referrer,
 no tab stop, no pointer input) from `http://docdock-plugin.localhost/sandbox/<entry>`. On load the
 host posts the source; the frame answers sizes, which replace the code block, or an error, which
-removes the frame and keeps the block. Compact cards, the side preview and the reader keep code.
+removes the frame and keeps the block. The host finds a frame by its window in a `WeakMap`, filled
+on load: nothing global holds a frame, its code block or its source once it leaves the note
+([0009](decisions/0009-note-privacy.md)). Compact cards, the side preview and the reader keep code.
 The frame (`src/sandbox/mermaid.ts`) imports Mermaid lazily, draws with `securityLevel: "strict"`
 and the app's tokens resolved in its own document, redraws on a theme change and reports its height
 on resize. Vite builds it as a second page (`vite.config.js`); the UI's own page never loads it.

@@ -6,28 +6,25 @@ import { t } from "../i18n";
 import { CONTRACT, frameMessage, frameUrl, type HostMessage, type Manifest } from "./contract";
 
 type Frame = { iframe: HTMLIFrameElement; block: HTMLElement };
-const frames = new Set<Frame>();
+// Keyed by the frame's window, which only its mounted iframe holds: a frame that leaves the note
+// (a discarded render, a closed card, a locked folder) takes its code block and source with it,
+// with no cleanup step that could be missed.
+const frames = new WeakMap<object, Frame>();
 let listening = false;
 
 function receive(event: MessageEvent) {
   // Opaque frames post as origin `null`; which frame sent it is told only by its window.
-  if (event.origin !== "null") return;
-  for (const frame of frames) {
-    if (!frame.iframe.isConnected) {
-      frames.delete(frame);
-      continue;
-    }
-    if (frame.iframe.contentWindow !== event.source) continue;
-    const message = frameMessage(event.data);
-    if (message?.type === "size") {
-      frame.iframe.style.blockSize = `${message.height}px`;
-      frame.block.hidden = true;
-    } else if (message?.type === "error") {
-      frames.delete(frame);
-      frame.iframe.remove();
-      frame.block.hidden = false;
-    }
-    return;
+  if (event.origin !== "null" || !event.source) return;
+  const frame = frames.get(event.source);
+  if (!frame) return;
+  const message = frameMessage(event.data);
+  if (message?.type === "size") {
+    frame.iframe.style.blockSize = `${message.height}px`;
+    frame.block.hidden = true;
+  } else if (message?.type === "error") {
+    frames.delete(event.source);
+    frame.iframe.remove();
+    frame.block.hidden = false;
   }
 }
 
@@ -44,12 +41,15 @@ export function fenceFrame(plugin: Manifest, source: string, block: HTMLElement)
   iframe.title = t("embed.diagram");
   iframe.tabIndex = -1;
   iframe.addEventListener("load", () => {
+    // A frame has a window only while mounted, and a new one each time it is mounted again.
+    const target = iframe.contentWindow;
+    if (!target) return;
+    frames.set(target, { iframe, block });
     const message: HostMessage = { v: CONTRACT, type: "render", source };
     // An opaque origin cannot be named as a target; the frame is checked by its window instead.
-    iframe.contentWindow?.postMessage(message, "*");
+    target.postMessage(message, "*");
   });
   iframe.src = frameUrl(plugin);
-  frames.add({ iframe, block });
   const wrapper = document.createElement("div");
   wrapper.className = "fence-frame";
   wrapper.append(block, iframe);
