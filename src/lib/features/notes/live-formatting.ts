@@ -511,13 +511,14 @@ function formatting(view: EditorView, note: string | null): DecorationSet {
           lineClass(node.from, node.to, depth === 1 ? "quote" : `quote-${Math.min(depth, 3)}`);
           const line = view.state.doc.lineAt(node.from),
             first = slice(node.from, line.to),
-            kind = alert(first)?.kind;
+            callout = alert(first),
+            kind = callout?.kind;
           if (kind) {
             lineClass(node.from, node.to, `markdown-alert-${kind}`);
             if (!active(view.state, line.from, line.to))
               ranges.push(
                 Decoration.replace({
-                  widget: new TextWidget(kind.toUpperCase(), "alert-title"),
+                  widget: new TextWidget(callout?.title ?? kind.toUpperCase(), "alert-title"),
                 }).range(node.from + first.indexOf("[!"), line.to),
               );
           }

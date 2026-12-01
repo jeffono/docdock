@@ -264,7 +264,7 @@ class Renderer {
         const attrs = { class: `markdown-alert-${callout.kind}` };
         if (callout.open === undefined) return el("blockquote", attrs, children);
         return el("details", { ...attrs, open: callout.open }, [
-          el("summary", {}, [callout.kind.toUpperCase()]),
+          el("summary", {}, [callout.title ?? callout.kind.toUpperCase()]),
           ...children,
         ]);
       }

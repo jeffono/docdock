@@ -236,6 +236,14 @@ test("the task offset points past frontmatter and quote prefixes into the origin
   expect(toggleTask(source, sourceRange(task)?.from ?? -1)).toBe(source.replace("[ ]", "[x]"));
 });
 
+test("only a fold marker takes a callout title", () => {
+  expect(noteModel("> [!TIP]+ Read me\n> body", "a.md")[0]).toMatchObject({
+    tag: "details",
+    children: [{ tag: "summary", children: ["Read me"] }, { tag: "p" }],
+  });
+  expect(noteModel("> [!TIP] Read me\n> body", "a.md")[0]).toMatchObject({ tag: "blockquote" });
+});
+
 test.each(["$5 and $10", "$5 and$10", "$ x$", "$x $", String.raw`\$x$`])(
   "dollars in %s remain ordinary text",
   (source) => expect(noteParser.parse(source).toString()).not.toContain("InlineMath"),

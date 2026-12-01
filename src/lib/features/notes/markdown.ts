@@ -425,11 +425,19 @@ export function imageUrl(source: string, note: string): string | null {
 }
 
 /** GitHub alert and optional Obsidian fold marker, from the quote's first line. */
-export function alert(firstLine: string): { kind: string; open?: boolean } | null {
-  const match = /^> ?\[!(note|tip|important|warning|caution)\]([+-])?[ \t]*$/i.exec(firstLine);
-  return match
-    ? { kind: match[1].toLowerCase(), open: match[2] ? match[2] === "+" : undefined }
-    : null;
+export function alert(firstLine: string): { kind: string; open?: boolean; title?: string } | null {
+  // Only a fold marker (Obsidian syntax) takes a title; GitHub alerts keep a bare marker line.
+  const match =
+    /^> ?\[!(note|tip|important|warning|caution)\](?:([+-])(?:[ \t]+(.*?))?)?[ \t]*$/i.exec(
+      firstLine,
+    );
+  if (!match) return null;
+  const title = match[3]?.trim();
+  return {
+    kind: match[1].toLowerCase(),
+    open: match[2] ? match[2] === "+" : undefined,
+    ...(title ? { title } : {}),
+  };
 }
 
 /** The supported YAML subset treats an unquoted `#` after whitespace as a comment. */

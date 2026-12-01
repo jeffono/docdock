@@ -708,7 +708,9 @@ writing history to disk.
   muted text where they are written.
 - GitHub alerts show the English kind names without icons. Note, Tip and Important use the accent.
   Warning and Caution use the danger color. The Obsidian `-` and `+` markers make the kind a fold
-  control in reading, initially closed or open respectively.
+  control in reading, initially closed or open respectively. Text after a fold marker
+  (`> [!NOTE]- Title`) replaces the kind name as the fold's title; after a bare marker, as on
+  GitHub, the quote stays plain.
 - `==Highlight==` uses the search-match colors in reading and editing. Dollar-delimited equations
   render as inline or display math in reading. Under the Pandoc and Obsidian dollar rules,
   `$HOME/$USER` outside code is parsed as inline math. Escape the dollar signs as `\$` or use a
