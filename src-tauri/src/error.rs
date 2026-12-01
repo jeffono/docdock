@@ -22,6 +22,12 @@ pub enum Error {
     /// A folder is at the path but it is not the one chosen: its identity marker is absent or another.
     FolderUnrecognized,
     InvalidPath,
+    /// No space has the id given: removed meanwhile, as from another Preferences action.
+    UnknownSpace,
+    /// The active or primary space cannot be removed; another must take its place first.
+    SpaceInUse,
+    /// The folder chosen for a new space is already a space's.
+    SpaceExists,
     InvalidVaultFile,
     VaultFileMissing,
     OutsideFolder,

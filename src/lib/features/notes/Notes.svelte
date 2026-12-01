@@ -3,6 +3,7 @@ import { onMount, tick, untrack } from "svelte";
 import { cubicOut } from "svelte/easing";
 import { dateTime, errorText, t } from "../../i18n";
 import {
+  type ActiveFolder,
   type CaptureChoice,
   clipboardWrite,
   floatingClosePath,
@@ -21,7 +22,6 @@ import {
   type Note,
   type NoteRequest,
   type NotesChanges,
-  type NotesFolder,
   notesArchive,
   notesBackfillDates,
   notesChoose,
@@ -48,6 +48,7 @@ import {
   notesRewrite,
   notesRewriteLinks,
   notesSave,
+  notesSearchOtherSpaces,
   notesSendPending,
   notesSetGroupCollapsed,
   notesTexts,
@@ -78,6 +79,7 @@ import {
   type Referrer,
   type Removal,
   type SaveResult,
+  spacesSwitch,
   webAddresses,
   webCapture,
   webCaptureShown,
@@ -99,6 +101,7 @@ import TextField from "../../ui/TextField.svelte";
 import { normalizePath, openFloating } from "../floating/detach";
 import { imagePreview } from "../image-preview/preview";
 import UnlockVault from "../preferences/UnlockVault.svelte";
+import { loadVault } from "../preferences/vault-store";
 import Permission from "../web/Permission.svelte";
 import Reader from "../web/Reader.svelte";
 import Shield from "../web/Shield.svelte";
@@ -116,6 +119,7 @@ import type { AutosaveState } from "./autosave";
 import { backfillNotice } from "./backfill";
 import CardView from "./Card.svelte";
 import { dragSlot } from "./drag";
+import { createWork } from "./drain";
 import {
   appended,
   bringsContent,
@@ -125,7 +129,7 @@ import {
   imagesBlock,
 } from "./drop";
 import Editor from "./Editor.svelte";
-import { folderAction, folderNotice } from "./folder-state";
+import { folderAction, folderNotice, staleNotice } from "./folder-state";
 import { seedDates } from "./frontmatter-dates";
 import {
   type DateGroup,
@@ -135,6 +139,7 @@ import {
   folderOf,
   insideFolder,
 } from "./grouping";
+import Highlight from "./Highlight.svelte";
 import { type InboundRewrite, inboundChanges, movedName, revertedInbound } from "./inbound";
 import { linkAction, linkMenuKey, systemLink } from "./link-actions";
 import { type LinkMove, type LinkRewrite, movedLinks, notePath, revertedLinks } from "./links";
@@ -183,6 +188,13 @@ import NoteMenu, { type NoteMenuAction } from "./NoteMenu.svelte";
 import NoteOrder from "./NoteOrder.svelte";
 import { orderHits } from "./order";
 import { grouping, loadNoteOrder, noteOrder, recordFrontmatterDates } from "./order-store";
+import {
+  matchOtherSpaces,
+  type OtherMatch,
+  type OtherResults,
+  openOtherMatch,
+  otherKey,
+} from "./other-spaces";
 import { articleNote, pageNote } from "./page";
 import { loadNotePreviewMode, notePreviewMode } from "./preview-mode-store";
 import {
@@ -205,6 +217,7 @@ import {
 import { datePresets } from "./query-date";
 import type { EditStart } from "./reading-position";
 import { noteName } from "./render";
+import SpaceSwitcher from "./SpaceSwitcher.svelte";
 import {
   FolderIndex,
   folderTags,
@@ -214,6 +227,8 @@ import {
   search,
 } from "./search";
 import { loadNoteSearchSuggestions, noteSearchSuggestions } from "./search-suggestions-store";
+import { opensSwitcher, spaceAtKey, switcherShown } from "./spaces";
+import { loadSpaces, spaces } from "./spaces-store";
 
 let {
   browser = false,
@@ -238,7 +253,20 @@ let {
 
 let movePicker: MovePicker;
 
-let folder = $state<NotesFolder | null>(null);
+let folder = $state<ActiveFolder | null>(null);
+/** The folder choices counted for the folder last read (`ActiveFolder`). */
+let latestChoices = -1;
+function chosen(): number {
+  return latestChoices;
+}
+/** The panel's work under way, which a folder or space switch drains first (`changeFolder`). */
+const work = createWork();
+/** What an action begins on: the folder choices its commands pass, which Rust refuses once another
+ * folder or space was chosen (the backstop of the drain, `work`). */
+type Issued = { chosen: number };
+function issue(): Issued {
+  return { chosen: chosen() };
+}
 /** The folder can be read; otherwise the list holds no note, except an editor's unsaved text. */
 const ready = $derived(folder?.state === "available");
 /**
@@ -264,6 +292,8 @@ async function showSkipped(open: boolean) {
       ?.focus();
 }
 let folders = $state<string[]>([]);
+/** The folder shown was listed since the list was last forgotten, so an empty list means no notes. */
+let listed = $state(false);
 let error = $state("");
 let editing = $state(false);
 /** The side preview of thumbnails and any closed markdown note in the list. */
@@ -729,6 +759,85 @@ function showArchived() {
   archivedShownFor = query;
   selection = archivedHidden[0]?.path ?? selection;
 }
+
+/** Cross-space search (decision 0017): offered under a search once another space exists. */
+const otherFooter = $derived(
+  !browser && ready && intent === null && query.trim() !== "" && switcherShown($spaces),
+);
+/** The query being searched in the other spaces, while their notes are read. */
+let otherSearching = $state<string | null>(null);
+/** Matches of the last cross-space search; stale, and dropped, once the query changes. */
+let otherResults = $state.raw<OtherResults | null>(null);
+$effect(() => {
+  if (otherResults && otherResults.query !== query) otherResults = null;
+});
+const otherMatches = $derived(otherResults?.groups.flatMap((group) => group.matches) ?? []);
+const otherKeys = $derived(
+  !otherFooter ? [] : otherResults ? otherMatches.map(otherKey) : ["other-spaces"],
+);
+const reasonText = {
+  unavailable: "otherSpaces.unavailable",
+  missing: "otherSpaces.missing",
+  unrecognized: "otherSpaces.unrecognized",
+} as const;
+const skippedText = (results: OtherResults) =>
+  t("otherSpaces.skipped", {
+    spaces: results.skipped
+      .map((space) => t(reasonText[space.reason], { name: space.spaceName }))
+      .join(", "),
+  });
+async function searchOtherSpaces() {
+  return work.run(async () => {
+    const searched = query;
+    const since = generation;
+    const issued = issue();
+    // A hide drops the matches (0009); an answer arriving after must not bring them back.
+    const session = panelSession;
+    if (otherSearching === searched) return;
+    otherSearching = searched;
+    try {
+      error = "";
+      // The answer holds every note of the other spaces: matched here, then let go.
+      const found = await matchOtherSpaces(
+        await notesSearchOtherSpaces(),
+        searched,
+        new Date(groupingDay),
+      );
+      if (since !== generation || searched !== query) return;
+      if (session !== panelSession) return;
+      otherResults = found;
+      selection = found.groups[0] ? otherKey(found.groups[0].matches[0]) : selection;
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      if (otherSearching === searched) otherSearching = null;
+    }
+  });
+}
+/** Switches to the match's space through the guarded switch, then opens the note there. */
+function openOther(match: OtherMatch) {
+  return openOtherMatch(
+    match,
+    async (id) => {
+      await switchSpace(id);
+      return $spaces.active === id && ready;
+    },
+    async (path) => {
+      const card = noteCard(path);
+      if (!card) {
+        warning = t("link.noteMissing");
+        return;
+      }
+      followed = { path: card.hit.path, query };
+      await setLevel(card, "expanded");
+      await tick();
+      if (expanded === card.hit.path) {
+        list?.focus({ preventScroll: true });
+        reveal(card.hit.path);
+      }
+    },
+  );
+}
 const kept = $derived.by(() => {
   void indexVersion;
   return keptNote({
@@ -793,23 +902,26 @@ let collapsedGroups = $state<Set<string>>(new Set());
 let togglingGroup = false;
 let collapseRevision = 0;
 async function toggleGroup(key: string, collapsed = !collapsedGroups.has(key)) {
-  if (togglingGroup) return;
-  togglingGroup = true;
-  const current = generation;
-  try {
-    if (!(await leaveEditor()) || current !== generation) return;
-    const stored = await notesSetGroupCollapsed(key, collapsed);
-    if (current !== generation) return;
-    collapseRevision++;
-    collapsedGroups = new Set(stored);
-    selection = key;
-    list?.focus({ preventScroll: true });
-    if (!collapsed) await revealGroup(key);
-  } catch (e) {
-    error = errorText(e);
-  } finally {
-    togglingGroup = false;
-  }
+  return work.run(async () => {
+    if (togglingGroup) return;
+    togglingGroup = true;
+    const current = generation;
+    const issued = issue();
+    try {
+      if (!(await leaveEditor()) || current !== generation) return;
+      const stored = await notesSetGroupCollapsed(issued.chosen, key, collapsed);
+      if (current !== generation) return;
+      collapseRevision++;
+      collapsedGroups = new Set(stored);
+      selection = key;
+      list?.focus({ preventScroll: true });
+      if (!collapsed) await revealGroup(key);
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      togglingGroup = false;
+    }
+  });
 }
 /**
  * Scrolls a group just expanded so its notes show, as far as the list allows without hiding the
@@ -854,6 +966,7 @@ const shownWebItems = $derived(
 const keys = $derived([
   ...noteKeys,
   ...(archivedFooter && !browser ? ["archived"] : []),
+  ...otherKeys,
   ...shownWebItems.map((item) => item.key),
 ]);
 const active = $derived(
@@ -873,6 +986,9 @@ const announced = $derived.by(() => {
   if (groupRow && "group" in groupRow)
     return `${groupLabel(groupRow.group)}: ${groupRow.collapsed ? t("group.expand", { count: groupRow.hidden ?? 0 }) : t("group.collapse")}`;
   if (active === "archived") return archivedLabel(archivedHidden.length);
+  if (active === "other-spaces") return t("otherSpaces.search");
+  const other = otherMatches.find((match) => otherKey(match) === active);
+  if (other) return `${other.title}, ${other.spaceName}`;
   const entry = [...model.pinned, ...model.notes].find((e) => entryKey(e) === active);
   if (!entry) return "";
   return isMissing(entry) ? `${entry.title}, ${t("card.missing")}` : entry.hit.title;
@@ -950,6 +1066,7 @@ function forget() {
   notes = [];
   listing = { notes: [], skipped: [] };
   folders = [];
+  listed = false;
   removed = null;
   leftovers = [];
   contents = {};
@@ -968,8 +1085,13 @@ function forget() {
   renamedAway.clear();
 }
 
-async function refresh(value: NotesFolder | null) {
+async function refresh(value: ActiveFolder | null) {
+  // An answer read before a later choice, as the first read arriving after a switch, is dropped.
+  if (value && staleNotice(value.choices, latestChoices)) return;
+  if (value) latestChoices = value.choices;
   const current = ++generation;
+  // Matched against the spaces other than the one before.
+  otherResults = null;
   if (editing) return;
   folder = value;
   forget();
@@ -978,13 +1100,18 @@ async function refresh(value: NotesFolder | null) {
   expanded = "";
   selection = "";
   if (value?.state !== "available") return;
-  await relist(() => current !== generation);
-  if (current !== generation) return;
-  const state = await pinnedList();
-  if (current !== generation) return;
-  pinned = state;
-  const found = await notesLeftovers();
-  if (current === generation) leftovers = found;
+  try {
+    await relist(() => current !== generation);
+    if (current !== generation) return;
+    const state = await pinnedList();
+    if (current !== generation) return;
+    pinned = state;
+    const found = await notesLeftovers();
+    if (current === generation) leftovers = found;
+  } catch (e) {
+    // The failure of a read a later one replaced, as of the folder before a switch, says nothing.
+    if (current === generation) throw e;
+  }
 }
 
 /**
@@ -1010,54 +1137,118 @@ async function relist(stale = () => false) {
   if (revision === collapseRevision) collapsedGroups = new Set(collapsed);
   listing = found;
   notes = [...found.notes, ...retained];
+  // Shown at once, before the cards, which wait for the index to read the notes' text.
   folders = folderLabels(
     notes,
     directories.filter((directory) => !isArchiveFolder(directory.path)),
   );
+  listed = true;
   await sync(found.notes, retained);
 }
 
 async function restore(path: string) {
-  try {
-    error = "";
-    if (!(await leaveEditor())) return;
-    const note = await notesRestore(path);
-    leftovers = await notesLeftovers();
-    await relist();
-    expanded = note;
-    selection = note;
-  } catch (e) {
-    error = errorText(e);
-  }
+  return work.run(async () => {
+    const issued = issue();
+    try {
+      error = "";
+      if (!(await leaveEditor())) return;
+      const note = await notesRestore(issued.chosen, path);
+      leftovers = await notesLeftovers();
+      await relist();
+      expanded = note;
+      selection = note;
+    } catch (e) {
+      error = errorText(e);
+    }
+  });
 }
 
 /** While the folder picker is open no editor can open: its note would belong to the old folder. */
 let choosing = $state(false);
 /** The folder at the configured path is the user's after all, such as one marked before an upgrade. */
 async function trust() {
+  if (choosing) return;
+  choosing = true;
+  // A choice, as switching: what runs ends first.
+  switching = true;
   try {
     error = "";
+    // A drag still held ends here, cancelled: its drop would land in the folder after.
+    void finishPointerDrag(false);
+    await work.drain();
     // As choosing: the folder's identity may change, so post-its editing save first.
     if (!(await floatingFinishEdits(false))) {
       error = t("floating.unsaved");
       return;
     }
-    await refresh(await notesTrust());
+    await refresh(await notesTrust($spaces.active ?? ""));
     await onfolderchange?.();
   } catch (e) {
     error = errorText(e);
   } finally {
+    switching = false;
+    choosing = false;
     void floatingReleaseEdits(false).catch(() => {});
   }
 }
-export async function choose() {
+/**
+ * Runs `run`, such as the Scratchpad's trust of the primary space, as a choice: nothing new starts in
+ * the list and what runs ends first. `undefined` when a choice is already under way.
+ */
+export async function exclusive<T>(run: () => Promise<T>): Promise<T | undefined> {
+  if (choosing) return undefined;
+  choosing = true;
+  switching = true;
+  try {
+    void finishPointerDrag(false);
+    await work.drain();
+    return await run();
+  } finally {
+    switching = false;
+    choosing = false;
+  }
+}
+/** The editor's "Use this folder", for the text it waits to save. */
+async function trustForEditor(): Promise<boolean> {
+  await work.drain();
+  const trusted = await notesTrust($spaces.active ?? "");
+  if (trusted) latestChoices = trusted.choices;
+  return reclaimPanelEdit(selected);
+}
+export function choose() {
+  return changeFolder(notesChoose);
+}
+/** Switches to the space `id` as choosing its folder would: editors save and leave first. */
+export async function switchSpace(id: string) {
+  // Not before the folder shown was first read, which a late answer would otherwise replace.
+  if (id === $spaces.active || !folderRead) return;
+  const problem = await changeFolder(() => spacesSwitch(id));
+  if (!problem) await loadVault().catch(() => {});
+  return problem;
+}
+let switcher = $state<SpaceSwitcher>();
+/** The first read of the folder shown ended, so a later answer cannot replace a switch's. */
+let folderRead = false;
+/**
+ * From the settings change until the new folder is listed: the list showed the folder before, whose
+ * paths an action would resolve in the new one, such as deleting a note of the same name there.
+ */
+let switching = $state(false);
+async function changeFolder(change: () => Promise<ActiveFolder | null>) {
   // A pending save or capture writes into the folder it started in.
   if (choosing || savingPage || capturing || creating) return;
   choosing = true;
+  // Nothing new starts, and what runs ends first: no answer about the folder before can arrive
+  // after the switch (decision 0017).
+  switching = true;
   let locked = false;
   let held = false;
+  let refreshed: Promise<void> | null = null;
   try {
     error = "";
+    // A drag still held ends here, cancelled: its drop would land in the folder after.
+    void finishPointerDrag(false);
+    await work.drain();
     if (!(await leaveEditor())) return;
     // Post-its editing save first, and none begins until the choice ends: their notes belong to
     // the folder before. Released below, also when the picker is cancelled.
@@ -1070,16 +1261,33 @@ export async function choose() {
       if (!(await beforeChoose())) return;
       locked = true;
     }
-    await refresh(await notesChoose());
+    // Reads still on their way are dropped.
+    generation++;
+    let accepted = true;
+    const value = await change().catch(async (e) => {
+      accepted = false;
+      error = errorText(e);
+      return notesFolder();
+    });
+    // The new folder's list starts now; the switch does not wait for its reading or indexing,
+    // and whatever Rust accepted, the spaces are read again.
+    refreshed = refresh(value).catch((e) => {
+      error = errorText(e);
+    });
+    await loadSpaces().catch(() => {});
+    if (!accepted) return error;
     await onfolderchange?.();
   } catch (e) {
     error = errorText(e);
     return error;
   } finally {
+    switching = false;
     if (locked) afterChoose?.();
     if (held) void floatingReleaseEdits(false).catch(() => {});
     choosing = false;
   }
+  // Callers that open a note there, such as a cross-space match, wait for the list.
+  await refreshed;
 }
 
 export function isEditing(): boolean {
@@ -1098,35 +1306,39 @@ export async function openUrl(url: string) {
 export async function promoteNote(
   content: string,
 ): Promise<{ path: string } | { error: string } | { blocked: true }> {
-  if (creating || capturing || choosing || savingPage) return { error: t("notes.exitBusy") };
-  if (!ready) {
-    return {
-      error: t(
-        folder && folder.state !== "available" ? folderNotice(folder.state) : "notes.chooseHint",
-      ),
-    };
-  }
-  creating = true;
-  try {
-    error = "";
-    if (!(await leaveEditor())) return { blocked: true };
-    const title = noteName(content)?.title ?? "";
-    const max = nameRoom(MADE_NAME, folder?.path ?? "");
-    const name = await createNamed(
-      title,
-      (candidate) => notesSave(candidate, seedDates(content, $recordFrontmatterDates), ""),
-      max,
-    );
-    if (!name) return { error: error || errorText({ code: "saveFailed", detail: title }) };
-    await relist();
-    return { path: name };
-  } catch (e) {
-    const message = errorText(e);
-    error = message;
-    return { error: message };
-  } finally {
-    creating = false;
-  }
+  return work.run(async () => {
+    if (creating || capturing || choosing || savingPage) return { error: t("notes.exitBusy") };
+    if (!ready) {
+      return {
+        error: t(
+          folder && folder.state !== "available" ? folderNotice(folder.state) : "notes.chooseHint",
+        ),
+      };
+    }
+    creating = true;
+    const issued = issue();
+    try {
+      error = "";
+      if (!(await leaveEditor())) return { blocked: true };
+      const title = noteName(content)?.title ?? "";
+      const max = nameRoom(MADE_NAME, folder?.path ?? "");
+      const name = await createNamed(
+        title,
+        (candidate) =>
+          notesSave(issued.chosen, candidate, seedDates(content, $recordFrontmatterDates), ""),
+        max,
+      );
+      if (!name) return { error: error || errorText({ code: "saveFailed", detail: title }) };
+      await relist();
+      return { path: name };
+    } catch (e) {
+      const message = errorText(e);
+      error = message;
+      return { error: message };
+    } finally {
+      creating = false;
+    }
+  });
 }
 export async function openPromoted(path: string) {
   await openInEditor(path);
@@ -1176,29 +1388,32 @@ async function openInEditor(name: string, since = generation) {
  * title, gets the shorter name of a title the app made.
  */
 async function create(text: string, content = "", page = false) {
-  if (creating) return;
-  creating = true;
-  try {
-    error = "";
-    if (!(await leaveEditor())) return;
-    if (!content && !browser) content = creationContent(query);
-    const max = nameRoom(page ? MADE_NAME : TYPED_NAME, folder?.path ?? "");
-    const title = text.replace(/\s+/g, " ").trim();
-    if (!page && title && !holdsTitle(noteFileName(text, [], max), title))
-      content = retitle(content, title, true) ?? content;
-    const name = await createNamed(
-      text,
-      (name) => notesSave(name, seedDates(content, $recordFrontmatterDates), ""),
-      max,
-    );
-    if (!name) return;
-    await relist();
-    await openInEditor(name);
-  } catch (e) {
-    error = errorText(e);
-  } finally {
-    creating = false;
-  }
+  return work.run(async () => {
+    if (creating) return;
+    creating = true;
+    const issued = issue();
+    try {
+      error = "";
+      if (!(await leaveEditor())) return;
+      if (!content && !browser) content = creationContent(query);
+      const max = nameRoom(page ? MADE_NAME : TYPED_NAME, folder?.path ?? "");
+      const title = text.replace(/\s+/g, " ").trim();
+      if (!page && title && !holdsTitle(noteFileName(text, [], max), title))
+        content = retitle(content, title, true) ?? content;
+      const name = await createNamed(
+        text,
+        (name) => notesSave(issued.chosen, name, seedDates(content, $recordFrontmatterDates), ""),
+        max,
+      );
+      if (!name) return;
+      await relist();
+      await openInEditor(name);
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      creating = false;
+    }
+  });
 }
 
 let savingPage = $state(false);
@@ -1306,29 +1521,35 @@ async function capturePage({ full, page }: CaptureChoice) {
 
 /** Moves a card to `level`; for a pinned card, line against open is also remembered. */
 async function setLevel(card: Card, level: Level) {
-  if (card.url) return;
-  let path = card.hit.path;
-  try {
-    error = "";
-    // Closing the edited card or expanding another leaves editing first: it saves, or refuses on a
-    // conflict or error and then nothing changes.
-    if (editing && (path !== selected || level !== "expanded")) {
-      const edited = path === selected;
-      if (!(await leaveEditor())) return;
-      if (edited) path = leftPath;
+  return work.run(async () => {
+    const issued = issue();
+    if (card.url) return;
+    let path = card.hit.path;
+    try {
+      error = "";
+      // Closing the edited card or expanding another leaves editing first: it saves, or refuses on a
+      // conflict or error and then nothing changes.
+      if (editing && (path !== selected || level !== "expanded")) {
+        const edited = path === selected;
+        if (!(await leaveEditor())) return;
+        if (edited) path = leftPath;
+      }
+      if (level === "line" || path !== followed?.path) followed = undefined;
+      selection = path;
+      if (level === "expanded") expanded = path;
+      else if (expanded === path) expanded = "";
+      if (level !== "line") reveal(path);
+      if (!card.pinned) return;
+      const item = pinned.items.find((i) => i.target === path);
+      const collapsed = level === "line";
+      if (item && item.collapsed !== collapsed) {
+        const stored = await pinnedSetCollapsed(issued.chosen, path, collapsed);
+        pinned = stored;
+      }
+    } catch (e) {
+      error = errorText(e);
     }
-    if (level === "line" || path !== followed?.path) followed = undefined;
-    selection = path;
-    if (level === "expanded") expanded = path;
-    else if (expanded === path) expanded = "";
-    if (level !== "line") reveal(path);
-    if (!card.pinned) return;
-    const item = pinned.items.find((i) => i.target === path);
-    const collapsed = level === "line";
-    if (item && item.collapsed !== collapsed) pinned = await pinnedSetCollapsed(path, collapsed);
-  } catch (e) {
-    error = errorText(e);
-  }
+  });
 }
 
 function toggle(card: Card) {
@@ -1410,19 +1631,23 @@ function slide(_node: HTMLElement, { from, to }: { from: DOMRect; to: DOMRect })
 
 let pinning = false;
 async function pinOrUnpin(card: Card) {
-  if (pinning) return;
-  pinning = true;
-  selection = card.hit.path;
-  try {
-    error = "";
-    pinned = card.pinned
-      ? await pinnedRemove(card.hit.path)
-      : await pinnedAdd(card.hit.path, card.hit.title);
-  } catch (e) {
-    error = errorText(e);
-  } finally {
-    pinning = false;
-  }
+  return work.run(async () => {
+    const issued = issue();
+    if (pinning) return;
+    pinning = true;
+    selection = card.hit.path;
+    try {
+      error = "";
+      const stored = card.pinned
+        ? await pinnedRemove(issued.chosen, card.hit.path)
+        : await pinnedAdd(issued.chosen, card.hit.path, card.hit.title);
+      pinned = stored;
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      pinning = false;
+    }
+  });
 }
 
 /** The renames the title field started, in order; leaving the editor waits for them. */
@@ -1441,9 +1666,10 @@ function rename(
   title: string,
   source: "field" | "frontmatter" | "content" = "field",
 ): Promise<boolean> {
+  const issued = issue();
   const typed = title.replace(/\s+/g, " ").trim();
   const previous = renamingTask;
-  const task = (async () => {
+  const task = work.run(async () => {
     await previous;
     const still = sameFolder();
     // Link rewrites still running end first; the note is read from the editor only after, as the
@@ -1492,7 +1718,7 @@ function rename(
               titled = rewrite((text) => retitle(text, typed, true));
             const shown = source === "frontmatter" || titled ? typed : stem;
             try {
-              await notesRename(from, next, version, [old, shown]);
+              await notesRename(issued.chosen, from, next, version, [old, shown]);
               to = next;
               changed({ renames: [[from, to]] });
               return;
@@ -1525,7 +1751,7 @@ function rename(
       succeeded = inboundAmber(inbound) ? "" : said;
     });
     return true;
-  })();
+  });
   renamingTask = task;
   void task.finally(() => {
     if (renamingTask === task) renamingTask = null;
@@ -1555,63 +1781,66 @@ function pasteImage(event: ClipboardEvent) {
  * selected to be renamed. `dropped`: dragged in, so the panel, never activated by a drag, takes focus.
  */
 async function createFrom(content: Dropped, dropped: boolean) {
-  if (creating || capturing || choosing || savingPage) return;
-  creating = true;
-  try {
-    error = "";
-    warning = "";
-    if (dropped) void panelActivate();
-    if (!(await leaveEditor())) return;
-    const target = await notesPasteTarget(dropped);
-    const title =
-      target.title ??
-      ("text" in content ? noteName(content.text)?.title : undefined) ??
-      t("paste.untitled");
-    const max = nameRoom(MADE_NAME, target.folder);
-    // A window title cut for the file name stays whole in the frontmatter.
-    const header = holdsTitle(noteFileName(title, [], max), title)
-      ? ""
-      : (retitle("", title, true) ?? "");
-    let name: string | null;
-    if ("text" in content) {
-      const text = `${header}${content.text.replace(/\n+$/, "")}\n`;
-      name = await createNamed(
-        title,
-        (name) => notesSave(name, seedDates(text, $recordFrontmatterDates), ""),
-        max,
-      );
-    } else {
-      // The first image goes in with the note, in one write; any others follow it.
-      const [first, ...rest] = content.images;
-      for (const image of content.images) checkImageSize(image);
-      const bytes = new Uint8Array(await first.arrayBuffer());
-      name = await createNamed(
-        title,
-        (name) =>
-          notesCreateWithImage(
-            target.folder,
-            target.folderId,
-            name,
-            seedDates(header, $recordFrontmatterDates),
-            bytes,
-          ),
-        max,
-      );
-      // The note exists by now: it opens even if the other images could not join it.
-      if (name && rest.length)
-        await appendTo(name, { images: rest }).catch((e) => {
-          error = errorText(e);
-        });
+  return work.run(async () => {
+    if (creating || capturing || choosing || savingPage) return;
+    creating = true;
+    const issued = issue();
+    try {
+      error = "";
+      warning = "";
+      if (dropped) void panelActivate();
+      if (!(await leaveEditor())) return;
+      const target = await notesPasteTarget(dropped);
+      const title =
+        target.title ??
+        ("text" in content ? noteName(content.text)?.title : undefined) ??
+        t("paste.untitled");
+      const max = nameRoom(MADE_NAME, target.folder);
+      // A window title cut for the file name stays whole in the frontmatter.
+      const header = holdsTitle(noteFileName(title, [], max), title)
+        ? ""
+        : (retitle("", title, true) ?? "");
+      let name: string | null;
+      if ("text" in content) {
+        const text = `${header}${content.text.replace(/\n+$/, "")}\n`;
+        name = await createNamed(
+          title,
+          (name) => notesSave(issued.chosen, name, seedDates(text, $recordFrontmatterDates), ""),
+          max,
+        );
+      } else {
+        // The first image goes in with the note, in one write; any others follow it.
+        const [first, ...rest] = content.images;
+        for (const image of content.images) checkImageSize(image);
+        const bytes = new Uint8Array(await first.arrayBuffer());
+        name = await createNamed(
+          title,
+          (name) =>
+            notesCreateWithImage(
+              target.folder,
+              target.folderId,
+              name,
+              seedDates(header, $recordFrontmatterDates),
+              bytes,
+            ),
+          max,
+        );
+        // The note exists by now: it opens even if the other images could not join it.
+        if (name && rest.length)
+          await appendTo(issued, name, { images: rest }).catch((e) => {
+            error = errorText(e);
+          });
+      }
+      if (!name) return;
+      await relist();
+      await openInEditor(name);
+      await editTitle(name);
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      creating = false;
     }
-    if (!name) return;
-    await relist();
-    await openInEditor(name);
-    await editTitle(name);
-  } catch (e) {
-    error = errorText(e);
-  } finally {
-    creating = false;
-  }
+  });
 }
 
 /**
@@ -1619,17 +1848,19 @@ async function createFrom(content: Dropped, dropped: boolean) {
  * attached beside it first. The note is read once, before; if it changed, moved or was replaced
  * since, nothing is written to it and `dropChanged` says so, rather than adding to another file.
  */
-async function appendTo(path: string, content: Dropped) {
+async function appendTo(issued: Issued, path: string, content: Dropped) {
   if ("images" in content) for (const image of content.images) checkImageSize(image);
   const note = await notesOpen(path);
   const links: string[] = [];
   if ("images" in content)
-    for (const image of content.images)
-      links.push(await notesPasteImage(path, new Uint8Array(await image.arrayBuffer())));
+    for (const image of content.images) {
+      const bytes = new Uint8Array(await image.arrayBuffer());
+      links.push(await notesPasteImage(issued.chosen, path, bytes));
+    }
   const text = appended(note.text, "text" in content ? content.text : imagesBlock(links));
   // A post-it began editing it meanwhile: its next save would meet a conflict.
   if (editingInFloat(path)) throw { code: "dropChanged" };
-  const saved = await notesRewrite(path, text, note.version);
+  const saved = await notesRewrite(issued.chosen, path, text, note.version);
   if (saved.status !== "saved") throw { code: "dropChanged" };
   contents[path] = { ...note, text, version: saved.version };
 }
@@ -1694,7 +1925,9 @@ function dropOnPanel(event: DragEvent) {
   }
   appending = zone;
   error = "";
-  appendTo(zone, content)
+  const issued = issue();
+  work
+    .run(() => appendTo(issued, zone, content))
     .then(() => {
       selection = zone;
     })
@@ -1744,6 +1977,8 @@ let press: {
   active: boolean;
   floatStarted: boolean;
   startPromise: Promise<void> | null;
+  /** The folder choices as the press began (`issue`). */
+  chosen: number;
 } | null = null;
 let animationDuration = $state(0);
 let dropping = false;
@@ -1784,18 +2019,21 @@ onMount(() => {
   media.addEventListener("change", update);
   return () => media.removeEventListener("change", update);
 });
-async function reorder(target: string, to: string, base = pinned.version) {
-  if (reordering || editing || target === to) return;
-  reordering = true;
-  try {
-    error = "";
-    pinned = await pinnedMove(target, to, base);
-    selection = target;
-  } catch (e) {
-    error = errorText(e);
-  } finally {
-    reordering = false;
-  }
+async function reorder(target: string, to: string, base = pinned.version, issued = issue()) {
+  return work.run(async () => {
+    if (reordering || editing || target === to) return;
+    reordering = true;
+    try {
+      error = "";
+      const stored = await pinnedMove(issued.chosen, target, to, base);
+      pinned = stored;
+      selection = target;
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      reordering = false;
+    }
+  });
 }
 function beginPinReorder(target: string) {
   if (!list) return;
@@ -1818,7 +2056,7 @@ function startFloatDrag(path: string) {
   if (!current) return;
   current.floatStarted = true;
   draggingNote = path;
-  current.startPromise = floatingDragStart(current.id, path).catch((e) => {
+  current.startPromise = floatingDragStart(current.chosen, current.id, path).catch((e) => {
     error = errorText(e);
     if (press?.id === current.id) void finishPointerDrag(false);
   });
@@ -1917,6 +2155,7 @@ function beginPointerDrag(
     active: false,
     floatStarted: false,
     startPromise: null,
+    chosen: chosen(),
   };
   window.addEventListener("pointermove", movePointerDrag);
   window.addEventListener("pointerup", upPointerDrag);
@@ -1926,67 +2165,73 @@ function beginPointerDrag(
   window.addEventListener("contextmenu", contextPointerDrag, true);
 }
 async function finishPointerDrag(commit: boolean, point?: [number, number]) {
-  const current = press;
-  if (!current) return;
-  press = null;
-  window.removeEventListener("pointermove", movePointerDrag);
-  window.removeEventListener("pointerup", upPointerDrag);
-  window.removeEventListener("pointercancel", cancelPointerDrag);
-  window.removeEventListener("keydown", keyPointerDrag, true);
-  window.removeEventListener("pointerdown", downPointerDrag, true);
-  window.removeEventListener("contextmenu", contextPointerDrag, true);
-  if (current.active) {
-    setTimeout(() => {
-      suppressClick = false;
-    }, 0);
-  }
-  try {
-    if (current.captureEl.hasPointerCapture(current.pointerId)) {
-      current.captureEl.releasePointerCapture(current.pointerId);
+  return work.run(async () => {
+    const current = press;
+    if (!current) return;
+    press = null;
+    window.removeEventListener("pointermove", movePointerDrag);
+    window.removeEventListener("pointerup", upPointerDrag);
+    window.removeEventListener("pointercancel", cancelPointerDrag);
+    window.removeEventListener("keydown", keyPointerDrag, true);
+    window.removeEventListener("pointerdown", downPointerDrag, true);
+    window.removeEventListener("contextmenu", contextPointerDrag, true);
+    if (current.active) {
+      setTimeout(() => {
+        suppressClick = false;
+      }, 0);
     }
-  } catch {}
-  const wasActive = current.active;
-  const wasDragged = dragged;
-  const wasOver = dragOver;
-  const wasOutside = point ? isOutsideViewport(point[0], point[1]) : dragOutside;
-  const floatStarted = current.floatStarted;
-  const startPromise = current.startPromise;
-  dragOutside = false;
-  draggingNote = null;
-  if (!wasActive) return;
-  if (commit && wasOutside && current.card && !current.card.url && !floatStarted) {
     try {
-      await floatingDragStart(current.id, current.target);
+      if (current.captureEl.hasPointerCapture(current.pointerId)) {
+        current.captureEl.releasePointerCapture(current.pointerId);
+      }
+    } catch {}
+    const wasActive = current.active;
+    const wasDragged = dragged;
+    const wasOver = dragOver;
+    const wasOutside = point ? isOutsideViewport(point[0], point[1]) : dragOutside;
+    const floatStarted = current.floatStarted;
+    const startPromise = current.startPromise;
+    dragOutside = false;
+    draggingNote = null;
+    if (!wasActive) return;
+    if (commit && wasOutside && current.card && !current.card.url && !floatStarted) {
+      try {
+        await floatingDragStart(current.chosen, current.id, current.target);
+      } catch (e) {
+        error = errorText(e);
+        if (wasDragged) dragEnd();
+        return;
+      }
+      await floatingDragEnd(current.id, true, point ?? null).catch((e) => {
+        error = errorText(e);
+      });
+    } else if (floatStarted) {
+      if (startPromise) await startPromise;
+      await floatingDragEnd(current.id, commit && wasOutside, point ?? null).catch((e) => {
+        error = errorText(e);
+      });
+    }
+    if (wasDragged) {
+      if (commit && !wasOutside && wasOver && wasOver !== wasDragged.target) {
+        dropping = true;
+        await reorder(wasDragged.target, wasOver, wasDragged.base, { chosen: current.chosen });
+        dropping = false;
+      }
+      dragEnd();
+    }
+  });
+}
+async function pinnedAction(action: (chosen: number) => Promise<Pinned>) {
+  return work.run(async () => {
+    const issued = issue();
+    try {
+      error = "";
+      const stored = await action(issued.chosen);
+      pinned = stored;
     } catch (e) {
       error = errorText(e);
-      if (wasDragged) dragEnd();
-      return;
     }
-    await floatingDragEnd(current.id, true, point ?? null).catch((e) => {
-      error = errorText(e);
-    });
-  } else if (floatStarted) {
-    if (startPromise) await startPromise;
-    await floatingDragEnd(current.id, commit && wasOutside, point ?? null).catch((e) => {
-      error = errorText(e);
-    });
-  }
-  if (wasDragged) {
-    if (commit && !wasOutside && wasOver && wasOver !== wasDragged.target) {
-      dropping = true;
-      await reorder(wasDragged.target, wasOver, wasDragged.base);
-      dropping = false;
-    }
-    dragEnd();
-  }
-}
-async function pinnedAction(action: () => Promise<Pinned>) {
-  try {
-    error = "";
-    pinned = await action();
-  } catch (e) {
-    error = errorText(e);
-  }
+  });
 }
 
 /**
@@ -2382,42 +2627,58 @@ function removedText(item: NonNullable<typeof removed>): string {
  * moves to the next item, else the previous.
  */
 async function deleteNote(card: Card) {
-  if (deleting || card.url || blockFloatingChange(card.hit.path)) return;
-  deleting = true;
-  try {
-    const title = card.hit.title;
-    warning = "";
-    error = "";
-    let path = card.hit.path;
-    if (editing && path === selected) {
-      if (!(await leaveEditor())) return;
-      path = leftPath;
+  return work.run(async () => {
+    const issued = issue();
+    // The folder may leave while the delete runs; its answer must not bring the title back.
+    const still = sameFolder();
+    if (deleting || card.url || blockFloatingChange(card.hit.path)) return;
+    deleting = true;
+    try {
+      const title = card.hit.title;
+      warning = "";
+      error = "";
+      let path = card.hit.path;
+      if (editing && path === selected) {
+        if (!(await leaveEditor())) return;
+        path = leftPath;
+      }
+      if (blockFloatingChange(path)) return;
+      deletingPath = path;
+      // An editor open that started before is dropped when it answers.
+      if (opening?.path === path) opening.cancelled = true;
+      const session = panelSession;
+      const at = keys.indexOf(path);
+      const next = keys[at + 1] ?? keys[at - 1] ?? "";
+      const { undo, trash, images, problem } = await removal(
+        showDeleting(path, notesDelete(issued.chosen, path)),
+      );
+      if (!still()) return;
+      // Deleted in the space before: nothing of it reaches the next one's list.
+      removed = {
+        path,
+        title,
+        folder: false,
+        trash,
+        undo: undo && session === panelSession,
+        images,
+      };
+      renamedAway.add(path);
+      forgetRemoved(path);
+      delete contents[path];
+      if (expanded === path) expanded = "";
+      if (selection === path || active === path) selection = next;
+      changed({ renames: [] });
+      error = problem;
+    } catch (e) {
+      const failed = e as { code?: string; limitMb?: number };
+      if (failed.code === "tooLarge") warning = t("delete.tooLarge", { limitMb: failed.limitMb });
+      else error = errorText(e);
+    } finally {
+      deleting = false;
+      deletingPath = "";
+      deletingShown = "";
     }
-    if (blockFloatingChange(path)) return;
-    deletingPath = path;
-    // An editor open that started before is dropped when it answers.
-    if (opening?.path === path) opening.cancelled = true;
-    const session = panelSession;
-    const at = keys.indexOf(path);
-    const next = keys[at + 1] ?? keys[at - 1] ?? "";
-    const { undo, trash, images, problem } = await removal(showDeleting(path, notesDelete(path)));
-    removed = { path, title, folder: false, trash, undo: undo && session === panelSession, images };
-    renamedAway.add(path);
-    forgetRemoved(path);
-    delete contents[path];
-    if (expanded === path) expanded = "";
-    if (selection === path || active === path) selection = next;
-    changed({ renames: [] });
-    error = problem;
-  } catch (e) {
-    const failed = e as { code?: string; limitMb?: number };
-    if (failed.code === "tooLarge") warning = t("delete.tooLarge", { limitMb: failed.limitMb });
-    else error = errorText(e);
-  } finally {
-    deleting = false;
-    deletingPath = "";
-    deletingShown = "";
-  }
+  });
 }
 /**
  * Puts the deleted note or folder back where it was, with its pinned items, and any images that went
@@ -2425,32 +2686,35 @@ async function deleteNote(card: Card) {
  * its own is taken.
  */
 async function undoDelete() {
-  const item = removed;
-  if (!item) return;
-  if (item.moved) return undoMove(item);
-  error = "";
-  let path = item.path;
-  try {
-    if (item.trash) path = await notesTrashRestore(item.trash, true);
-    else await notesUndoDelete(item.path);
-  } catch (e) {
-    const failed = e as { code?: string; path?: string };
-    error = errorText(e);
-    if (failed.code === "undoUnavailable" || failed.code === "trashItemMissing") removed = null;
-    // Only the pinned items or some images failed: the item is back. Otherwise, a taken name keeps
-    // Undo to retry.
-    if (failed.code === "imagesLeftInTrash") path = failed.path ?? path;
-    else if (failed.code !== "pinnedNotRestored") return;
-  }
-  removed = null;
-  const inside = `${item.path.toLowerCase()}/`;
-  for (const name of renamedAway)
-    if (name === item.path || (item.folder && name.toLowerCase().startsWith(inside)))
-      renamedAway.delete(name);
-  // Focus first: an empty selection on focus would pick the first item.
-  list?.focus({ preventScroll: true });
-  if (!item.folder) selection = path;
-  changed({ renames: [] });
+  return work.run(async () => {
+    const issued = issue();
+    const item = removed;
+    if (!item) return;
+    if (item.moved) return undoMove(item);
+    error = "";
+    let path = item.path;
+    try {
+      if (item.trash) path = await notesTrashRestore(issued.chosen, item.trash, true);
+      else await notesUndoDelete(issued.chosen, item.path);
+    } catch (e) {
+      const failed = e as { code?: string; path?: string };
+      error = errorText(e);
+      if (failed.code === "undoUnavailable" || failed.code === "trashItemMissing") removed = null;
+      // Only the pinned items or some images failed: the item is back. Otherwise, a taken name keeps
+      // Undo to retry.
+      if (failed.code === "imagesLeftInTrash") path = failed.path ?? path;
+      else if (failed.code !== "pinnedNotRestored") return;
+    }
+    removed = null;
+    const inside = `${item.path.toLowerCase()}/`;
+    for (const name of renamedAway)
+      if (name === item.path || (item.folder && name.toLowerCase().startsWith(inside)))
+        renamedAway.delete(name);
+    // Focus first: an empty selection on focus would pick the first item.
+    list?.focus({ preventScroll: true });
+    if (!item.folder) selection = path;
+    changed({ renames: [] });
+  });
 }
 
 let moving = false;
@@ -2465,54 +2729,56 @@ let movingPath = "";
  * notes hold to it follow afterwards (`rewriteInbound`).
  */
 async function moveNote(card: Card) {
-  if (moving || card.url || blockFloatingChange(card.hit.path)) return;
-  moving = true;
-  const from = card.hit.path;
-  const current = sameSession();
-  const still = sameFolder();
-  try {
-    const header = list?.querySelector(`.card[data-path="${CSS.escape(from)}"] header`);
-    const choice = await overNotice(
-      movePicker.ask(
-        card.hit.title,
-        (await notesFolders()).map((folder) => folder.path),
-        folderOf(from),
-        header?.getBoundingClientRect(),
-        list,
-      ),
-    );
-    if (!choice || !notes.some((note) => note.path === from)) return;
-    if (blockFloatingChange(from)) return;
-    error = "";
-    warning = "";
-    if (choice.create) await notesCreateFolder(choice.folder);
-    // A rename under way enqueues its own rewrite, which must run before this move's paths change.
-    await renamingTask;
-    const token = await inboundToken();
-    if (!still()) return;
-    const moved = await relocateNote(
-      from,
-      (taken) => movedPath(from, choice.folder, taken),
-      notesMove,
-    );
-    if (!moved || !still()) return;
-    const inbound = rewriteInbound({ from, to: moved.to }, samePath(moved.to), still, token);
-    if (!current()) return;
-    removed = {
-      path: moved.to,
-      title: card.hit.title,
-      folder: false,
-      trash: null,
-      undo: moved.identity !== null,
-      images: 0,
-      moved: { back: from, kind: "move", links: moved.links, identity: moved.identity, inbound },
-    };
-  } catch (e) {
-    error = errorText(e);
-  } finally {
-    moving = false;
-    movingPath = "";
-  }
+  return work.run(async () => {
+    const issued = issue();
+    // Its picker sits outside the inert list: none opens once a switch began.
+    if (switching || moving || card.url || blockFloatingChange(card.hit.path)) return;
+    moving = true;
+    const from = card.hit.path;
+    const current = sameSession();
+    const still = sameFolder();
+    try {
+      const header = list?.querySelector(`.card[data-path="${CSS.escape(from)}"] header`);
+      const all = (await notesFolders()).map((folder) => folder.path);
+      // A switch that began meanwhile waits for this action: no dialog opens on it.
+      if (choosing) return;
+      const choice = await overNotice(
+        movePicker.ask(card.hit.title, all, folderOf(from), header?.getBoundingClientRect(), list),
+      );
+      if (!choice || !notes.some((note) => note.path === from)) return;
+      if (blockFloatingChange(from)) return;
+      error = "";
+      warning = "";
+      if (choice.create) await notesCreateFolder(issued.chosen, choice.folder);
+      // A rename under way enqueues its own rewrite, which must run before this move's paths change.
+      await renamingTask;
+      const token = await inboundToken();
+      if (!still()) return;
+      const moved = await relocateNote(
+        issued,
+        from,
+        (taken) => movedPath(from, choice.folder, taken),
+        (from, to, base) => notesMove(issued.chosen, from, to, base),
+      );
+      if (!moved || !still()) return;
+      const inbound = rewriteInbound({ from, to: moved.to }, samePath(moved.to), still, token);
+      if (!current()) return;
+      removed = {
+        path: moved.to,
+        title: card.hit.title,
+        folder: false,
+        trash: null,
+        undo: moved.identity !== null,
+        images: 0,
+        moved: { back: from, kind: "move", links: moved.links, identity: moved.identity, inbound },
+      };
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      moving = false;
+      movingPath = "";
+    }
+  });
 }
 /** How a move rewrites a note's links: `movedLinks`, or `revertedLinks` for its Undo. */
 type Relinked = (
@@ -2529,6 +2795,7 @@ type Relinked = (
  * it was.
  */
 async function relocateNote(
+  issued: Issued,
   from: string,
   pick: (taken: string[]) => string,
   run: (from: string, to: string, base: string) => Promise<string | null>,
@@ -2606,7 +2873,7 @@ async function relocateNote(
   const next = relink(note.text, from, to);
   if (next !== note.text) {
     // A conflict: the note changed since it was read, and that change is kept as it is.
-    if ((await notesRewrite(to, next, note.version)).status === "conflict")
+    if ((await notesRewrite(issued.chosen, to, next, note.version)).status === "conflict")
       error = t("move.linksKept");
     else links[to] = { before: note.text, after: next, path: from };
   }
@@ -2618,52 +2885,57 @@ async function relocateNote(
  * until the panel hides, as for a delete; the selection moves on, since the note leaves the view.
  */
 async function archiveNote(card: Card) {
-  if (moving || card.url || blockFloatingChange(card.hit.path)) return;
-  moving = true;
-  const from = card.hit.path;
-  const archiving = !isArchived(from);
-  const current = sameSession();
-  const still = sameFolder();
-  try {
-    error = "";
-    warning = "";
-    const at = keys.indexOf(from);
-    const next = keys[at + 1] ?? keys[at - 1] ?? "";
-    await renamingTask;
-    const token = await inboundToken();
-    if (!still()) return;
-    const moved = await relocateNote(
-      from,
-      (taken) => (archiving ? archivePath : unarchivePath)(from, taken),
-      archiving ? notesArchive : notesUnarchive,
-    );
-    if (!moved) return;
-    const { to, links, identity } = moved;
-    if (archiving) {
-      // A post-it may have followed the rename already, or not yet.
-      closeFloating(from);
-      closeFloating(to);
+  return work.run(async () => {
+    const issued = issue();
+    if (moving || card.url || blockFloatingChange(card.hit.path)) return;
+    moving = true;
+    const from = card.hit.path;
+    const archiving = !isArchived(from);
+    const current = sameSession();
+    const still = sameFolder();
+    try {
+      error = "";
+      warning = "";
+      const at = keys.indexOf(from);
+      const next = keys[at + 1] ?? keys[at - 1] ?? "";
+      await renamingTask;
+      const token = await inboundToken();
+      if (!still()) return;
+      const moved = await relocateNote(
+        issued,
+        from,
+        (taken) => (archiving ? archivePath : unarchivePath)(from, taken),
+        (from, to, base) =>
+          (archiving ? notesArchive : notesUnarchive)(issued.chosen, from, to, base),
+      );
+      if (!moved) return;
+      const { to, links, identity } = moved;
+      if (archiving) {
+        // A post-it may have followed the rename already, or not yet.
+        closeFloating(from);
+        closeFloating(to);
+      }
+      if (!still()) return;
+      const inbound = rewriteInbound({ from, to }, samePath(to), still, token);
+      if (!current()) return;
+      const kind = archiving ? "archive" : "unarchive";
+      removed = {
+        path: to,
+        title: card.hit.title,
+        folder: false,
+        trash: null,
+        undo: identity !== null,
+        images: 0,
+        moved: { back: from, kind, links, identity, inbound },
+      };
+      if (selection === to && !(editing && selected === to)) selection = next;
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      moving = false;
+      movingPath = "";
     }
-    if (!still()) return;
-    const inbound = rewriteInbound({ from, to }, samePath(to), still, token);
-    if (!current()) return;
-    const kind = archiving ? "archive" : "unarchive";
-    removed = {
-      path: to,
-      title: card.hit.title,
-      folder: false,
-      trash: null,
-      undo: identity !== null,
-      images: 0,
-      moved: { back: from, kind, links, identity, inbound },
-    };
-    if (selection === to && !(editing && selected === to)) selection = next;
-  } catch (e) {
-    error = errorText(e);
-  } finally {
-    moving = false;
-    movingPath = "";
-  }
+  });
 }
 /**
  * Undo of a move, archive or unarchive, of a note or a folder: it goes back to the path it left, else
@@ -2675,66 +2947,78 @@ async function archiveNote(card: Card) {
  * Undoing an unarchive is a plain move, so pinned items follow rather than being removed again.
  */
 async function undoMove(item: NonNullable<typeof removed>) {
-  const moved = item.moved;
-  if (!moved || moving || deleting) return;
-  if (!item.folder && blockFloatingChange(item.path)) return;
-  moving = true;
-  const still = sameFolder();
-  const relink: Relinked = (text, from, to, folder) =>
-    revertedLinks(text, moved.links[from], from, to, folder);
-  try {
-    error = "";
-    warning = "";
-    // Its rewrites end first, so each one is known and taken back, and no other is running.
-    await moved.inbound?.done;
-    await renamingTask;
-    if (item.folder && editing && withinFolder(selected, item.path) && !(await leaveEditor()))
-      return;
-    if (inboundPending) await inboundQueue;
-    if (!still()) return;
-    let back: string;
-    let at: string;
-    if (item.folder) {
-      const folder = await relocateFolder(
-        item.path,
-        (taken) => movedFolderPath(moved.back, folderOf(moved.back), taken),
-        relink,
-        "",
-        moved.identity,
-      );
-      if (!folder) return;
-      at = folder.to;
-      back = `folder:${at}`;
-    } else {
-      // Rust checks the identity on the note it holds for the rename: another that took the path
-      // since stays put.
-      const note = await relocateNote(
-        item.path,
-        (taken) => movedPath(moved.back, folderOf(moved.back), taken),
-        (from, to, base) =>
-          (moved.kind === "archive" ? notesUnarchive : notesMove)(from, to, base, moved.identity),
-        relink,
-      );
-      if (!note) return;
-      at = back = note.to;
+  return work.run(async () => {
+    const issued = issue();
+    const moved = item.moved;
+    if (!moved || moving || deleting) return;
+    if (!item.folder && blockFloatingChange(item.path)) return;
+    moving = true;
+    const still = sameFolder();
+    const relink: Relinked = (text, from, to, folder) =>
+      revertedLinks(text, moved.links[from], from, to, folder);
+    try {
+      error = "";
+      warning = "";
+      // Its rewrites end first, so each one is known and taken back, and no other is running.
+      await moved.inbound?.done;
+      await renamingTask;
+      if (item.folder && editing && withinFolder(selected, item.path) && !(await leaveEditor()))
+        return;
+      if (inboundPending) await inboundQueue;
+      if (!still()) return;
+      let back: string;
+      let at: string;
+      if (item.folder) {
+        const folder = await relocateFolder(
+          issued,
+          item.path,
+          (taken) => movedFolderPath(moved.back, folderOf(moved.back), taken),
+          relink,
+          "",
+          moved.identity,
+        );
+        if (!folder) return;
+        at = folder.to;
+        back = `folder:${at}`;
+      } else {
+        // Rust checks the identity on the note it holds for the rename: another that took the path
+        // since stays put.
+        const note = await relocateNote(
+          issued,
+          item.path,
+          (taken) => movedPath(moved.back, folderOf(moved.back), taken),
+          (from, to, base) =>
+            (moved.kind === "archive" ? notesUnarchive : notesMove)(
+              issued.chosen,
+              from,
+              to,
+              base,
+              moved.identity,
+            ),
+          relink,
+        );
+        if (!note) return;
+        at = back = note.to;
+      }
+      removed = null;
+      list?.focus({ preventScroll: true });
+      selection = back;
+      // Undo ends, and another move can start, only once its links in other notes are back.
+      if (moved.inbound) await revertInbound(moved.inbound, at, still);
+    } catch (e) {
+      // A note gone from the listing since, such as deleted in Explorer, fails its read before Rust
+      // can answer `movedSince`: that Undo can never succeed either. Other failures keep the notice.
+      const gone =
+        !item.folder &&
+        !notes.some((note) => normalizePath(note.path) === normalizePath(item.path));
+      error = gone ? errorText({ code: "movedSince" }) : errorText(e);
+      if (gone || (e as { code?: string }).code === "movedSince") removed = null;
+    } finally {
+      moving = false;
+      movingPath = "";
+      movingFolder = "";
     }
-    removed = null;
-    list?.focus({ preventScroll: true });
-    selection = back;
-    // Undo ends, and another move can start, only once its links in other notes are back.
-    if (moved.inbound) await revertInbound(moved.inbound, at, still);
-  } catch (e) {
-    // A note gone from the listing since, such as deleted in Explorer, fails its read before Rust
-    // can answer `movedSince`: that Undo can never succeed either. Other failures keep the notice.
-    const gone =
-      !item.folder && !notes.some((note) => normalizePath(note.path) === normalizePath(item.path));
-    error = gone ? errorText({ code: "movedSince" }) : errorText(e);
-    if (gone || (e as { code?: string }).code === "movedSince") removed = null;
-  } finally {
-    moving = false;
-    movingPath = "";
-    movingFolder = "";
-  }
+  });
 }
 
 let datesConfirm: ConfirmDialog;
@@ -2742,33 +3026,39 @@ let datesConfirm: ConfirmDialog;
 let succeeded = $state("");
 let datesBusy = $state(false);
 async function addDates(path?: string, prefix?: string) {
-  if (datesBusy || choosing) return;
-  datesBusy = true;
-  const current = generation;
-  try {
-    error = "";
-    if (!path) {
-      const count = await notesMissingDates(undefined, prefix);
-      if (current !== generation) return;
-      // Answered rather than ignored, so the click does not look broken.
-      if (count === 0) {
-        warning = succeeded = t("dates.missing", { count });
-        return;
+  return work.run(async () => {
+    if (datesBusy || choosing || switching) return;
+    datesBusy = true;
+    const current = generation;
+    const issued = issue();
+    try {
+      error = "";
+      if (!path) {
+        const count = await notesMissingDates(issued.chosen, undefined, prefix);
+        if (current !== generation) return;
+        // Answered rather than ignored, so the click does not look broken.
+        if (count === 0) {
+          warning = succeeded = t("dates.missing", { count });
+          return;
+        }
+        if (choosing) return;
+        if (
+          !(await datesConfirm.ask(t("dates.add"), t("dates.confirm", { count }), t("dates.add")))
+        )
+          return;
       }
-      if (!(await datesConfirm.ask(t("dates.add"), t("dates.confirm", { count }), t("dates.add"))))
-        return;
+      if (current !== generation || choosing) return;
+      const report = await notesBackfillDates(issued.chosen, path, prefix);
+      if (current === generation) {
+        warning = backfillNotice(report);
+        if (!report.skipped && !report.conflicted) succeeded = warning;
+      }
+    } catch (e) {
+      if (current === generation) error = errorText(e);
+    } finally {
+      datesBusy = false;
     }
-    if (current !== generation || choosing) return;
-    const report = await notesBackfillDates(path, prefix);
-    if (current === generation) {
-      warning = backfillNotice(report);
-      if (!report.skipped && !report.conflicted) succeeded = warning;
-    }
-  } catch (e) {
-    if (current === generation) error = errorText(e);
-  } finally {
-    datesBusy = false;
-  }
+  });
 }
 
 let folderMenu: Menu;
@@ -2805,42 +3095,47 @@ function openFolderMenu(
   });
 }
 async function deleteFolder() {
-  if (deleting) return;
-  deleting = true;
-  deletingFolder = menuFolder;
-  const path = menuFolder;
-  try {
-    error = "";
-    warning = "";
-    await renamingTask;
-    if (editing && inDeletingFolder(selected) && !(await leaveEditor())) return;
-    if (folderHasFloatingEdit(path)) {
-      error = t("floating.editing");
-      return;
+  return work.run(async () => {
+    const issued = issue();
+    const still = sameFolder();
+    if (deleting) return;
+    deleting = true;
+    deletingFolder = menuFolder;
+    const path = menuFolder;
+    try {
+      error = "";
+      warning = "";
+      await renamingTask;
+      if (editing && inDeletingFolder(selected) && !(await leaveEditor())) return;
+      if (folderHasFloatingEdit(path)) {
+        error = t("floating.editing");
+        return;
+      }
+      if (opening && inDeletingFolder(opening.path)) opening.cancelled = true;
+      // Only a folder with notes says where it went; an empty one is just gone.
+      const hadNotes = notes.some((note) => inDeletingFolder(note.path));
+      const { trash, problem } = await removal(notesDeleteFolder(issued.chosen, path));
+      if (!still()) return;
+      if (trash || hadNotes)
+        removed = { path, title: path, folder: true, trash, undo: false, images: 0 };
+      else if (removed && withinFolder(removed.path, path)) removed = null;
+      for (const note of notes) {
+        if (!inDeletingFolder(note.path)) continue;
+        renamedAway.add(note.path);
+        delete contents[note.path];
+        if (expanded === note.path) expanded = "";
+      }
+      forgetRemoved(path);
+      list?.focus({ preventScroll: true });
+      changed({ renames: [] });
+      error = problem;
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      deleting = false;
+      deletingFolder = "";
     }
-    if (opening && inDeletingFolder(opening.path)) opening.cancelled = true;
-    // Only a folder with notes says where it went; an empty one is just gone.
-    const hadNotes = notes.some((note) => inDeletingFolder(note.path));
-    const { trash, problem } = await removal(notesDeleteFolder(path));
-    if (trash || hadNotes)
-      removed = { path, title: path, folder: true, trash, undo: false, images: 0 };
-    else if (removed && withinFolder(removed.path, path)) removed = null;
-    for (const note of notes) {
-      if (!inDeletingFolder(note.path)) continue;
-      renamedAway.add(note.path);
-      delete contents[note.path];
-      if (expanded === note.path) expanded = "";
-    }
-    forgetRemoved(path);
-    list?.focus({ preventScroll: true });
-    changed({ renames: [] });
-    error = problem;
-  } catch (e) {
-    error = errorText(e);
-  } finally {
-    deleting = false;
-    deletingFolder = "";
-  }
+  });
 }
 
 /** The folder being moved; its notes cannot open in the editor meanwhile. */
@@ -2858,61 +3153,66 @@ const inMovingFolder = (path: string) => movingFolder !== "" && withinFolder(pat
  * notice offers Undo until the panel hides, as for a note.
  */
 async function moveFolder(path: string) {
-  if (moving || deleting) return;
-  moving = true;
-  const current = sameSession();
-  const still = sameFolder();
-  try {
-    error = "";
-    warning = "";
-    const all = (await notesFolders()).map((folder) => folder.path);
-    const label = Array.from(list?.querySelectorAll<HTMLElement>("[data-folder]") ?? []).find(
-      (element) => element.dataset.folder === path,
-    );
-    const choice = await overNotice(
-      movePicker.ask(path, all, folderOf(path), label?.getBoundingClientRect(), list, path),
-    );
-    if (!choice) return;
-    // Rust holds back the deletes of this panel session; a notice from the trash outlives it.
-    if (undoWithin(path)) {
-      error = t("error.folderUndoPending");
-      return;
+  return work.run(async () => {
+    const issued = issue();
+    if (switching || moving || deleting) return;
+    moving = true;
+    const current = sameSession();
+    const still = sameFolder();
+    try {
+      error = "";
+      warning = "";
+      const all = (await notesFolders()).map((folder) => folder.path);
+      const label = Array.from(list?.querySelectorAll<HTMLElement>("[data-folder]") ?? []).find(
+        (element) => element.dataset.folder === path,
+      );
+      if (choosing) return;
+      const choice = await overNotice(
+        movePicker.ask(path, all, folderOf(path), label?.getBoundingClientRect(), list, path),
+      );
+      if (!choice) return;
+      // Rust holds back the deletes of this panel session; a notice from the trash outlives it.
+      if (undoWithin(path)) {
+        error = t("error.folderUndoPending");
+        return;
+      }
+      // Leaving an editor inside may name an untitled note, whose rewrite runs before the folder moves.
+      await renamingTask;
+      if (editing && withinFolder(selected, path) && !(await leaveEditor())) return;
+      const token = await inboundToken();
+      if (!still()) return;
+      const moved = await relocateFolder(
+        issued,
+        path,
+        (taken) => movedFolderPath(path, choice.folder, taken),
+        movedLinks,
+        choice.create ? choice.folder : "",
+      );
+      if (!moved || !still()) return;
+      const to = moved.to;
+      const inbound = rewriteInbound(
+        { from: path, to, folder: true },
+        (note) => withinFolder(note, to),
+        still,
+        token,
+      );
+      if (!current()) return;
+      removed = {
+        path: to,
+        title: to.slice(to.lastIndexOf("/") + 1),
+        folder: true,
+        trash: null,
+        undo: moved.identity !== null,
+        images: 0,
+        moved: { back: path, kind: "move", links: moved.links, identity: moved.identity, inbound },
+      };
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      moving = false;
+      movingFolder = "";
     }
-    // Leaving an editor inside may name an untitled note, whose rewrite runs before the folder moves.
-    await renamingTask;
-    if (editing && withinFolder(selected, path) && !(await leaveEditor())) return;
-    const token = await inboundToken();
-    if (!still()) return;
-    const moved = await relocateFolder(
-      path,
-      (taken) => movedFolderPath(path, choice.folder, taken),
-      movedLinks,
-      choice.create ? choice.folder : "",
-    );
-    if (!moved || !still()) return;
-    const to = moved.to;
-    const inbound = rewriteInbound(
-      { from: path, to, folder: true },
-      (note) => withinFolder(note, to),
-      still,
-      token,
-    );
-    if (!current()) return;
-    removed = {
-      path: to,
-      title: to.slice(to.lastIndexOf("/") + 1),
-      folder: true,
-      trash: null,
-      undo: moved.identity !== null,
-      images: 0,
-      moved: { back: path, kind: "move", links: moved.links, identity: moved.identity, inbound },
-    };
-  } catch (e) {
-    error = errorText(e);
-  } finally {
-    moving = false;
-    movingFolder = "";
-  }
+  });
 }
 /**
  * Takes the folder `path` to the path `pick` chooses among the folders' paths, as Move folder does: a
@@ -2926,6 +3226,7 @@ async function moveFolder(path: string) {
  * the move this takes back, as `notesMoveFolder` takes it. The caller clears `movingFolder`.
  */
 async function relocateFolder(
+  issued: Issued,
   path: string,
   pick: (taken: string[]) => string,
   relink: Relinked,
@@ -2940,7 +3241,7 @@ async function relocateFolder(
   }
   movingFolder = path;
   if (opening && inMovingFolder(opening.path)) opening.cancelled = true;
-  if (create) await notesCreateFolder(create);
+  if (create) await notesCreateFolder(issued.chosen, create);
   const inside = notes.map((note) => note.path).filter((note) => withinFolder(note, path));
   const taken = (await notesFolders()).map((folder) => folder.path);
   let to = "";
@@ -2953,7 +3254,7 @@ async function relocateFolder(
       continue;
     }
     try {
-      identity = await notesMoveFolder(path, target, undo);
+      identity = await notesMoveFolder(issued.chosen, path, target, undo);
       to = target;
     } catch (e) {
       const code = (e as { code?: string }).code;
@@ -2980,7 +3281,8 @@ async function relocateFolder(
       const next = relink(note.text, from, at, { from: path, to });
       if (next === note.text) continue;
       // A conflict: the note changed since it was read, and that change is kept as it is.
-      if ((await notesRewrite(at, next, note.version)).status === "conflict") kept = true;
+      if ((await notesRewrite(issued.chosen, at, next, note.version)).status === "conflict")
+        kept = true;
       else links[at] = { before: note.text, after: next, path: from, folder: path };
     } catch {
       kept = true;
@@ -3026,7 +3328,7 @@ function contextMenu(event: MouseEvent) {
 /** Removes a pinned item whose note is gone; the selection moves to the next item, else the previous. */
 async function removeMissing(target: string) {
   const at = keys.indexOf(target);
-  await pinnedAction(() => pinnedRemove(target));
+  await pinnedAction((chosen) => pinnedRemove(chosen, target));
   if (selection === target) selection = keys[at] ?? keys[at - 1] ?? "";
 }
 
@@ -3046,6 +3348,7 @@ async function reload() {
   };
   const value = await notesFolder();
   if (stale()) return;
+  if (value) latestChoices = value.choices;
   switch (folderAction(folder?.state ?? null, value?.state ?? null, editing, !!editor?.dirty())) {
     case "keep":
       // Everything but the editor's text goes; reads in flight are dropped.
@@ -3108,6 +3411,9 @@ async function reload() {
 }
 
 let reloading: Promise<void> | null = null;
+/** The latest reread loop and the generation it started on. */
+let reloads = 0;
+let reloadingAt = -1;
 let again = false;
 
 /** One reload at a time; changes during it cause one more. */
@@ -3136,21 +3442,27 @@ function changed(changes: NotesChanges) {
     if (editing) void reclaimPanelEdit(to);
     generation++;
   }
-  if (reloading) {
+  // A reread of the same generation picks this up; one of an older generation, as of the folder
+  // before a switch whose read hangs, does not hold this one back, so a folder that leaves is
+  // forgotten at once.
+  if (reloading && reloadingAt === generation) {
     again = true;
     return;
   }
+  const mine = ++reloads;
+  reloadingAt = generation;
   reloading = (async () => {
     do {
       again = false;
       try {
         await reload();
       } catch (e) {
+        if (mine !== reloads) return;
         if (editing) editor?.unavailable(e);
         else error = errorText(e);
       }
-    } while (again);
-    reloading = null;
+    } while (again && mine === reloads);
+    if (mine === reloads) reloading = null;
   })();
 }
 
@@ -3287,9 +3599,11 @@ async function openImageMenu(event: MouseEvent | KeyboardEvent, image: HTMLEleme
 function floatImage(image: HTMLElement) {
   if (!image.isConnected) return;
   error = "";
-  void openFloating(image).catch((e) => {
-    error = errorText(e);
-  });
+  void work
+    .run(() => openFloating(image, chosen()))
+    .catch((e) => {
+      error = errorText(e);
+    });
 }
 /** The images open floating windows show, normalized as Rust compares them. */
 let floatingPaths = $state<ReadonlySet<string>>(new Set());
@@ -3310,17 +3624,21 @@ function toggleFloating(image: HTMLElement, toggle: boolean) {
   preview.dismiss();
   const path = image.dataset.image;
   if (toggle && path && isFloating(image)) {
-    void floatingClosePath(path).catch((e) => {
-      error = errorText(e);
-    });
+    void work
+      .run(() => floatingClosePath(chosen(), path))
+      .catch((e) => {
+        error = errorText(e);
+      });
   } else floatImage(image);
 }
 
 const noteFloats = (card: Card) => floatingPaths.has(normalizePath(card.hit.path));
 function closeFloating(path: string) {
-  void floatingClosePath(path).catch((e) => {
-    error = errorText(e);
-  });
+  void work
+    .run(() => floatingClosePath(chosen(), path))
+    .catch((e) => {
+      error = errorText(e);
+    });
 }
 /** Opens the note as a post-it beside its card, or closes the one that shows it. */
 function toggleNoteFloating(card: Card) {
@@ -3332,9 +3650,11 @@ function toggleNoteFloating(card: Card) {
     ? [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)]
     : [0, 0, 0, 0];
   error = "";
-  void floatingOpenNote(path, rect).catch((e) => {
-    error = errorText(e);
-  });
+  void work
+    .run(() => floatingOpenNote(chosen(), path, rect))
+    .catch((e) => {
+      error = errorText(e);
+    });
 }
 /** Runs a card menu item on `card`, from its menu or its post-it's. */
 function cardAction(card: Card, action: NoteMenuAction) {
@@ -3630,6 +3950,15 @@ function listKey(event: KeyboardEvent, inBar: boolean) {
         showArchived();
         return;
       }
+      if (active === "other-spaces") {
+        void searchOtherSpaces();
+        return;
+      }
+      const other = otherMatches.find((match) => otherKey(match) === active);
+      if (other) {
+        void openOther(other);
+        return;
+      }
       const action = enter(model, active);
       if (action?.action === "create") void create(action.text);
       else if (action?.action === "remove") void removeMissing(action.target);
@@ -3752,6 +4081,7 @@ function inField(event: Event): boolean {
 function shortcut(event: KeyboardEvent) {
   if (
     inactive ||
+    switching ||
     shortcutOpen?.() ||
     isNoteDialogOpen() ||
     event.defaultPrevented ||
@@ -3833,6 +4163,19 @@ function shortcut(event: KeyboardEvent) {
     if (!event.repeat) void moveNote(card);
     return;
   }
+  if (!browser && opensSwitcher(event) && switcherShown($spaces)) {
+    event.preventDefault();
+    switcher?.show();
+    return;
+  }
+  // Not over a dialog: its answer would act on a note of the space before, resolved in the next.
+  const space =
+    browser || document.querySelector("dialog[open]") ? null : spaceAtKey(event, $spaces);
+  if (space) {
+    event.preventDefault();
+    if (!event.repeat) void switchSpace(space);
+    return;
+  }
   if (!browser && ctrl && key === "e") {
     const path = editing ? selected : (cardFor(active)?.hit.path ?? expanded);
     if (!path || cardFor(path)?.url) return;
@@ -3879,7 +4222,10 @@ onMount(() => {
   const clock = window.setInterval(() => {
     relativeNow = Date.now();
   }, 30_000);
-  const unlisten = onNotesChanged(changed);
+  // A watcher still flushing after a switch speaks of the folder before.
+  const unlisten = onNotesChanged((changes) => {
+    if (!staleNotice(changes.chosen, chosen())) changed(changes);
+  });
   const stopPreview = preview.attach();
   const dragCancel = onPanelDragCancel((id) => {
     if (press?.id === id) void finishPointerDrag(false);
@@ -3919,6 +4265,8 @@ onMount(() => {
   // Hiding leaves editing through its save guard, keeping search, expansion and list position.
   const hidden = onPanelHidden((ended) => {
     preview.closed();
+    // Other spaces' matches go with the panel: one of them may lock unwatched meanwhile (0009).
+    otherResults = null;
     void finishPointerDrag(false);
     // A drag cancelled over the panel may never say it left.
     dragIn = false;
@@ -3958,11 +4306,22 @@ onMount(() => {
     input?.focus({ preventScroll: true });
     input?.select();
   });
-  notesFolder()
-    .then(refresh)
-    .catch((e) => {
-      error = errorText(e);
-    });
+  notesFolder().then(
+    (value) => {
+      // Known before the listing, which may hang on a share: a switch replaces it (`generation`).
+      folderRead = true;
+      // `refresh` fails only while its read is still the latest.
+      refresh(value).catch((e) => {
+        error = errorText(e);
+      });
+    },
+    (e) => {
+      // Failed, a switch is still a fresh read; failed after one, it says nothing.
+      folderRead = true;
+      if (latestChoices < 0) error = errorText(e);
+    },
+  );
+  void loadSpaces().catch(() => {});
   return () => {
     window.clearInterval(clock);
     void finishPointerDrag(false);
@@ -4089,7 +4448,8 @@ onMount(() => {
         saveStatus = state;
       }}
       onleave={() => void leaveByKeyboard()}
-      ontrusted={() => reclaimPanelEdit(selected)}
+      ontrust={trustForEditor}
+      {chosen}
       onlinkexternal={openSystemLink}
       onlinkmenu={openLinkMenu}
       tags={() => [...folderIndex.index.values()].flatMap((entry) => entry.tags)}
@@ -4107,9 +4467,9 @@ onMount(() => {
   {/if}
 {/snippet}
 
-<section hidden={inactive} aria-label={t("notes.label")}>
+<section hidden={inactive} inert={switching} aria-label={t("notes.label")}>
     <div class="tools" bind:this={tools} onkeydowncapture={barKey} oninput={typed} role="presentation">
-      {#if browser}<Shield url={pageUrl} onerror={(message) => { error = message; }} />{/if}
+      {#if browser}<Shield url={pageUrl} onerror={(message) => { error = message; }} />{:else}<SpaceSwitcher bind:this={switcher} onswitch={(id) => void switchSpace(id)} />{/if}
       <div class="search-field" class:has-filter={!browser && ready}>
         <TextField
           value={inputQuery}
@@ -4381,11 +4741,32 @@ onMount(() => {
           {archivedLabel(archivedHidden.length)}
         </button>
       {/if}
+      {#if otherFooter}
+        {#if otherResults}
+          {#each otherResults.groups as group (group.spaceId)}
+            <div class="section-heading"><h2>{group.spaceName}</h2></div>
+            {#each group.matches as match (otherKey(match))}
+              {@const key = otherKey(match)}
+              {@const parent = match.path.includes("/") ? match.path.slice(0, match.path.lastIndexOf("/") + 1) : ""}
+              <button class="suggestion in-list other-match" class:selected={active === key} tabindex="-1" aria-current={active === key || undefined} title={t("otherSpaces.open", { name: match.spaceName })} onclick={() => openOther(match)} {@attach (element) => { if (active === key) element.scrollIntoView({ block: "nearest" }); }}>
+                <span class="other-title">{#if parent}<span class="other-folder">{parent}</span>{/if}{match.title}</span>
+                {#if match.snippet}<Highlight snippet={match.snippet} />{/if}
+              </button>
+            {/each}
+          {/each}
+          {#if !otherResults.groups.length}<p class="message">{t("otherSpaces.none")}</p>{/if}
+          {#if otherResults.skipped.length}<p class="message">{skippedText(otherResults)}</p>{/if}
+        {:else}
+          <button tabindex="-1" aria-current={active === "other-spaces" || undefined} class="archived" class:selected={active === "other-spaces"} disabled={otherSearching === query} {@attach (element) => { if (active === "other-spaces") element.scrollIntoView({ block: "nearest" }); }} onclick={searchOtherSpaces}>
+            {otherSearching === query ? t("otherSpaces.searching") : t("otherSpaces.search")}
+          </button>
+        {/if}
+      {/if}
       {#if shownWebItems.length}<div class="section-heading"><h2>{t("list.web")}</h2></div>{/if}
       {#each shownWebItems as entry (entry.key)}
         {@render webSuggestion(entry, true, true)}
       {/each}
-      {#if ready && !model.pinned.length && !notes.some((note) => !isPinnedList(note.path) && !isArchived(note.path)) && !query.trim()}<p class="message">{t("notes.emptyFolder")}</p>{/if}
+      {#if ready && listed && !model.pinned.length && !notes.some((note) => !isPinnedList(note.path) && !isArchived(note.path)) && !query.trim()}<p class="message">{t("notes.emptyFolder")}</p>{/if}
     </div>
   {:else}
     {#each shownWebItems as entry (entry.key)}
@@ -4582,6 +4963,11 @@ onMount(() => {
   .suggestion.in-list:hover { background: var(--color-surface); }
   .suggestion.in-list.selected { border-color: var(--color-accent); background: var(--color-selected); }
   .suggestion span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .other-match { flex-direction: column; align-items: stretch; gap: 0; }
+  .other-match > span, .other-match :global(.snippet) { display: block; }
+  .other-match :global(.snippet) { color: var(--color-muted); }
+  .other-title { font-weight: 600; }
+  .other-folder { color: var(--color-muted); font-weight: 400; }
   .suggestion .hint { margin-left: auto; color: var(--color-muted); font-size: var(--font-size-sm); }
 
   .missing {

@@ -46,7 +46,7 @@ src-tauri/src/           Backend (Rust)
   i18n.rs                Interface language, from the Windows display language
   error.rs               Errors sent to the UI as codes
   updates.rs             Update check, download and the exit gate shared with Quit
-  watch.rs               Tells the UI when notes or `.docdock/scratchpad.md` change, or the folder leaves/returns
+  watch.rs               Tells the UI when notes or the primary space's Scratchpad change, or a folder leaves/returns
   spelling.rs            Editor spell checking on its own thread, across the user's languages
   dev.rs                 Tweak window backend, development builds only
   commands/              Tauri commands: thin delegating layer
@@ -71,7 +71,7 @@ flowchart LR
   Errors are `{ code, ...fields }` (`error.rs`) and `i18n.ts` turns each code into text; `detail` carries the operating system's message. Commands that touch the notes folder run off
   the main thread, since an offline share can take seconds to answer.
 - **Settings** live in `settings.json` in the app configuration directory and hold only preferences
-  and the folder path, never note content or names ([0009](decisions/0009-note-privacy.md)). One
+  and the spaces' folder paths, names and ids, never note content or names ([0009](decisions/0009-note-privacy.md)). One
   locked writer loads, changes and saves them atomically; a missing or invalid field falls back to
   its default without invalidating the others. State that changes at runtime (site exceptions and
   permissions) is published to memory only after a successful save, and handlers read only memory.
@@ -329,6 +329,82 @@ would write plaintext under a vault's mount point ([0009](decisions/0009-note-pr
   [0014](decisions/0014-app-windows.md). Editors keep unsaved text in memory until saved on return
   or discarded.
 
+### Spaces
+
+Named notes folders ([0017](decisions/0017-named-spaces.md)). `settings.json` keeps `spaces` (`id`,
+`name`, `folder`, `folder_id`, optional `vault_file`), `active_space_id` and `primary_space_id`.
+`Settings::normalize` turns single-folder settings into one space with the fixed id `default`, so
+every read agrees before a save records it, and points an active or primary id that names no space
+at the first or the active space.
+
+- Everything in "Folder and its availability" is about the active space: `root` opens it, and the
+  listing, the index, the watch, `note-asset`, new notes (Promote to note included) and floating
+  windows are its own. Preferences, Clipboard, Browser, theme, side, width and shortcuts stay global.
+- Switching (`spaces_switch`) is a folder choice (`notes::switch_folder`): the UI leaves editors and
+  finishes post-it edits, Rust revokes floating windows (`floating::begin_switch`), changes
+  `active_space_id` under `SAVING`, counts the choice, forgets the Undo state and other memory of
+  the folder before as when it leaves, resets the watch and preview, and reopens the target's
+  windows on a new epoch.
+- A switch drains first: Notes runs every async action that writes files or what is shown from an
+  answer through `work` (`features/notes/drain.ts`). `changeFolder` and trust make the list inert,
+  so nothing new starts, cancel a drag still held, wait for everything running, continuations
+  included, then leave the editor and call Rust. The new folder's list then starts at once: the
+  switch waits for neither its reading nor its indexing, the spaces are read again whatever Rust
+  answered, a read's failure counts only while it is the latest, and the index of the folder before
+  never holds up the new one's (`FolderIndex.reset`). A slow action delays the switch. The Scratchpad's trust runs the same way (`exclusive`). No space switch before the
+  folder shown was first read, and a folder read answered before a later choice is dropped. Deletes
+  also drop their answer once the folder left (`sameFolder`), which no drain covers.
+- Every change of the active folder or the marker accepted for it (choosing, switching, trusting)
+  is a choice: it takes `ISSUED` for writing, then `SAVING`, decides under them with the space id
+  the user confirmed (`FolderChanged` if it is no longer that one), and counts in `CHOSEN`.
+  Trusting the primary space while another is active, and a primary change, take `ISSUED` for
+  writing but are not counted: the active folder's work stays valid, and the Scratchpad's trust
+  checks under the locks that its space is still the primary one. As a backstop for anything not drained, every panel command that writes in the active
+  folder carries the count read with the folder shown (`Folder.choices`); `notes::issued` refuses it
+  once another choice came and holds `ISSUED` for reading through the command. Reads are not bound:
+  the UI drops their late answers by `generation`. Link rewrites carry their folder token, captures
+  their marker id, post-its their folder identity and epoch, and the Scratchpad its folder path.
+- `watch::monitor` applies a leave or return only under `issued` with the count read before it
+  looked, so a choice in between is never undone; trusting restarts the watch. `notes-changed`
+  carries the count its watcher started under: the UI drops a notice older than the folder it shows
+  (`staleNotice`), and the floating worker follows its renames only under `issued` with that count. A late listing restarts the watch only if no choice came since. The shell's
+  Recycle Bin answer is remembered only if no choice came while it was asked, and a delete only
+  reads it, asked before (`warm_bin`), never under `ISSUED`.
+- The Scratchpad lives in the primary space (`scratchpad_root`), opened and checked by its marker
+  as `root` does and never created. While another space is active, `watch::scratchpad` watches only
+  the primary's `.docdock`, not recursively, and `watch::monitor` polls its availability; both emit
+  `scratchpad-changed`. The UI reads `scratchpad_folder` rather than `notes_folder`, trusts with
+  `scratchpad_trust` and unlocks the primary's vault file. `scratchpad_open` answers the folder it
+  read with the text, and every save names that folder: a save refused once the primary is elsewhere.
+  The editor takes edits only once the latest load completed, and a load never clears unsaved
+  text: it saves it first to the folder it was read from, or keeps it with its notice.
+- A primary change sets `primary_space_id` and moves the space first in the order: each folder
+  keeps its own `.docdock/scratchpad.md`, none moved or overwritten. The UI saves the Scratchpad
+  first and asks when either space may hold one (`spaces_has_scratchpad`, null when it cannot tell,
+  which the question names as unavailable).
+- Removing a space only forgets it; the active and primary spaces are refused (`spaceInUse`), as is
+  adding a folder that is already a space, or a copy carrying another space's marker id
+  (`spaceExists`).
+- Cross-space search is stateless: `notes_search_other_spaces` (off the main thread) opens each
+  space but the active one with `open_chosen`, lists it as `list` does and reads each note with
+  `read_resolved` (a note it cannot read, such as one over `MAX_NOTE_BYTES`, answers its name only);
+  a space that is unavailable, missing or unrecognized is only named in `skipped`, never read or
+  created. Nothing is kept once it answers. The UI matches the texts with the active search's
+  rules (`matchOtherSpaces` in `features/notes/other-spaces.ts`, through `syncIndex` and `search`),
+  keeps only `spaceId`, `spaceName`, `path`, `title`, `snippet` and `modified`, and drops them when
+  the query or the folder changes or the panel hides. A space that is no longer available once all
+  are read is answered as skipped. Inactive spaces are not watched, so a vault that locks while the
+  panel stays open with the same query keeps its matches on screen until one of those happens: an
+  accepted gap, as they were read while it was open. Opening a match goes through `switchSpace` and
+  opens the note only once its space is active and available.
+- Known limits, accepted when closing M24: each fails safe, losing no content and showing no locked
+  space's text. A Notes reload superseded by a switch and retried can still answer after a newer
+  one and show the folder unavailable until the next availability notice. A move waits only for
+  reads below the folders it touches, so moving a folder that holds another space's folder, while
+  a cross-space search reads that space, can be refused by Windows and is reported as a failed
+  move. A Scratchpad read of the previous primary that hangs keeps the new primary's read queued
+  behind it, leaving the Scratchpad read-only until the hung read ends.
+
 ### Writing without losing content
 
 `notes_backfill_dates(path?, prefix?, dryRun?)` explicitly fills missing frontmatter dates from
@@ -379,7 +455,7 @@ actions use a fresh dry-run count before confirmation, then display the write re
   for both editors. A floating edit receives the preference in its lease grant, without extending
   its IPC permissions. A blur flush cannot complete a later guarded leave.
 - **Scratchpad** (`features/scratchpad/Scratchpad.svelte`): backed by `.docdock/scratchpad.md`
-  inside the notes folder (`scratchpad_open`, `scratchpad_save`), sharing `ReplaceFileW` conflict
+  inside the primary space's folder (`scratchpad_open`, `scratchpad_save`; see "Spaces"), sharing `ReplaceFileW` conflict
   handling, vault protection (`0009`: missing files create nothing until non-empty content is
   written) and the exit gate. `watch.rs` emits `scratchpad-changed` without triggering a note
   relist, while external edits reload a clean Scratchpad as `Updated from disk`.
@@ -448,7 +524,9 @@ actions use a fresh dry-run count before confirmation, then display the write re
   never waits (a sharing violation fails at once and is retried), so the lock order stays `SAVING`,
   the floating registry, then `READING`.
 - **The rename itself** (`rename_held`) waits for the app's own reads below the notes folder
-  (`READING`, taken around listing and reading notes and images): Windows refuses to rename a folder
+  (`READING`, one lock per folder read, keyed by its real path and taken around listing and reading
+  notes and images; a move waits only for reads of the folders holding what it moves, in path order,
+  so a read hung in another space never holds it): Windows refuses to rename a folder
   while any handle is open below it (`ERROR_ACCESS_DENIED`, on NTFS as on a vault mounted by WinFsp),
   and a save sets off such reads, the listing and texts reread on its change event and the images of
   the card it leaves, which would overlap a move started right after leaving the editor. Another

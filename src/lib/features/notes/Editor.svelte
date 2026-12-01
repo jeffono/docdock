@@ -3,7 +3,7 @@ import { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { onMount, untrack } from "svelte";
 import { errorText, type MessageKey, t } from "../../i18n";
-import { notesOpen, notesPasteImage, notesSave, notesTrust, type OpenNote } from "../../ipc";
+import { notesOpen, notesPasteImage, notesSave, type OpenNote } from "../../ipc";
 import Button from "../../ui/Button.svelte";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { type AutosaveState, createAutosave } from "./autosave";
@@ -20,7 +20,8 @@ let {
   path,
   note,
   onleave,
-  ontrusted,
+  ontrust,
+  chosen,
   ondiscard,
   onstatus,
   onlinkexternal,
@@ -32,8 +33,13 @@ let {
   path: string;
   note: OpenNote;
   onleave: () => void;
-  /** Reclaims the edit after trusting the folder, before retrying the draft. */
-  ontrusted: () => Promise<boolean>;
+  /** Trusts the folder and reclaims the edit, before retrying the draft. */
+  ontrust: () => Promise<boolean>;
+  /**
+   * The folder choices for its saves (`ActiveFolder`): the latest, since an editor is always left
+   * before a switch, and trusting the folder it waits for is a choice it outlives.
+   */
+  chosen: () => number;
   /** Leaves without saving, after the user chose to drop edits that cannot be saved. */
   ondiscard: () => void;
   onstatus: (state: AutosaveState) => void;
@@ -131,8 +137,7 @@ export function resume() {
 /** The user confirms the folder now at the path is theirs: the text waiting here saves into it. */
 async function trustFolder() {
   try {
-    await notesTrust();
-    if (await ontrusted()) resume();
+    if (await ontrust()) resume();
   } catch (cause) {
     error = errorText(cause);
   }
@@ -190,7 +195,7 @@ function insertImages(editor: EditorView, files: File[]) {
         try {
           const bytes = new Uint8Array(await file.arrayBuffer());
           if (disposed) return;
-          const attachment = await notesPasteImage(path, bytes);
+          const attachment = await notesPasteImage(chosen(), path, bytes);
           if (disposed) return;
           attachments.push(attachment);
         } catch (e) {
@@ -233,7 +238,7 @@ function autosave(version: string) {
     save: async (text, base) => {
       // A rename in progress holds saves, which then go to the new name.
       while (holding) await holding;
-      const result = await notesSave(path, text, deleted ? "" : base);
+      const result = await notesSave(chosen(), path, text, deleted ? "" : base);
       if (result.status === "saved") deleted = false;
       return result;
     },

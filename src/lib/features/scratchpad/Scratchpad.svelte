@@ -3,16 +3,16 @@ import { onMount, tick } from "svelte";
 import { errorText, type MessageKey, t } from "../../i18n";
 import {
   clipboardWrite,
-  type NotesFolder,
-  notesFolder,
-  notesTrust,
   type OpenNote,
   onPanelHidden,
   onScratchpadChanged,
   openExternal,
   panelClose,
+  type ScratchpadFolder,
+  scratchpadFolder,
   scratchpadOpen,
   scratchpadSave,
+  scratchpadTrust,
 } from "../../ipc";
 import Button from "../../ui/Button.svelte";
 import Icon from "../../ui/Icon.svelte";
@@ -21,6 +21,7 @@ import { type Autosave, type AutosaveState, createAutosave } from "../notes/auto
 import { type FolderGone, folderNotice } from "../notes/folder-state";
 import { systemLink } from "../notes/link-actions";
 import MarkdownEditor from "../notes/MarkdownEditor.svelte";
+import { spaces } from "../notes/spaces-store";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { appendDraftEdit } from "./draft";
 import { scratchpadSyncAction } from "./folder-sync";
@@ -28,19 +29,26 @@ import { scratchpadSyncAction } from "./folder-sync";
 let {
   active = false,
   choose,
+  exclusive,
   onfoldertrusted,
   onpromote,
   onopenpage,
 }: {
   active?: boolean;
   choose: () => Promise<string | undefined>;
+  /** Runs a trust of the primary space as Notes runs a choice, after its work under way. */
+  exclusive: <T>(run: () => Promise<T>) => Promise<T | undefined>;
   onfoldertrusted: () => Promise<void>;
   onpromote: (content: string, afterCreate: () => Promise<void>) => Promise<string | undefined>;
   onopenpage: (url: string) => Promise<void>;
 } = $props();
 
-let folder = $state<NotesFolder | null>(null);
+/** The primary space's folder, which holds the Scratchpad whichever space is active (0017). */
+let folder = $state<ScratchpadFolder | null>(null);
 const ready = $derived(folder?.state === "available");
+const primaryName = $derived(
+  $spaces.spaces.find((space) => space.id === folder?.space)?.name ?? "",
+);
 let opened = $state<OpenNote | null>(null);
 let raw = $state("");
 let version = "";
@@ -134,15 +142,19 @@ function clearState() {
   closeLinkMenu();
 }
 
-function setupAutosave(baseVersion: string) {
+/** The folder the autosave's text was read from (`setupAutosave`). */
+let savingFrom = "";
+/** `from`: the folder the text was read from, the only one its saves go to. */
+function setupAutosave(baseVersion: string, from: string) {
   saving?.stop();
+  savingFrom = from;
   version = baseVersion;
   status = "saved";
   error = "";
   saving = createAutosave({
     version: baseVersion,
     save: async (text, base) => {
-      const result = await scratchpadSave(text, base);
+      const result = await scratchpadSave(from, text, base);
       if (result.status === "saved") version = result.version;
       return result;
     },
@@ -155,19 +167,37 @@ function setupAutosave(baseVersion: string) {
   });
 }
 
-async function loadFolder(value: NotesFolder | null) {
+/** The latest load while it is under way: the editor takes no edits until it completed; older ones
+ * that never answer do not hold it. */
+let loading = $state(0);
+function locked() {
+  return promoting || folderSwitching || loading !== 0;
+}
+/**
+ * Shows the Scratchpad of `value`. Unsaved text is never cleared: it is saved first, to the folder it
+ * was read from, and if that fails it stays, with its notice, and nothing is replaced.
+ */
+async function loadFolder(value: ScratchpadFolder | null) {
   const current = ++generation;
-  folder = value;
-  clearState();
-  if (value?.state !== "available") return;
+  loading = current;
   try {
+    const pending = saving && saving.unsaved() !== null ? saving : null;
+    if (pending && (await pending.flush()) !== "saved") return;
+    if (current !== generation) return;
+    folder = value;
+    clearState();
+    if (value?.state !== "available") return;
     const note = await scratchpadOpen();
     if (current !== generation) return;
     opened = note;
     raw = note.text;
-    setupAutosave(note.version);
+    setupAutosave(note.version, note.folder);
+    // The primary changed between the two reads: read the folder again, so both agree.
+    if (note.folder !== value.path) scheduleReload();
   } catch (e) {
     if (current === generation) error = failure(e);
+  } finally {
+    if (loading === current) loading = 0;
   }
 }
 
@@ -200,7 +230,7 @@ async function syncWithDisk() {
     if (current !== generation) again = true;
     return current !== generation;
   };
-  const value = await notesFolder();
+  const value = await scratchpadFolder();
   if (stale()) return;
   switch (scratchpadSyncAction(folder, folderGone, value, opened !== null, dirty())) {
     case "switch":
@@ -224,6 +254,8 @@ async function syncWithDisk() {
       saving?.retry();
       break;
     case "reload":
+      // Same folder; whether its space is the active one may have changed.
+      folder = value;
       break;
   }
   if (!opened) {
@@ -241,10 +273,11 @@ async function syncWithDisk() {
     status !== "saved"
   )
     return;
-  if (note.version !== version) {
+  // Another folder with the same text, as after a primary change back and forth, rebinds the saves.
+  if (note.version !== version || note.folder !== savingFrom) {
     const changed = note.text !== raw;
     revision++;
-    setupAutosave(note.version);
+    setupAutosave(note.version, note.folder);
     editorCore?.reloadText(note.text);
     raw = note.text;
     updated = changed;
@@ -258,12 +291,12 @@ async function resolve(keep: boolean) {
     const disk = await scratchpadOpen();
     if (keep) {
       saving?.stop();
-      setupAutosave(disk.version);
+      setupAutosave(disk.version, disk.folder);
       saving?.edit(raw);
       await saving?.flush();
     } else {
       revision++;
-      setupAutosave(disk.version);
+      setupAutosave(disk.version, disk.folder);
       editorCore?.reloadText(disk.text);
       raw = disk.text;
       updated = false;
@@ -278,17 +311,31 @@ async function resolve(keep: boolean) {
 async function discardChanges() {
   if (resolving || promoting) return;
   saving?.stop();
+  // Discarded: the load that follows has nothing to save first.
+  saving = null;
   if (folder?.state === "available") {
     await loadFolder(folder);
   } else {
-    await loadFolder(await notesFolder().catch(() => folder));
+    await loadFolder(await scratchpadFolder().catch(() => folder));
   }
 }
 
 async function trustFolder() {
   try {
     error = "";
-    const next = await notesTrust();
+    const space = folder?.space ?? "";
+    const current = generation;
+    const next = await exclusive(() => scratchpadTrust(space));
+    if (next === undefined) {
+      error = t("notes.exitBusy");
+      return;
+    }
+    // The primary changed meanwhile: what this answer names is no longer what is shown.
+    if (current !== generation) {
+      scheduleReload();
+      await onfoldertrusted();
+      return;
+    }
     if (opened && dirty()) {
       folder = next;
       folderGone = null;
@@ -347,7 +394,7 @@ async function promote() {
     error = failure(e);
   } finally {
     promoting = false;
-    editorCore?.setReadOnly(folderSwitching);
+    editorCore?.setReadOnly(locked());
   }
 }
 
@@ -360,7 +407,7 @@ const saveText = $derived(
 );
 
 $effect(() => {
-  if (opened) editorCore?.setReadOnly(promoting || folderSwitching);
+  if (opened) editorCore?.setReadOnly(locked());
 });
 
 $effect(() => {
@@ -414,14 +461,14 @@ export async function prepareFolderSwitch(): Promise<boolean> {
   const saved = (await flush()) === "saved";
   if (!saved) {
     folderSwitching = false;
-    editorCore?.setReadOnly(false);
+    editorCore?.setReadOnly(locked());
   }
   return saved;
 }
 
 export function finishFolderSwitch() {
   folderSwitching = false;
-  editorCore?.setReadOnly(promoting);
+  editorCore?.setReadOnly(locked());
 }
 
 export async function reloadFolder() {
@@ -459,8 +506,12 @@ onMount(() => {
     clearTimeout(copyTimer);
     if (opened) void flush();
   });
-  void notesFolder()
-    .then(loadFolder)
+  // Only if no later read replaced what is shown meanwhile, as after a primary change.
+  const first = generation;
+  void scratchpadFolder()
+    .then((value) => {
+      if (first === generation) return loadFolder(value);
+    })
     .catch((e) => {
       error = errorText(e);
     });
@@ -538,7 +589,7 @@ onMount(() => {
         <div class="notice" role="status">
           <p>{t(goneText[folderGone])}</p>
           <div class="actions">
-            <UnlockVault />
+            <UnlockVault space={folder?.space} />
             {#if folderGone === "unrecognized"}<Button onclick={trustFolder}>{t("notes.trust")}</Button>{/if}
             <button class="discard" onclick={discardChanges}>{t("editor.discard")}</button>
           </div>
@@ -585,10 +636,12 @@ onMount(() => {
     <div class="empty">
       <p>{folder && folder.state !== "available" ? t(folderNotice(folder.state)) : t("notes.chooseHint")}</p>
       {#if folder}<p class="path">{folder.path}</p>{/if}
-      {#if folder}<UnlockVault />{/if}
+      {#if folder && !folder.active}<p>{t("spaces.scratchpadPrimary", { name: primaryName })}</p>{/if}
+      {#if folder}<UnlockVault space={folder.space} />{/if}
       {#if folder?.state === "unrecognized"}<Button variant="neutral" onclick={trustFolder}>{t("notes.trust")}</Button>{/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <Button variant="neutral" onclick={chooseFolder}>{t("notes.choose")}</Button>
+      <!-- Choosing changes the active space's folder: only when that is where the Scratchpad is. -->
+      {#if !folder || folder.active}<Button variant="neutral" onclick={chooseFolder}>{t("notes.choose")}</Button>{/if}
     </div>
   {/if}
 </section>

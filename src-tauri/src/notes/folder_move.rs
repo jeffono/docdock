@@ -152,6 +152,7 @@ pub fn move_folder(
         crate::floating::notes_changed_requested(
             Some(root.to_path_buf()),
             vec![(from.to_owned(), to.to_owned())],
+            folder_choices(),
         );
     }
     moved

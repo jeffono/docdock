@@ -16,6 +16,9 @@ use crate::notes::Availability;
 #[derive(Clone, Default, serde::Serialize)]
 struct Changes {
     renames: Vec<(String, String)>,
+    /// The folder choices counted when the folder they are about was in use: the UI drops a notice
+    /// about a folder chosen before the one it shows (`folder-state.ts`).
+    chosen: u64,
 }
 
 pub const EVENT: &str = "notes-changed";
@@ -31,6 +34,9 @@ const POLL: Duration = Duration::from_secs(2);
 
 /// The folder being watched. Dropping the watcher closes its channel, which ends its thread.
 static WATCHING: Mutex<Option<(PathBuf, RecommendedWatcher)>> = Mutex::new(None);
+/// The primary space's folder while another space is active: only its Scratchpad is watched there
+/// (decision 0017), never its notes.
+static SCRATCHPAD: Mutex<Option<(PathBuf, RecommendedWatcher)>> = Mutex::new(None);
 
 /// Starts watching `root` unless it is already watched. A failure only means no live updates.
 pub fn ensure(app: &AppHandle, root: &Path) {
@@ -48,12 +54,20 @@ pub fn ensure(app: &AppHandle, root: &Path) {
 
 /// Tells the UI that the app itself changed the folder, as the watcher would.
 pub fn notify(app: &AppHandle) {
-    emit(app, Changes::default(), None);
+    let changes = Changes {
+        chosen: crate::notes::folder_choices(),
+        ..Changes::default()
+    };
+    emit(app, changes, None);
 }
 /// `root` is the folder the watcher saw `changes` in; the app's own notices carry no renames.
 fn emit(app: &AppHandle, changes: Changes, root: Option<&Path>) {
     // Post-its show notes too: they follow renames in their own folder and read their notes again.
-    crate::floating::notes_changed_requested(root.map(Path::to_owned), changes.renames.clone());
+    crate::floating::notes_changed_requested(
+        root.map(Path::to_owned),
+        changes.renames.clone(),
+        changes.chosen,
+    );
     if let Err(error) = app.emit_to("main", EVENT, changes) {
         eprintln!("[watch] failed to notify the UI: {error}");
     }
@@ -70,22 +84,63 @@ pub fn stop() {
     *WATCHING.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// Watches the Scratchpad in `root`, the primary space's folder, unless it is already watched; `None`
+/// stops it, as when the primary space is the active one or is away. Whether a new watch started,
+/// which may have missed a change.
+pub fn scratchpad(app: &AppHandle, root: Option<&Path>) -> bool {
+    let mut watching = SCRATCHPAD.lock().unwrap_or_else(|e| e.into_inner());
+    if watching.as_ref().map(|(path, _)| path.as_path()) == root {
+        return false;
+    }
+    *watching = None;
+    let Some(root) = root else {
+        return false;
+    };
+    match start_scratchpad(app.clone(), root) {
+        Ok(watcher) => {
+            *watching = Some((root.to_owned(), watcher));
+            true
+        }
+        Err(_) => {
+            eprintln!("[watch] failed to watch the scratchpad");
+            false
+        }
+    }
+}
+
 /// Tells the UI when the folder in use leaves or returns, so it forgets the notes or reopens them. On
 /// leaving, the watch stops, so the next listing starts a new one, and the deleted notes kept for Undo
 /// are forgotten. A different folder is the picker's change, which the UI already follows.
 pub fn monitor(app: AppHandle) {
     thread::spawn(move || {
         let mut last = crate::notes::folder_state(&app);
+        let mut last_primary = crate::notes::other_primary_state(&app);
         loop {
             thread::sleep(POLL);
+            // The primary space, when it is not the active one, holds the Scratchpad: its leaving
+            // and returning matter as much, and a watch started now may have missed a change.
+            let primary = crate::notes::other_primary_state(&app);
+            let here = primary
+                .as_ref()
+                .filter(|(_, state)| *state == Availability::Available);
+            if scratchpad(&app, here.map(|(path, _)| path.as_path())) || primary != last_primary {
+                emit_scratchpad(&app);
+            }
+            last_primary = primary;
+            let observed = crate::notes::folder_choices();
             let now = crate::notes::folder_state(&app);
-            let left_or_returned = matches!((&last, &now), (Some((a, was)), Some((b, is)))
-                if a == b && was != is);
-            if left_or_returned {
-                if now
-                    .as_ref()
-                    .is_some_and(|(_, state)| *state != Availability::Available)
-                {
+            let change = transition(last.as_ref(), now.as_ref());
+            // Applied only if no choice came since the state was read, under the lock a choice
+            // waits for: a switch meanwhile would have its new folder's watch and windows undone.
+            let applying = change
+                .as_ref()
+                .and_then(|_| crate::notes::issued(observed).ok());
+            if change.is_some() && applying.is_none() {
+                last = None;
+                continue;
+            }
+            if let Some(change) = change {
+                if change == Transition::Left {
                     stop();
                     crate::notes::forget_unavailable();
                     // The preview and floating windows show note images, which must not outlive
@@ -98,6 +153,7 @@ pub fn monitor(app: AppHandle) {
                 notify(&app);
                 emit_scratchpad(&app);
             }
+            drop(applying);
             last = now;
         }
     });
@@ -108,12 +164,17 @@ fn start(app: AppHandle, root: &Path) -> notify::Result<RecommendedWatcher> {
     let mut watcher = notify::recommended_watcher(sender)?;
     watcher.watch(root, RecursiveMode::Recursive)?;
     let root = root.to_owned();
+    // Started by a listing under `SAVING` with no choice since it opened the folder (`list_for`).
+    let chosen = crate::notes::folder_choices();
     thread::spawn(move || {
         let mut from: Option<(PathBuf, Option<usize>)> = None;
         while let Ok(first) = events.recv() {
             let mut changed = matters(&root, &first);
             let mut scratchpad = scratchpad_matters(&root, &first);
-            let mut payload = Changes::default();
+            let mut payload = Changes {
+                chosen,
+                ..Changes::default()
+            };
             collect_renames(&root, &first, &mut from, &mut payload);
             let started = Instant::now();
             while started.elapsed() < MAX_WAIT {
@@ -127,10 +188,68 @@ fn start(app: AppHandle, root: &Path) -> notify::Result<RecommendedWatcher> {
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
             }
+            // Events still flushing after another folder was chosen name that folder's notes,
+            // not the ones shown now; the choice already rereads everything.
+            if !crate::notes::is_configured_folder(&app, &root) {
+                continue;
+            }
             if changed {
                 emit(&app, payload, Some(&root));
             }
             if scratchpad {
+                emit_scratchpad(&app);
+            }
+        }
+    });
+    Ok(watcher)
+}
+
+#[derive(Debug, PartialEq)]
+enum Transition {
+    Left,
+    Returned,
+}
+/// What the folder in use did between two polls. The same folder changing state left or returned.
+/// Another folder, or the first one, is a choice, which the UI already follows, unless it is already
+/// away: it may have left right after the choice, before this poll saw it, with its notes and
+/// windows already open.
+fn transition(
+    last: Option<&(PathBuf, Availability)>,
+    now: Option<&(PathBuf, Availability)>,
+) -> Option<Transition> {
+    let (at, is) = now?;
+    let away = *is != Availability::Available;
+    let Some((_, was)) = last.filter(|(was_at, _)| was_at == at) else {
+        return away.then_some(Transition::Left);
+    };
+    (was != is).then_some(if away {
+        Transition::Left
+    } else {
+        Transition::Returned
+    })
+}
+
+/// Only `.docdock` of `root`, not recursively: the notes there are not the active space's.
+fn start_scratchpad(app: AppHandle, root: &Path) -> notify::Result<RecommendedWatcher> {
+    let (sender, events) = mpsc::channel();
+    let mut watcher = notify::recommended_watcher(sender)?;
+    watcher.watch(
+        &crate::notes::derived_dir(root),
+        RecursiveMode::NonRecursive,
+    )?;
+    let root = root.to_owned();
+    thread::spawn(move || {
+        while let Ok(first) = events.recv() {
+            let mut changed = scratchpad_matters(&root, &first);
+            let started = Instant::now();
+            while started.elapsed() < MAX_WAIT {
+                match events.recv_timeout(QUIET) {
+                    Ok(event) => changed |= scratchpad_matters(&root, &event),
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            if changed {
                 emit_scratchpad(&app);
             }
         }
@@ -285,6 +404,26 @@ mod tests {
                 ("sub/b.md".into(), "c.MD".into())
             ]
         );
+    }
+
+    // Catches a space switched to, whose vault locked before the next poll, staying shown with
+    // its floating windows because the poll compared it with the space before.
+    #[test]
+    fn a_folder_away_right_after_a_choice_counts_as_left() {
+        use Availability::*;
+        let at = |path: &str, state| Some((PathBuf::from(path), state));
+        let (a, b) = (at("A:/", Available), at("B:/", Unavailable));
+        assert_eq!(transition(a.as_ref(), b.as_ref()), Some(Transition::Left));
+        let b_up = at("B:/", Available);
+        assert_eq!(transition(a.as_ref(), b_up.as_ref()), None);
+        assert_eq!(
+            transition(b.as_ref(), b_up.as_ref()),
+            Some(Transition::Returned)
+        );
+        assert_eq!(transition(b.as_ref(), b.as_ref()), None);
+        // The first folder chosen, away before the first poll that sees it.
+        assert_eq!(transition(None, b.as_ref()), Some(Transition::Left));
+        assert_eq!(transition(None, b_up.as_ref()), None);
     }
 
     #[test]

@@ -313,6 +313,19 @@ describe("FolderIndex", () => {
     expect(paths(folder.index, "alpha")).toEqual([]);
     expect(paths(folder.index, "beta")).toEqual(["a.md"]);
   });
+
+  test("the new folder's sync does not wait for a read of the previous one that hangs", async () => {
+    const listed: Listed[] = [{ path: "a.md", name: "a", modified: 1 }];
+    let calls = 0;
+    const folder = new FolderIndex(async (p) => {
+      if (calls++ === 0) await new Promise(() => {});
+      return p.map((path) => ({ path, text: "beta", modified: 1 }));
+    });
+    void folder.sync(listed);
+    folder.reset();
+    await folder.sync(listed);
+    expect(paths(folder.index, "beta")).toEqual(["a.md"]);
+  });
 });
 
 test("tag filters require every complete frontmatter tag along with free text", async () => {

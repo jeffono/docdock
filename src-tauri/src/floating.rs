@@ -901,8 +901,9 @@ enum Message {
     /// Save what is waiting now, then answer.
     Flush(Sender<()>),
     /// Something in the notes folder changed: post-its of the folder the watcher saw at the path
-    /// follow the renames it saw there, then every post-it reads its note again.
-    NotesChanged(Option<std::path::PathBuf>, Vec<(String, String)>),
+    /// follow the renames it saw there, then every post-it reads its note again. With the folder
+    /// choices counted when that folder was in use.
+    NotesChanged(Option<std::path::PathBuf>, Vec<(String, String)>, u64),
 }
 
 fn send(message: Message) {
@@ -994,8 +995,8 @@ impl Worker {
                 self.save();
                 let _ = done.send(());
             }
-            Message::NotesChanged(root, renames) => {
-                notes_changed(&self.app, root.as_deref(), &renames);
+            Message::NotesChanged(root, renames, chosen) => {
+                notes_changed(&self.app, root.as_deref(), &renames, chosen);
             }
         }
     }
@@ -2395,8 +2396,12 @@ pub fn release_edits(hold: Hold) {
 
 /// Something in the notes folder changed, `renames` among it as the watcher saw them in `root`
 /// (`None` for the app's own notices): tells the worker, since this may run on the main thread.
-pub fn notes_changed_requested(root: Option<std::path::PathBuf>, renames: Vec<(String, String)>) {
-    send(Message::NotesChanged(root, renames));
+pub fn notes_changed_requested(
+    root: Option<std::path::PathBuf>,
+    renames: Vec<(String, String)>,
+    chosen: u64,
+) {
+    send(Message::NotesChanged(root, renames, chosen));
 }
 
 /// The path a note or image at `path` ends at after `renames`, in the order they happened: a chain
@@ -2416,7 +2421,18 @@ fn renamed(path: &str, renames: &[(String, String)]) -> Option<String> {
 
 /// Post-its of a renamed note in `root` follow it, each saved by its id in the folder it opened
 /// on, and every post-it reads its note again (`Registry::follow_renames`).
-fn notes_changed(app: &AppHandle, root: Option<&std::path::Path>, renames: &[(String, String)]) {
+fn notes_changed(
+    app: &AppHandle,
+    root: Option<&std::path::Path>,
+    renames: &[(String, String)],
+    chosen: u64,
+) {
+    // A notice about the folder before a choice, as from a watcher still flushing, names its notes,
+    // not those of the folder now, even one at the same path; held until applied, so no choice
+    // comes between (`notes::issued`).
+    let Ok(_issued) = crate::notes::issued(chosen) else {
+        return;
+    };
     // Before the registry, which is never held while reading the settings.
     let in_panel = root.is_some_and(|root| crate::notes::is_configured_folder(app, root));
     let moved = registry().follow_renames(root, in_panel, renames);

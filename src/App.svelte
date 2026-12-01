@@ -386,6 +386,19 @@ async function togglePreferences() {
   return true;
 }
 
+/** A primary space change (0017): the Scratchpad saves first and reads the new primary's file after. */
+async function switchScratchpad(change: () => Promise<void>): Promise<boolean> {
+  if (!(await scratchpad.prepareFolderSwitch())) return false;
+  try {
+    await change();
+    // Held read-only until the new primary's text is in: typing before would edit the old one's.
+    await scratchpad.reloadFolder();
+  } finally {
+    scratchpad.finishFolderSwitch();
+  }
+  return true;
+}
+
 async function promoteFromScratchpad(
   content: string,
   afterCreate: () => Promise<void>,
@@ -501,8 +514,6 @@ function togglePin() {
   }}
 />
 
-<ShortcutSheet bind:this={shortcutSheet} />
-
 {#if tab}<EdgeTab shape={tab} side={focus.side} focused={focus.focused} {pinned} />{/if}
 <main
   class="panel"
@@ -510,6 +521,8 @@ function togglePin() {
   style:--tab-depth={tab ? `${tab.depth}px` : undefined}
   bind:clientWidth={width}
 >
+  <!-- Inside the panel, whose frame variables keep the sheet to it. -->
+  <ShortcutSheet bind:this={shortcutSheet} />
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="resize"
@@ -552,11 +565,12 @@ function togglePin() {
       {#snippet actions()}<IconButton quiet icon="x" label={t("search.close")} onclick={dismissActivationNotice} />{/snippet}
     </Notice>
   {/if}
-  {#if preferences}<Preferences side={focus.side} {width} choose={() => notes.choose()} />{/if}
+  {#if preferences}<Preferences side={focus.side} {width} choose={() => notes.choose()} switchScratchpad={switchScratchpad} />{/if}
   <Scratchpad
     bind:this={scratchpad}
     active={!preferences && activeTab === "scratchpad"}
     choose={() => notes.choose()}
+    exclusive={(run) => notes.exclusive(run)}
     onfoldertrusted={() => notes.reloadFolderState()}
     onpromote={promoteFromScratchpad}
     onopenpage={(url) => notes.openUrl(url)}

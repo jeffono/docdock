@@ -40,11 +40,15 @@ every command into a multi-root architecture.
 - **On-demand, stateless cross-space search:**
   - Non-active spaces are never watched or indexed persistently in memory.
   - Cross-space search runs only on explicit user action during a search (e.g. a quiet footer action
-    "Search other spaces" or toggle), in Rust off the main thread.
-  - For each non-active space, Rust checks availability and `folder_id` (`identity`) before reading,
-    applies the same query rules and `MAX_NOTE_BYTES` / `read_resolved` safety checks, returns only
-    lightweight matches (`spaceId`, `spaceName`, `path`, `title`, `snippet`, `modified`), and drops
-    all read note text immediately after answering.
+    "Search other spaces" or toggle). Rust reads off the main thread; the UI matches.
+  - For each non-active space, Rust checks availability and `folder_id` (`identity`) before reading
+    and reads with the same `MAX_NOTE_BYTES` / `read_resolved` safety checks. It hands the texts to
+    the UI in one answer, holding nothing afterwards. The UI applies the existing query rules
+    (`query.ts`, `search.ts`), keeps only lightweight matches (`spaceId`, `spaceName`, `path`,
+    `title`, `snippet`, `modified`) and drops the texts at once. Revised before implementation: the
+    query rules exist only in TypeScript, and a second implementation in Rust would drift from them;
+    the texts of an available, verified space briefly reach the same webview that already holds the
+    active space's texts, while a locked space is still never read.
   - Spaces that are locked, missing, unavailable or unrecognized are reported explicitly in the
     result footer as **not searched** (naming each skipped space), so the user is never misled into
     thinking search covered everything.

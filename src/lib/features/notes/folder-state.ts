@@ -30,3 +30,12 @@ export function folderAction(
   if (shown === "available") return "reload";
   return editing ? "resume" : "open";
 }
+
+/**
+ * A notice about the notes folder is stale when it was produced for a folder chosen before the one
+ * shown (`chosen` below `shown`): a watcher still flushing after a space switch names notes of the
+ * folder before, which must not touch the list. A notice without a count is the panel's own.
+ */
+export function staleNotice(chosen: number | undefined, shown: number): boolean {
+  return chosen !== undefined && chosen < shown;
+}

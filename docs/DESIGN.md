@@ -126,7 +126,10 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
   wheel over the top bar switches tabs even while the panel is unfocused (without taking focus).
   A continuous gesture stops at Clipboard going forward and Notes going backward. Entering
   Browser from either stop takes a new gesture after 250 ms without scrolling.
-- **Second bar:** the same search field and "+" action in both modes. In Browser a quiet shield sits
+- **Second bar:** the same search field and "+" action in both modes. In Notes, with two or more
+  spaces, a quiet switcher left of the field shows the active space's name (cut with an ellipsis)
+  and a chevron; it opens a menu of the spaces in their order, the active one checked, each with its
+  Alt+1…9 shortcut. Choosing one leaves the editor through its save guard, as choosing a folder does. Until the switch ends, the list stays as it was but takes no input, and the switch waits for what is under way (a delete, a move, a held drag is cancelled); nothing new opens meanwhile. In Browser a quiet shield sits
   left of the address field, its icon at the bar's content edge.
 - **Shield:** shield means content blocking on, shield-off allowed. One click toggles the whole
   registrable site and reloads the page, without a popover. The tooltip names the site and state.
@@ -245,6 +248,14 @@ notes differ only in section and starting state.
   stays as the only card, with a notice that the text is saved when the folder is back, and Discard my
   changes; Preferences shows the same sentence under the path. With a vault file configured, these
   places also offer Unlock.
+- **Other spaces:** with two or more spaces, a search ends with the quiet text button "Search other
+  spaces" (after the archived results button, reached with the arrows), which reads "Searching other
+  spaces…" meanwhile. Matches then follow under one section heading per space, named after it, in
+  the spaces' order: one-line rows with the folder muted before the title and the snippet below,
+  muted with highlights; "No matches in other spaces." when none. A muted line names the spaces not
+  searched and why (unavailable or locked, folder not found, not the folder chosen). Changing the
+  query drops them. Click or Enter switches to the match's space as the switcher does, then expands
+  the note there.
 - **Web pins:** one-line cards in Pinned: link label as title, host as secondary text, no chevron or
   preview. Click or Enter opens the page in the panel; the bookmark removes it. New pages are saved as
   notes instead.
@@ -402,6 +413,8 @@ notes differ only in section and starting state.
 | Ctrl+E                    | Toggle editing on the selected card                                                                         |
 | F2                        | Rename the selected card                                                                                    |
 | Ctrl+F                    | Focus the search bar and select its text; the editor finds in the note first                                |
+| Ctrl+Shift+K              | Open the space switcher (two or more spaces); outside the editor                                            |
+| Alt+1…9                   | Switch to the space at that position                                                                        |
 | Esc                       | Leave editing; next, return to the bar and select its text; from the bar, close                             |
 | Ctrl+Alt+Space (default)  | Open and go to the search bar with its text selected; from the search bar, close                            |
 
@@ -521,8 +534,13 @@ notes differ only in section and starting state.
 ## Scratchpad
 
 A dedicated tab for drafting prompts and messages before pasting elsewhere, backed by
-`.docdock/scratchpad.md` inside the notes folder (excluded from the note list, with atomic saves,
-conflict handling, exit gate and vault protection).
+`.docdock/scratchpad.md` inside the primary space's folder, whichever space is active (excluded from
+the note list, with atomic saves, conflict handling, exit gate and vault protection).
+
+- **Primary space away:** the usual unavailable, missing or unrecognized state with the primary's
+  path, Unlock for its vault file and "Use this folder" when unrecognized. While another space is
+  active it adds "The Scratchpad is saved in the primary space, Name. Change it in Preferences." and
+  offers no "Choose folder", which would change the active space's folder.
 
 - **Action bar:** quiet `Copy all` (switches briefly to `Copied`; writes through private clipboard),
   `Clear` (one undoable edit that leaves focus in the editor so Ctrl+Z restores it) and `Promote to
@@ -737,7 +755,7 @@ tab label.
   adding skipped editors and conflicts only when nonzero (a dismissible list notice or nearby status
   in General). The list notice is green with a check when nothing was skipped or conflicted, amber
   with an alert otherwise.
-- **General:** folder path and picker, optional vault file, note order, date grouping, relative dates, frontmatter date recording,
+- **General:** Spaces, note order, date grouping, relative dates, frontmatter date recording,
   closed note preview (`Off`, `Hover or focus` default, or `Alt + hover or focus` where mouse hover
   also works unfocused),
   "Web suggestions while searching notes" (off by default, with a hint that typed searches go to the
@@ -746,8 +764,22 @@ tab label.
   the top bar even when unfocused) and "Start with Windows". Side and startup mirror the tray, also
   while open; startup is read from Windows, disabled until read, and keeps showing the actual state
   after a failure.
-- **Vault file:** its path, or a short optional hint, with Choose file (filtered to `.cryptomator`) and
-  Clear. Unlock opens it in its app, where Cryptomator handles authentication, including Windows
+- **Spaces:** a hint (each space is a notes folder; Notes shows the active one, the Scratchpad is
+  saved in the primary one) and a second one on vaults (a space's folder inside a Cryptomator vault
+  takes its `vault.cryptomator` file, and Unlock opens a locked vault in Cryptomator), then one row
+  per space between lines: its name in a field (renamed on
+  Enter or leaving it; blank keeps the old name), quiet Move up, Move down and Remove; "Primary" and
+  "Active" tags in the selected style; the folder path; for the active space, the unavailable notice
+  and Unlock; the vault file, when chosen. Actions: Choose folder (active space only), Make primary,
+  Choose vault (optional) and Clear for the vault. Add space below picks a folder and adds it last without switching (a folder that is already a space, or a copy of one carrying its `.docdock/folder-id`, says "This folder is already a space."); with
+  no space yet, the hint and Choose folder instead. Remove is disabled for the active and primary
+  spaces (its tooltip says why) and asks first, saying the folder and notes stay. Make primary moves the space
+  first in the order, where Move down can still take it. It asks only when the current or new
+  primary may already hold a Scratchpad file, saying each space keeps its own and the Scratchpad will
+  show the new one's text, naming each space with its folder path and saying which one is
+  unavailable; nothing is moved or overwritten.
+- **Vault file:** per space, its path when chosen, with Choose vault (optional) (filtered to
+  `.cryptomator`) and Clear. Unlock opens it in its app, where Cryptomator handles authentication, including Windows
   Hello. A missing file shows a nearby error asking to choose it again. The folder returns without
   another action once unlocked.
 - **Appearance:** System, Light and Dark radio buttons, applied at once; the panel width, how to resize
