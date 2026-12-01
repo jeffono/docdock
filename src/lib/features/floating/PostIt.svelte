@@ -442,6 +442,7 @@ async function read() {
   const snapshot = { ...note, path: at };
   const fragment = await renderNote(note.text, at, {
     task: (offset) => void saveTask(snapshot, offset),
+    fences: true,
   });
   if (current !== reads) return;
   if (snapshot.version !== shown?.version) taskNotice = "";

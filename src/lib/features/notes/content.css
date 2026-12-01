@@ -123,6 +123,21 @@
   overflow-wrap: normal;
 }
 
+/* A plugin's drawing (a Mermaid diagram) replaces its fence's code block once drawn. The frame
+   takes no pointer input, so clicks, drags and the wheel act on the note around it. */
+.note-content .fence-frame iframe {
+  display: block;
+  inline-size: 100%;
+  block-size: 0;
+  margin: 0;
+  border: 0;
+  pointer-events: none;
+}
+
+.note-content .fence-frame:has(> pre[hidden]) {
+  margin: 0 0 var(--space-2);
+}
+
 .note-content :is(pre) :is(code, .inline-code) {
   padding: 0;
   background: transparent;

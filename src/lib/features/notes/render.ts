@@ -1,6 +1,8 @@
 // Reading view: notes rendered from the editor's own parser into a small element model, then into
 // DOM nodes. Note text only ever becomes text nodes or allowlisted attribute values; no HTML is parsed.
 import type { SyntaxNode } from "@lezer/common";
+import { fenceRenderer, MAX_SOURCE, type Manifest } from "../../plugins/contract";
+import { fenceFrame } from "../../plugins/host";
 import { attachmentKind, noteAssetUrl } from "./asset-url";
 import { codeLanguage, codeSpans } from "./code-colors";
 import { type Embed, fillEmbed } from "./embeds";
@@ -80,6 +82,8 @@ export type Content = Element | string;
 
 const el = (tag: Tag, attrs?: Attrs, children?: Content[]): Element => ({ tag, attrs, children });
 const formulas = new WeakMap<Element, { tex: string; displayMode: boolean }>();
+/** Code blocks a plugin can draw, when the view renders them (`renderNote`'s `fences`). */
+const fences = new WeakMap<Element, { plugin: Manifest; source: string }>();
 
 /**
  * Where an element's content comes from in the note, line breaks normalized as the editor counts
@@ -317,7 +321,10 @@ class Renderer {
         const fence = name === "FencedCode" ? this.slice(node.from, node.to).indexOf("\n") : -1;
         const from =
           name === "FencedCode" ? (fence < 0 ? node.to : node.from + fence + 1) : node.from;
-        return el("pre", {}, [this.at(el("code", {}, children), from, node.to)]);
+        const block = el("pre", {}, [this.at(el("code", {}, children), from, node.to)]);
+        const plugin = info && fenceRenderer(this.slice(info.from, info.to));
+        if (plugin && text.length <= MAX_SOURCE) fences.set(block, { plugin, source: text });
+        return block;
       }
       case "HorizontalRule":
         return el("hr");
@@ -633,9 +640,18 @@ function push(out: Content[], item: Content) {
 
 export type TaskClick = (offset: number) => void;
 type MathRender = typeof import("./math").renderMath;
+type FenceFrame = typeof fenceFrame;
 
-/** Builds DOM nodes from the model, delegating only formula contents to the MathML renderer. */
-function toDom(content: Content[], task?: TaskClick, math?: MathRender): DocumentFragment {
+/**
+ * Builds DOM nodes from the model, delegating only formula contents to the MathML renderer and,
+ * given `frame`, fences a plugin draws to sandboxed frames around their code blocks.
+ */
+function toDom(
+  content: Content[],
+  task?: TaskClick,
+  math?: MathRender,
+  frame?: FenceFrame,
+): DocumentFragment {
   const doc = document;
   const fragment = doc.createDocumentFragment();
   for (const item of content) {
@@ -680,9 +696,10 @@ function toDom(content: Content[], task?: TaskClick, math?: MathRender): Documen
     }
     const formula = formulas.get(item);
     if ((!formula || !math?.(node, formula)) && item.children)
-      node.append(toDom(item.children, task, math));
+      node.append(toDom(item.children, task, math, frame));
     if (item.embed) fillEmbed(node, item.embed);
-    fragment.append(node);
+    const fence = frame && fences.get(item);
+    fragment.append(fence ? frame(fence.plugin, fence.source, node) : node);
   }
   return fragment;
 }
@@ -720,11 +737,18 @@ export function replaceReading(element: HTMLElement, fragment: DocumentFragment)
   nextFocus?.focus({ preventScroll: true });
 }
 
-/** A note that cannot be rendered still shows its text. */
+/**
+ * A note that cannot be rendered still shows its text. `fences` draws the code fences a plugin
+ * renders (Mermaid) in sandboxed frames; other views keep them as code.
+ */
 export async function renderNote(
   text: string,
   note: string | null,
-  { task, imagesOnly = false }: { task?: TaskClick; imagesOnly?: boolean } = {},
+  {
+    task,
+    imagesOnly = false,
+    fences = false,
+  }: { task?: TaskClick; imagesOnly?: boolean; fences?: boolean } = {},
 ): Promise<DocumentFragment> {
   try {
     const loads: Promise<unknown>[] = [];
@@ -748,7 +772,12 @@ export async function renderNote(
     // A failed chunk must not hide the note, including other successfully loaded grammars.
     await Promise.allSettled(loads);
     const renderer = await math?.catch(() => undefined);
-    return toDom(noteModel(source, note, imagesOnly), task, renderer?.renderMath);
+    return toDom(
+      noteModel(source, note, imagesOnly),
+      task,
+      renderer?.renderMath,
+      fences ? fenceFrame : undefined,
+    );
   } catch (error) {
     console.error(error);
     return toDom([el("p", { class: "raw" }, [text])]);

@@ -704,6 +704,15 @@ writing history to disk.
 - Code: inline code and blocks use the recessed `--color-bg` with `--radius-sm`; inline code has
   `--space-1` at each side; blocks have `--space-2` vertical and `--space-3` horizontal padding and a
   `--color-line` border. The editor frames code lines, fences included while visible, as one block.
+- Mermaid diagrams (a ` ```mermaid ` fence) draw in the expanded note and in post-its, centered,
+  scaled down to the note's width and as tall as they need, on the note's own background. They
+  use only neutral tokens, in both themes and redrawn when the theme changes: nodes `--color-bg`
+  with `--color-muted` borders, lines and arrows `--color-muted`, text `--color-fg` in
+  `--font-sans`, alternate fills `--color-selected`, groups and label backgrounds
+  `--color-surface` with `--color-line` borders, and notes in the warning tints; no accent,
+  shadows or gradients. The fence shows as a code block until the diagram is drawn, and stays one
+  when it cannot be drawn. A diagram takes no clicks, selection or focus, and links inside it never
+  open. Compact cards, the side preview, the reader view and the editor show the fence as code.
 - Footnote references and labels are small raised text, references in accent; definitions are small
   muted text where they are written.
 - GitHub alerts show the English kind names without icons. Note, Tip and Important use the accent.

@@ -17,6 +17,8 @@ src/                     UI (Svelte 5 + Vite)
   lib/theme.svelte.ts    Theme setting applied as the root color scheme
   lib/features/<name>/   Components, state and tests: notes, scratchpad, clipboard, web, tab (edge tab),
                          preferences, image-preview, floating, tweak-panel (development builds only)
+  lib/plugins/           Plugin contract v0 (manifests, messages) and the host of sandboxed frames
+  sandbox/               Plugin frame code (Mermaid), built from `/sandbox/*.html` and never run in the UI
   lib/ui/                Generic visual components
   lib/styles/tokens.css  Colors, spacing and typography
 src-tauri/src/           Backend (Rust)
@@ -33,6 +35,7 @@ src-tauri/src/           Backend (Rust)
   tray.rs                Tray: icon, screen side, exit and Windows startup
   shortcut.rs            Global panel shortcut
   web.rs                 Web page window, with untrusted content
+  plugins.rs             `docdock-plugin` scheme: sandboxed plugin frames, their policy and checks
   blocking.rs            Content blocking in the page window: filter lists, engine and hiding scripts
   permissions.rs         Site permission requests of the page window: rules, remembered choices, waiting
   reader.rs              Reader view: the page's article as Markdown
@@ -692,6 +695,17 @@ shell. The drive path's directories stay held through dispatch and it must resol
 Non-image embeds in the side preview show their labels. The editing view keeps their Markdown
 source visible.
 
+**Code-fence renderers** ([0019](decisions/0019-plugins.md)): the model marks a fence whose language
+a built-in manifest lists (`lib/plugins/contract.ts`; only `mermaid`) when its source is within
+Mermaid's limit. Only the expanded panel card and post-its pass `fences` to `renderNote`; there
+`lib/plugins/host.ts` wraps the code block with an iframe (`sandbox="allow-scripts"`, no referrer,
+no tab stop, no pointer input) from `http://docdock-plugin.localhost/sandbox/<entry>`. On load the
+host posts the source; the frame answers sizes, which replace the code block, or an error, which
+removes the frame and keeps the block. Compact cards, the side preview and the reader keep code.
+The frame (`src/sandbox/mermaid.ts`) imports Mermaid lazily, draws with `securityLevel: "strict"`
+and the app's tokens resolved in its own document, redraws on a theme change and reports its height
+on resize. Vite builds it as a second page (`vite.config.js`); the UI's own page never loads it.
+
 **Note links** carry their relative Markdown destination as data on an inert reading anchor.
 `notePath` in `features/notes/links.ts` resolves it inside the notes folder and ignores its fragment.
 The panel matches the result against the current listing, ignoring case, and expands that card
@@ -734,13 +748,28 @@ never deletes the shared profile, which would erase website sessions.
 ## Untrusted content
 
 Decisions in [0004](decisions/0004-untrusted-content.md) (CSP, `main` navigation, `note-asset` and
-capabilities) and [0003](decisions/0003-panel-and-web-pages.md) (the page window).
+capabilities), [0003](decisions/0003-panel-and-web-pages.md) (the page window) and
+[0019](decisions/0019-plugins.md) (plugin frames).
 
 - **Local embeds:** Rust checks extensions on both sides of resolution. Only `main` and live post-its
   from the active folder can read CSV or dispatch PDF through IPC, or request playback media through
   `note-asset`. The image windows use the image-only part of the protocol. CSV and PDF have no
   protocol response.
 
+- **Plugin frames** (`plugins.rs`): the `docdock-plugin` scheme answers only `main` and live
+  post-its (`main_window::renders_plugins`), GET only. In production it serves `/sandbox/*.html` and
+  `/assets/*.js|css` that exist in the embedded build (the resolver would fall back to `index.html`);
+  in `tauri dev` it fetches the same path from Vite. Every answer, refusals included, carries
+  `Content-Security-Policy: sandbox allow-scripts; default-src 'none'`, scripts and styles only from
+  its own origin, `frame-ancestors` the UI origin, and `Access-Control-Allow-Origin: null` for the
+  opaque document's module scripts. The opaque origin is what keeps the frame off the IPC: Tauri
+  counts a registered scheme's origin as local, so a frame holding it would pass `by_window` as
+  `main`, while `Origin: null` fails to parse. A subframe's requests carry its WebView's label, so
+  `note-asset` also refuses requests with `Origin: null` or a plugin referrer
+  (`plugins::from_frame`); the frame's policy and `main`'s `frame-src` already keep it out. App
+  windows install `platform/guard.rs` with `plugins::frame_allowed`: subframes navigate only within
+  the plugin origin and no frame launches an external scheme. WebView2 runs initialization scripts
+  in subframes too, so the frozen prototype applies only when `window === window.top`.
 - **Page window IPC (as of Tauri 2.12.5):** Tauri injects its scripts into every WebView and frame, so
   pages see `window.ipc` and `__TAURI_INTERNALS__.invoke`, but every call fails: no capability names
   the `web` window, so the ACL rejects plugin and core commands and remote-origin app commands, and

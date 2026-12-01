@@ -1,0 +1,20 @@
+/* Plugin frames draw with the app's tokens, on a transparent page that is as tall as its content. */
+@import "../lib/styles/tokens.css";
+
+html,
+body {
+  height: auto;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  margin: 0;
+}
+
+#diagram svg {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  margin-inline: auto;
+}
