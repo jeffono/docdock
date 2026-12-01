@@ -2051,7 +2051,8 @@ pub fn begin_edit(app: &AppHandle, label: &str) -> Result<Option<Granted>, Error
             // What was read belongs to no window any more if the claim fell.
             with_live(label, |live| {
                 let kept = kept(live);
-                if kept && live.previous_focus.is_none() {
+                // A reading shortcut may have saved focus before the user switched apps.
+                if kept && (foreground != Some(live.raw) || live.previous_focus.is_none()) {
                     live.previous_focus =
                         handoff.or_else(|| foreground.filter(|&raw| raw != live.raw));
                 }
