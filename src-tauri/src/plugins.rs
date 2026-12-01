@@ -90,12 +90,44 @@ fn embedded(app: &AppHandle, path: &str) -> Option<(Vec<u8>, String)> {
     Some((asset.bytes, content_type(path).to_owned()))
 }
 
-/// In `tauri dev` the frame's files come from Vite, as the UI's do; only its origin is ever asked.
+/// What a frame loads from Vite in `tauri dev`: its documents and code, the Vite client and the
+/// prebundled dependencies (Mermaid's chunks), with Vite's plain cache-busting queries. Nothing
+/// else of the dev server, such as the UI's own modules or `/@fs/`, is reachable through the scheme.
+fn dev_route(path: &str, query: Option<&str>) -> bool {
+    const ROOTS: [&str; 4] = [
+        "/sandbox/",
+        "/src/sandbox/",
+        "/src/lib/plugins/",
+        "/node_modules/",
+    ];
+    let plain = |text: &str, extra: &[char]| {
+        text.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') || extra.contains(&c)
+        })
+    };
+    (path == "/@vite/client" || ROOTS.iter().any(|root| path.starts_with(root)))
+        && plain(path, &['/', '@'])
+        && !path.split('/').any(|segment| segment == "..")
+        && query.is_none_or(|query| plain(query, &['=', '&']))
+}
+
+/// In `tauri dev` the frame's files come from Vite, as the UI's do; only its origin is ever asked,
+/// and a redirect is never followed.
 fn from_dev_server(dev: &Url, request: &Request<Vec<u8>>) -> Option<(Vec<u8>, String)> {
-    let path = request.uri().path_and_query()?.as_str();
+    let uri = request.uri();
+    if !dev_route(uri.path(), uri.query()) {
+        return None;
+    }
+    let path = uri.path_and_query()?.as_str();
     let mut response = ureq::get(format!("{}{path}", dev.origin().ascii_serialization()))
+        .config()
+        .max_redirects(0)
+        .build()
         .call()
         .ok()?;
+    if response.status() != StatusCode::OK {
+        return None;
+    }
     let kind = response
         .headers()
         .get(CONTENT_TYPE)?
@@ -243,6 +275,35 @@ mod tests {
             "/assets/%2e%2e/index.js",
         ] {
             assert!(!bundled(path), "{path}");
+        }
+    }
+
+    /// Catches the dev proxy forwarding the UI's modules or any other dev server path to a frame.
+    #[test]
+    fn dev_serves_only_frame_routes() {
+        for (path, query) in [
+            ("/sandbox/mermaid.html", None),
+            ("/src/sandbox/mermaid.ts", None),
+            ("/src/sandbox/frame.css", Some("import")),
+            ("/src/lib/plugins/contract.ts", None),
+            ("/@vite/client", None),
+            ("/node_modules/.vite/deps/mermaid.js", Some("v=ef379c62")),
+        ] {
+            assert!(dev_route(path, query), "{path}");
+        }
+        for (path, query) in [
+            ("/", None),
+            ("/index.html", None),
+            ("/src/main.ts", None),
+            ("/src/lib/ipc.ts", None),
+            ("/@fs/C:/Users/x/notes/a.md", None),
+            ("/@vite/client/x", None),
+            ("/sandbox/../src/main.ts", None),
+            ("/src/sandbox/%2e%2e/main.ts", None),
+            ("/src/sandbox/a\\b.ts", None),
+            ("/sandbox/mermaid.html", Some("url=http://example.com/")),
+        ] {
+            assert!(!dev_route(path, query), "{path}");
         }
     }
 

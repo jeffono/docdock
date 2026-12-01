@@ -762,7 +762,9 @@ capabilities), [0003](decisions/0003-panel-and-web-pages.md) (the page window) a
 - **Plugin frames** (`plugins.rs`): the `docdock-plugin` scheme answers only `main` and live
   post-its (`main_window::renders_plugins`), GET only. In production it serves `/sandbox/*.html` and
   `/assets/*.js|css` that exist in the embedded build (the resolver would fall back to `index.html`);
-  in `tauri dev` it fetches the same path from Vite. Every answer, refusals included, carries
+  in `tauri dev` it fetches from Vite only the frame's routes (`plugins::dev_route`: the frame
+  documents and code, the Vite client and prebundled dependencies, plain queries), following no
+  redirect. Every answer, refusals included, carries
   `Content-Security-Policy: sandbox allow-scripts; default-src 'none'`, scripts and styles only from
   its own origin, `frame-ancestors` the UI origin, and `Access-Control-Allow-Origin: null` for the
   opaque document's module scripts. The opaque origin is what keeps the frame off the IPC: Tauri
