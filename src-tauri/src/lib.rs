@@ -20,6 +20,7 @@ mod paste_source;
 mod permissions;
 mod pinned;
 mod platform;
+mod plugins;
 mod preview;
 mod reader;
 mod screenshot;
@@ -257,6 +258,7 @@ pub fn run() {
                 .build(),
         )
         .register_asynchronous_uri_scheme_protocol(notes::ASSET_SCHEME, commands::note_asset)
+        .register_asynchronous_uri_scheme_protocol(plugins::SCHEME, commands::plugin_frame)
         .setup(|app| {
             #[cfg(debug_assertions)]
             dev::setup(app)?;

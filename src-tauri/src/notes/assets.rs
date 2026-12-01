@@ -216,7 +216,7 @@ pub(super) fn asset_response_for<Held>(
     playback: bool,
     request: &Request<Vec<u8>>,
 ) -> Response<Vec<u8>> {
-    if !main_window::reads_images(webview) {
+    if !main_window::reads_images(webview) || crate::plugins::from_frame(request.headers()) {
         return response(Vec::new(), StatusCode::FORBIDDEN);
     }
     let root = root();
@@ -465,6 +465,26 @@ mod tests {
             || panic!("must reject the request before opening the folder"),
             |_| None,
             false,
+            &request,
+        );
+        assert_eq!(result.status(), StatusCode::FORBIDDEN);
+    }
+
+    /// A plugin frame's request carries its window's label, so only its origin tells it apart.
+    #[test]
+    fn a_plugin_frame_asset_request_does_not_open_the_notes_folder() {
+        let request = Request::get("/image.png")
+            .header(
+                "Referer",
+                "http://docdock-plugin.localhost/sandbox/mermaid.html",
+            )
+            .body(Vec::new())
+            .unwrap();
+        let result = asset_response_for::<()>(
+            "main",
+            || panic!("must reject the request before opening the folder"),
+            |_| None,
+            true,
             &request,
         );
         assert_eq!(result.status(), StatusCode::FORBIDDEN);

@@ -2814,11 +2814,13 @@ mod tests {
         assert!(is_live(&label));
         assert!(crate::is_secondary_window(&label));
         assert!(crate::main_window::reads_images(&label));
+        assert!(crate::main_window::renders_plugins(&label));
         assert!(with_live(&label, |_| ()).is_ok());
         take(&label);
         assert!(!is_live(&label));
         assert!(!crate::is_secondary_window(&label));
         assert!(!crate::main_window::reads_images(&label));
+        assert!(!crate::main_window::renders_plugins(&label));
         assert!(with_live(&label, |_| ()).is_err());
         assert!(crate::is_secondary_window("image-preview"));
     }

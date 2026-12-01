@@ -16,7 +16,8 @@ scope, CSP does not prevent navigation and `tauri.conf.json` offers no per-windo
 - **SVG:** the original exclusion addressed scripts in SVG documents. The reader and image windows
   now load SVG only via `<img>`, where the browser disables scripts and external resources, and the
   SVG response carries `Content-Security-Policy: sandbox` to disable scripting in document contexts.
-  The app CSP still forbids objects and frames, and the navigation guard blocks leaving the UI.
+  The app CSP still forbids objects and allows frames only from the plugin origin
+  ([0019](0019-plugins.md)), and the navigation guard blocks leaving the UI.
 - **Playback:** only the panel and live post-its load local audio and video through native media
   elements. The protocol reads one bounded byte range per response, with 206 and `Content-Range` for
   a valid range and 416 for a malformed or unsatisfiable one. The main UI's `media-src` permits only
@@ -31,13 +32,18 @@ scope, CSP does not prevent navigation and `tauri.conf.json` offers no per-windo
   system to open it in the associated app.
 - **Remote images:** blocked by CSP for privacy.
 - **CSP:** `default-src 'none'`, with `'self'` for scripts, styles and images, `note-asset` for local
-  images and playback media, and IPC at `http://ipc.localhost`. No `'unsafe-inline'`,
+  images and playback media, IPC at `http://ipc.localhost` and `frame-src` only
+  `http://docdock-plugin.localhost` for sandboxed plugin frames ([0019](0019-plugins.md)); a test in
+  `plugins.rs` pins the whole policy. No `'unsafe-inline'`,
   `dangerousDisableAssetCspModification` or `devCsp`.
 - **Navigation:** `main` is created in `main_window.rs` with `create: false`, because only the builder
   accepts per-window rules. It navigates only within the UI origin, `http://tauri.localhost` in the
-  production build and `devUrl` in dev, and never opens another window.
-- **`Object.freeze(Object.prototype)`:** injected only in `main`. Tauri's `freezePrototype` runs in every
-  WebView and would break sites in the `web` window.
+  production build and `devUrl` in dev, and never opens another window. Its subframes navigate only
+  within the plugin origin and no frame launches an external scheme (`platform/guard.rs`).
+- **`Object.freeze(Object.prototype)`:** injected only in app windows, and applied only to their
+  top-level document: WebView2 also runs it in subframes, where it would break plugin frames
+  ([0019](0019-plugins.md)). Tauri's `freezePrototype` runs in every WebView and would break sites
+  in the `web` window.
 - **Capabilities:** `main` gets only the event permissions it uses (`listen`, `unlisten`,
   `emit_to`), not `core:default`; app commands need no permission and pass the `by_window` barrier.
   Secondary app windows have no capability and their own command list; see

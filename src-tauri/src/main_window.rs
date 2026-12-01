@@ -8,8 +8,19 @@ use tauri::{App, AppHandle, Url, WebviewWindow, WebviewWindowBuilder, Wry};
 use crate::error::Error;
 use crate::platform::edge::{self, Owner};
 
-/// Tauri's `freezePrototype` applies to every window and would break sites in `web`.
-const FREEZE_PROTOTYPE: &str = "Object.freeze(Object.prototype)";
+/// Tauri's `freezePrototype` applies to every window and would break sites in `web`. WebView2 runs
+/// initialization scripts in subframes too, and Mermaid in a plugin frame assigns to inherited
+/// properties, so only the window's own document is frozen.
+const FREEZE_PROTOTYPE: &str = "if (window === window.top) Object.freeze(Object.prototype)";
+
+/// Vite's URL in `tauri dev`, where the UI and plugin frames come from.
+pub fn dev_url(app: &AppHandle) -> Option<Url> {
+    app.config()
+        .build
+        .dev_url
+        .clone()
+        .filter(|_| tauri::is_dev())
+}
 
 /// In development the UI comes from Vite; in production, from the `tauri` protocol at this Windows URL.
 pub fn ui_url(dev_url: Option<&Url>) -> Url {
@@ -34,20 +45,20 @@ pub fn reads_images(label: &str) -> bool {
     label == "main" || is_secondary(label)
 }
 
+/// Windows whose reading view renders code fences in plugin frames: the panel and live post-its.
+pub fn renders_plugins(label: &str) -> bool {
+    label == "main" || crate::floating::is_live(label)
+}
+
 /// Builds an app window with the hardening every one shares: InPrivate, a frozen prototype, no
-/// navigation away from the UI, no new windows, no file drops, excluded from capture while still
-/// hidden and Edge's keys and menu items filtered.
+/// navigation away from the UI, subframes only from plugin frames, no new windows or external
+/// schemes, no file drops, excluded from capture while still hidden and Edge's keys and menu items
+/// filtered.
 pub fn app_window(
     app: &AppHandle,
     builder: WebviewWindowBuilder<'_, Wry, AppHandle>,
 ) -> Result<WebviewWindow, Error> {
-    let dev_url = app
-        .config()
-        .build
-        .dev_url
-        .clone()
-        .filter(|_| tauri::is_dev());
-    let ui = ui_url(dev_url.as_ref());
+    let ui = ui_url(dev_url(app).as_ref());
     let window = builder
         .theme(crate::notes::theme(app).native())
         // Notes arrive over IPC and must not become persistent browser site data.
@@ -61,6 +72,8 @@ pub fn app_window(
     crate::platform::exclude_from_capture(&window);
     let filtered = edge::filter(&window, Owner::Ui, None);
     destroy_on_error(&window, filtered)?;
+    let guarded = crate::platform::guard(&window, crate::plugins::frame_allowed);
+    destroy_on_error(&window, guarded)?;
     Ok(window)
 }
 
@@ -132,6 +145,16 @@ mod tests {
         for label in ["web", "tweak", "float-0", "image-preview-2", ""] {
             assert!(!reads_images(label), "{label}");
             assert!(!is_secondary(label), "{label}");
+        }
+    }
+
+    // Catches the page window, or the image preview that never renders fences, being served plugin
+    // frames. Live post-its are tested in `floating.rs`, since only Rust registers them.
+    #[test]
+    fn only_fence_rendering_windows_get_plugin_frames() {
+        assert!(renders_plugins("main"));
+        for label in ["web", "tweak", "image-preview", "float-0", "float-9", ""] {
+            assert!(!renders_plugins(label), "{label}");
         }
     }
 }
