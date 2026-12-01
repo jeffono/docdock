@@ -32,20 +32,24 @@ export function spaceAtKey(
   return id === spaces.active ? null : id;
 }
 
+export type PrimaryChange =
+  | { kind: "none" | "change" }
+  /** `unavailable`: the spaces of the two whose folder cannot be read, which the question names. */
+  | { kind: "ask"; unavailable: string[] };
+
 /**
  * How making `target` the primary space goes: `none` when it already is, `ask` when the current
  * primary or the target may hold a Scratchpad file (each keeps its own, and the Scratchpad shows the
- * target's), `change` otherwise.
+ * target's), `change` otherwise. `hasScratchpad` answers null for a folder it cannot read.
  */
 export async function primaryChange(
   spaces: Spaces,
   target: string,
-  hasScratchpad: (id: string) => Promise<boolean>,
-): Promise<"none" | "ask" | "change"> {
-  if (spaces.primary === target) return "none";
-  const [current, next] = await Promise.all([
-    spaces.primary ? hasScratchpad(spaces.primary) : false,
-    hasScratchpad(target),
-  ]);
-  return current || next ? "ask" : "change";
+  hasScratchpad: (id: string) => Promise<boolean | null>,
+): Promise<PrimaryChange> {
+  if (spaces.primary === target) return { kind: "none" };
+  const ids = spaces.primary ? [spaces.primary, target] : [target];
+  const found = await Promise.all(ids.map(hasScratchpad));
+  if (!found.some((has) => has !== false)) return { kind: "change" };
+  return { kind: "ask", unavailable: ids.filter((_, at) => found[at] === null) };
 }

@@ -1298,21 +1298,21 @@ fn remove_space_in(settings: &mut Settings, id: &str) -> Result<(), Error> {
 pub fn set_primary_space(app: &AppHandle, id: &str) -> Result<Spaces, Error> {
     // As a choice for the Scratchpad: never between a trust's check and its marker write.
     let _issued = ISSUED.write().unwrap_or_else(|e| e.into_inner());
-    edit(&config(app)?, |settings| {
-        settings.space(Which::Id(id)).ok_or(Error::UnknownSpace)?;
-        settings.primary_space_id = Some(id.to_owned());
-        Ok(())
-    })?;
+    edit(&config(app)?, |settings| set_primary_in(settings, id))?;
     spaces(app)
 }
-/// Whether the space `id` may hold a Scratchpad file, for the question before it becomes primary: a
-/// folder that cannot be read, or is not the one chosen, may.
-pub fn space_has_scratchpad(app: &AppHandle, id: &str) -> Result<bool, Error> {
-    Ok(
-        space_root(&config(app)?, Which::Id(id)).map_or(true, |root| {
-            exists(&root.join(DERIVED).join(SCRATCHPAD_FILE))
-        }),
-    )
+/// The new primary space goes first in the order; moving it later keeps it where it is put.
+fn set_primary_in(settings: &mut Settings, id: &str) -> Result<(), Error> {
+    move_space_in(settings, id, 0)?;
+    settings.primary_space_id = Some(id.to_owned());
+    Ok(())
+}
+/// Whether the space `id` holds a Scratchpad file, for the question before it becomes primary;
+/// `None` when its folder cannot be read or is not the one chosen, so it may.
+pub fn space_has_scratchpad(app: &AppHandle, id: &str) -> Result<Option<bool>, Error> {
+    Ok(space_root(&config(app)?, Which::Id(id))
+        .ok()
+        .map(|root| exists(&root.join(DERIVED).join(SCRATCHPAD_FILE))))
 }
 /// A note of a space other than the active one, for one cross-space search (decision 0017).
 #[derive(Serialize, Debug, PartialEq)]
@@ -8350,6 +8350,18 @@ otes",
         );
         assert!(!exists(&t.0.join("vault")));
         assert!(space_root(&settings, Which::Active).is_ok());
+    }
+    // Catches a new primary space left down the list instead of first.
+    #[test]
+    fn a_new_primary_space_goes_first() {
+        let t = Temp::new();
+        let (settings, _) = two_spaces(&t, &t.0.join("a"));
+        let mut s = load(&settings);
+        let second = s.spaces[1].id.clone();
+        assert_eq!(set_primary_in(&mut s, &second), Ok(()));
+        assert_eq!(s.spaces[0].id, second);
+        assert_eq!(s.primary_space_id.as_deref(), Some(second.as_str()));
+        assert_eq!(set_primary_in(&mut s, "nope"), Err(Error::UnknownSpace));
     }
     // Catches a removal touching the folder, or leaving no active or primary space behind.
     #[test]

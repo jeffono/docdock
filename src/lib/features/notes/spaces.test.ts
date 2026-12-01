@@ -43,20 +43,34 @@ describe("primaryChange", () => {
     (...ids: string[]) =>
     async (id: string) =>
       ids.includes(id);
+  const unreadable = (id: string) => async (asked: string) => (asked === id ? null : false);
 
   it("asks when only the current primary has a Scratchpad file", async () => {
-    expect(await primaryChange(spaces(2), "s2", has("s1"))).toBe("ask");
+    expect(await primaryChange(spaces(2), "s2", has("s1"))).toEqual({
+      kind: "ask",
+      unavailable: [],
+    });
   });
 
   it("asks when only the target has a Scratchpad file", async () => {
-    expect(await primaryChange(spaces(2), "s2", has("s2"))).toBe("ask");
+    expect(await primaryChange(spaces(2), "s2", has("s2"))).toEqual({
+      kind: "ask",
+      unavailable: [],
+    });
+  });
+
+  it("asks, naming it, when the current primary cannot be read", async () => {
+    expect(await primaryChange(spaces(2), "s2", unreadable("s1"))).toEqual({
+      kind: "ask",
+      unavailable: ["s1"],
+    });
   });
 
   it("changes without asking when neither has one", async () => {
-    expect(await primaryChange(spaces(2), "s2", has())).toBe("change");
+    expect(await primaryChange(spaces(2), "s2", has())).toEqual({ kind: "change" });
   });
 
   it("does nothing for the primary space itself", async () => {
-    expect(await primaryChange(spaces(2), "s1", has("s1"))).toBe("none");
+    expect(await primaryChange(spaces(2), "s1", has("s1"))).toEqual({ kind: "none" });
   });
 });

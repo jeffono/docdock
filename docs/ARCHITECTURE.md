@@ -380,7 +380,7 @@ at the first or the active space.
   text: it saves it first to the folder it was read from, or keeps it with its notice.
 - A primary change only changes `primary_space_id`: each folder keeps its own
   `.docdock/scratchpad.md`, none moved or overwritten. The UI saves the Scratchpad first and asks
-  when either space may hold one (`spaces_has_scratchpad`, true when it cannot tell).
+  when either space may hold one (`spaces_has_scratchpad`, null when it cannot tell, which the question names as unavailable).
 - Removing a space only forgets it; the active and primary spaces are refused (`spaceInUse`), as is
   adding a folder that is already a space, or a copy carrying another space's marker id
   (`spaceExists`).

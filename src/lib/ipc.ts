@@ -260,8 +260,9 @@ export const spacesMove = (id: string, index: number) =>
 /** Forgets the space; its folder stays untouched. Refused for the active and primary spaces. */
 export const spacesRemove = (id: string) => invoke<Spaces>("spaces_remove", { id });
 export const spacesSetPrimary = (id: string) => invoke<Spaces>("spaces_set_primary", { id });
-/** Whether the space may hold a Scratchpad file; true when its folder cannot be read. */
-export const spacesHasScratchpad = (id: string) => invoke<boolean>("spaces_has_scratchpad", { id });
+/** Whether the space holds a Scratchpad file; null when its folder cannot be read, so it may. */
+export const spacesHasScratchpad = (id: string) =>
+  invoke<boolean | null>("spaces_has_scratchpad", { id });
 /** Switches the active space; leave editors first, as for `notesChoose`. */
 export const spacesSwitch = (id: string) => invoke<ActiveFolder | null>("spaces_switch", { id });
 /**

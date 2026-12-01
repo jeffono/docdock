@@ -765,16 +765,20 @@ tab label.
   while open; startup is read from Windows, disabled until read, and keeps showing the actual state
   after a failure.
 - **Spaces:** a hint (each space is a notes folder; Notes shows the active one, the Scratchpad is
-  saved in the primary one), then one row per space between lines: its name in a field (renamed on
+  saved in the primary one) and a second one on vaults (a space's folder inside a Cryptomator vault
+  takes its `vault.cryptomator` file, and Unlock opens a locked vault in Cryptomator), then one row
+  per space between lines: its name in a field (renamed on
   Enter or leaving it; blank keeps the old name), quiet Move up, Move down and Remove; "Primary" and
   "Active" tags in the selected style; the folder path; for the active space, the unavailable notice
-  and Unlock; the vault file. Actions: Choose folder (active space only), Make primary, Choose file
-  and Clear for the vault. Add space below picks a folder and adds it last without switching (a folder that is already a space, or a copy of one carrying its `.docdock/folder-id`, says "This folder is already a space."); with
+  and Unlock; the vault file, when chosen. Actions: Choose folder (active space only), Make primary,
+  Choose vault (optional) and Clear for the vault. Add space below picks a folder and adds it last without switching (a folder that is already a space, or a copy of one carrying its `.docdock/folder-id`, says "This folder is already a space."); with
   no space yet, the hint and Choose folder instead. Remove is disabled for the active and primary
-  spaces (its tooltip says why) and asks first, saying the folder and notes stay. Make primary asks
-  only when the current or new primary may already hold a Scratchpad file, saying each space keeps
-  its own and the Scratchpad will show the new one's text; nothing is moved or overwritten.
-- **Vault file:** per space, its path, or a short optional hint, with Choose file (filtered to
+  spaces (its tooltip says why) and asks first, saying the folder and notes stay. Make primary moves the space
+  first in the order, where Move down can still take it. It asks only when the current or new
+  primary may already hold a Scratchpad file, saying each space keeps its own and the Scratchpad will
+  show the new one's text, naming each space with its folder path and saying which one is
+  unavailable; nothing is moved or overwritten.
+- **Vault file:** per space, its path when chosen, with Choose vault (optional) (filtered to
   `.cryptomator`) and Clear. Unlock opens it in its app, where Cryptomator handles authentication, including Windows
   Hello. A missing file shows a nearby error asking to choose it again. The folder returns without
   another action once unlocked.

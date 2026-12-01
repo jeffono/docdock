@@ -302,14 +302,20 @@ async function refreshFolder() {
 function makePrimary(space: Space) {
   return action(async () => {
     const how = await primaryChange($spaces, space.id, spacesHasScratchpad);
-    if (how === "none") return;
-    const current = $spaces.spaces.find(({ id }) => id === $spaces.primary)?.name ?? "";
-    const text = t("spaces.primaryConfirm", { name: space.name, current });
-    if (
-      how === "ask" &&
-      !(await confirm.ask(t("spaces.primaryTitle"), text, t("spaces.makePrimary")))
-    )
-      return;
+    if (how.kind === "none") return;
+    if (how.kind === "ask") {
+      const named = (id: string | null) => $spaces.spaces.find((each) => each.id === id);
+      // The path tells apart spaces whose folders share a name.
+      const where = (each?: Space) => (each ? `${each.name} (${each.folder})` : "");
+      const away = how.unavailable.map((id) =>
+        t("spaces.primaryUnavailable", { name: named(id)?.name ?? "" }),
+      );
+      const text = [
+        t("spaces.primaryConfirm", { name: where(space), current: where(named($spaces.primary)) }),
+        ...away,
+      ].join(" ");
+      if (!(await confirm.ask(t("spaces.primaryTitle"), text, t("spaces.makePrimary")))) return;
+    }
     const changed = await switchScratchpad(async () => {
       spaces.set(await spacesSetPrimary(space.id));
     });
@@ -430,6 +436,7 @@ onMount(() => {
           <Button variant="neutral" disabled={busy} onclick={() => action(async () => { error = (await choose()) ?? ""; await refreshFolder(); })}>{t("notes.choose")}</Button>
         {:else}
           <p>{t("spaces.hint")}</p>
+          <p>{t("vault.hint")}</p>
           <ul class="spaces">
             {#each $spaces.spaces as space, index (space.id)}
               {@const active = space.id === $spaces.active}
@@ -446,7 +453,7 @@ onMount(() => {
                 {/if}
                 <p class="path">{space.folder}</p>
                 {#if active && folder && folder.state !== "available"}<p role="alert">{t(folderNotice(folder.state))}</p><UnlockVault />{/if}
-                <p class="path">{t("vault.label")}: {space.vaultFile ?? t("vault.optional")}</p>
+                {#if space.vaultFile}<p class="path">{t("vault.label")}: {space.vaultFile}</p>{/if}
                 <div class="space-actions">
                   {#if active}<Button variant="neutral" disabled={busy} onclick={() => action(async () => { error = (await choose()) ?? ""; await refreshFolder(); })}>{t("notes.choose")}</Button>{/if}
                   {#if !primary}<Button variant="neutral" disabled={busy} onclick={() => makePrimary(space)}>{t("spaces.makePrimary")}</Button>{/if}

@@ -70,7 +70,7 @@ pub fn spaces_set_primary(app: AppHandle, id: String) -> Result<crate::notes::Sp
 }
 /// `async`: looking at an offline share can take seconds.
 #[tauri::command(async)]
-pub fn spaces_has_scratchpad(app: AppHandle, id: String) -> Result<bool, Error> {
+pub fn spaces_has_scratchpad(app: AppHandle, id: String) -> Result<Option<bool>, Error> {
     crate::notes::space_has_scratchpad(&app, &id)
 }
 /// Reads the notes of every other available, recognized space for one search; `async`, as reading

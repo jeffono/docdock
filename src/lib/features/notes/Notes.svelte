@@ -292,6 +292,8 @@ async function showSkipped(open: boolean) {
       ?.focus();
 }
 let folders = $state<string[]>([]);
+/** The folder shown was listed since the list was last forgotten, so an empty list means no notes. */
+let listed = $state(false);
 let error = $state("");
 let editing = $state(false);
 /** The side preview of thumbnails and any closed markdown note in the list. */
@@ -1064,6 +1066,7 @@ function forget() {
   notes = [];
   listing = { notes: [], skipped: [] };
   folders = [];
+  listed = false;
   removed = null;
   leftovers = [];
   contents = {};
@@ -1134,11 +1137,18 @@ async function relist(stale = () => false) {
   if (revision === collapseRevision) collapsedGroups = new Set(collapsed);
   listing = found;
   notes = [...found.notes, ...retained];
-  folders = folderLabels(
-    notes,
-    directories.filter((directory) => !isArchiveFolder(directory.path)),
-  );
-  await sync(found.notes, retained);
+  // Cards show once the index has the notes' text: folders shown before would stand empty meanwhile.
+  try {
+    await sync(found.notes, retained);
+  } finally {
+    if (!stale()) {
+      folders = folderLabels(
+        notes,
+        directories.filter((directory) => !isArchiveFolder(directory.path)),
+      );
+      listed = true;
+    }
+  }
 }
 
 async function restore(path: string) {
@@ -4761,7 +4771,7 @@ onMount(() => {
       {#each shownWebItems as entry (entry.key)}
         {@render webSuggestion(entry, true, true)}
       {/each}
-      {#if ready && !model.pinned.length && !notes.some((note) => !isPinnedList(note.path) && !isArchived(note.path)) && !query.trim()}<p class="message">{t("notes.emptyFolder")}</p>{/if}
+      {#if ready && listed && !model.pinned.length && !notes.some((note) => !isPinnedList(note.path) && !isArchived(note.path)) && !query.trim()}<p class="message">{t("notes.emptyFolder")}</p>{/if}
     </div>
   {:else}
     {#each shownWebItems as entry (entry.key)}

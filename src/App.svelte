@@ -514,8 +514,6 @@ function togglePin() {
   }}
 />
 
-<ShortcutSheet bind:this={shortcutSheet} />
-
 {#if tab}<EdgeTab shape={tab} side={focus.side} focused={focus.focused} {pinned} />{/if}
 <main
   class="panel"
@@ -523,6 +521,8 @@ function togglePin() {
   style:--tab-depth={tab ? `${tab.depth}px` : undefined}
   bind:clientWidth={width}
 >
+  <!-- Inside the panel, whose frame variables keep the sheet to it. -->
+  <ShortcutSheet bind:this={shortcutSheet} />
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="resize"

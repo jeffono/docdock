@@ -240,8 +240,9 @@ const en = {
   "notes.choose": "Choose folder",
   "notes.trust": "Use this folder",
   "vault.label": "Vault file",
-  "vault.optional": "Optional: choose a vault.cryptomator file to unlock your notes.",
-  "vault.choose": "Choose file",
+  "vault.hint":
+    "If a space's folder is inside a Cryptomator vault, choose the vault's vault.cryptomator file. When the vault is locked, the Unlock button opens it in Cryptomator.",
+  "vault.choose": "Choose vault (optional)",
   "vault.clear": "Clear",
   "vault.unlock": "Unlock",
   "spaces.label": "Spaces",
@@ -261,6 +262,7 @@ const en = {
   "spaces.primaryTitle": "Change the primary space",
   "spaces.primaryConfirm":
     "Each space keeps its own Scratchpad file, and none is moved or overwritten. The Scratchpad will show the text saved in {name}; the current text stays in {current}.",
+  "spaces.primaryUnavailable": "{name} is unavailable right now.",
   "spaces.switcher": "Space: {name}",
   "spaces.switcherTooltip": "Switch space (Ctrl+Shift+K, Alt+1…9)",
   "spaces.scratchpadPrimary":
@@ -841,8 +843,9 @@ const ptBR: Record<MessageKey, string> = {
   "notes.choose": "Escolher pasta",
   "notes.trust": "Usar esta pasta",
   "vault.label": "Arquivo do cofre",
-  "vault.optional": "Opcional: escolha um arquivo vault.cryptomator para desbloquear suas notas.",
-  "vault.choose": "Escolher arquivo",
+  "vault.hint":
+    "Se a pasta de um espaço estiver em um cofre do Cryptomator, escolha o arquivo vault.cryptomator desse cofre. Quando o cofre estiver bloqueado, o botão Desbloquear abre o cofre no Cryptomator.",
+  "vault.choose": "Escolher cofre (opcional)",
   "vault.clear": "Limpar",
   "vault.unlock": "Desbloquear",
   "spaces.label": "Espaços",
@@ -862,6 +865,7 @@ const ptBR: Record<MessageKey, string> = {
   "spaces.primaryTitle": "Trocar o espaço principal",
   "spaces.primaryConfirm":
     "Cada espaço tem seu próprio arquivo do Scratchpad, e nenhum é movido ou sobrescrito. O Scratchpad mostrará o texto salvo em {name}; o texto atual fica em {current}.",
+  "spaces.primaryUnavailable": "{name} está indisponível agora.",
   "spaces.switcher": "Espaço: {name}",
   "spaces.switcherTooltip": "Trocar de espaço (Ctrl+Shift+K, Alt+1…9)",
   "spaces.scratchpadPrimary":
