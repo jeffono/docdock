@@ -6,31 +6,6 @@ git history (`git log --merges`) and releases in the tags.
 
 ## In progress
 
-- M26 — Rich content and plugin boundary (standard to advanced, M–L), on branch `m26`. Order: part 1
-  (1a and 1b in parallel), review, then part 2.
-  1. Low-cost safe Markdown and local media (standard, S–M):
-     - 1a. Markdown syntax, all through `markdown.ts` for both views ([0007](decisions/0007-one-markdown-parser.md)):
-       `==highlight==` as `<mark>`; collapsible callouts with Obsidian's fold markers
-       (`> [!NOTE]-` closed, `> [!NOTE]+` open) as `<details>`/`<summary>`; MathML equations
-       (`$…$`, `$$…$$`) with Temml, built as DOM nodes, `trust` off; clickable task checkboxes in
-       the reading view of the panel and post-its (never the side preview), toggling only the
-       marker's bytes and saving with the displayed version, so an external change is never
-       overwritten.
-     - 1b. Local media through `note-asset` ([0004](decisions/0004-untrusted-content.md) updated):
-       SVG through `<img>` only, answered with `Content-Security-Policy: sandbox`; audio and video
-       (`<audio>`/`<video controls>`, HTTP `Range`, `media-src` in the CSP); local CSV as a bounded
-       table read as text; PDF as a card that opens it in the system app (validated command, only
-       `.pdf` inside the notes folder; `pdf.js` only if the card proves insufficient). The unused
-       attachment cleanup covers every new type.
-  2. Sandboxed renderers and plugin model v0 (advanced, M–L): record the plugin decision first,
-     locking only two invariants — never in-process plugin JS in `main` (protecting 0004 and 0009),
-     and every sensitive effect (allowlisted network, note access, local CLI execution) mediated by
-     Rust through explicit manifest permissions. Contract `v0` is internal and experimental: no
-     third-party loading yet. First extension point: code-fence renderers, with Mermaid built in,
-     rendering inside a sandboxed iframe with its own CSP without loosening `main`. Text actions
-     (translation, AI writing) and isolated widgets/tabs (tickers, usage monitors, task sync) come
-     only when a real use needs them.
-
 ## Next
 
 ## Later
@@ -41,7 +16,7 @@ git history (`git log --merges`) and releases in the tags.
   quick-added inside DocDock (already usable on Android via folder sync with Markor, Zettel Notes or
   Obsidian Mobile). Second, if native mobile reminders are still needed, add open-standard
   bidirectional sync — CalDAV (`VTODO`) or serverless DecSync + Tasks.org (F-Droid) over Syncthing —
-  rather than a proprietary cloud API (likely as a plugin once M26's boundary exists).
+  rather than a proprietary cloud API (likely as a plugin, see [0019](decisions/0019-plugins.md)).
 
 Reassess later, without a stage:
 
