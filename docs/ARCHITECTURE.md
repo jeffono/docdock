@@ -354,6 +354,22 @@ at the first or the active space.
   never holds up the new one's (`FolderIndex.reset`). A slow action delays the switch. The Scratchpad's trust runs the same way (`exclusive`). No space switch before the
   folder shown was first read, and a folder read answered before a later choice is dropped. Deletes
   also drop their answer once the folder left (`sameFolder`), which no drain covers.
+- **Kept spaces:** a switch keeps what the space left showed in memory (`SpaceCache` in
+  `features/notes/space-cache.ts`): its search index, listing, folders, collapsed groups, pinned
+  items and their texts, bound to its space id and the marker id `notes_folder` checked
+  (`ActiveFolder.folderId`). Taken right before the settings change, the index is a copy
+  (`FolderIndex.snapshot`), so a sync still running, which may read the folder after, never lands
+  in it. Switching back restores it only for an available folder with the same marker id, then
+  rereads the listing, pinned items and texts, and syncs the index, which rereads only notes whose
+  modified time changed; any other answer drops it. Inactive spaces are not watched, so a note
+  changed or deleted meanwhile shows stale until that reread. The UI names what it keeps
+  (`spaces_cached`); `watch::monitor` looks at each such folder at every poll, each on its own
+  thread (`watch::poll_cached`), and emits `space-cache-gone` once it is unavailable, missing or has
+  another marker, or when its look is still running at the next poll, as for an offline share; a
+  choice, a trust or a removal drops at once those the settings no longer record with that marker
+  (`watch::prune_cached`). The total is capped (`KEPT_LIMIT`, in characters) and the least recently
+  left space goes first. Nothing is kept on disk; the first open of each space after startup reads
+  it whole.
 - Every change of the active folder or the marker accepted for it (choosing, switching, trusting)
   is a choice: it takes `ISSUED` for writing, then `SAVING`, decides under them with the space id
   the user confirmed (`FolderChanged` if it is no longer that one), and counts in `CHOSEN`.

@@ -231,7 +231,12 @@ export type NotesFolder = { path: string; state: FolderState };
  * from its listing pass the count the action began under (`chosen`), and Rust refuses them with
  * `folderChanged` once another folder or space was chosen, as by a switch that came in between.
  */
-export type ActiveFolder = NotesFolder & { choices: number };
+export type ActiveFolder = NotesFolder & {
+  choices: number;
+  /** The active space, and the marker id its folder was checked against while available. */
+  space: string;
+  folderId: string | null;
+};
 /** `modified` is in ms since the Unix epoch; 0 if unknown. */
 export type Note = { path: string; name: string; modified: number; created: number };
 export const notesFolder = () => invoke<ActiveFolder | null>("notes_folder");
@@ -265,6 +270,14 @@ export const spacesHasScratchpad = (id: string) =>
   invoke<boolean | null>("spaces_has_scratchpad", { id });
 /** Switches the active space; leave editors first, as for `notesChoose`. */
 export const spacesSwitch = (id: string) => invoke<ActiveFolder | null>("spaces_switch", { id });
+/** A space whose notes the UI keeps in memory while another is active, bound to its marker id. */
+export type CachedSpace = { space: string; folderId: string };
+/** Names every space kept in memory; Rust then looks at each folder at every availability poll. */
+export const spacesCached = (cached: CachedSpace[]) => invoke<void>("spaces_cached", { cached });
+/** A space kept in memory is no longer there as it was: unavailable, missing, unrecognized,
+ * removed, or its folder trusted again. Its notes must go at once (decision 0009). */
+export const onSpaceCacheGone = (handler: (cached: CachedSpace) => void): Promise<UnlistenFn> =>
+  listen<CachedSpace>("space-cache-gone", (event) => handler(event.payload));
 /**
  * `skipped`: subfolders that could not be read, relative with `/`. Notes in them may be left out, or
  * only some listed: their absence does not mean they are gone.

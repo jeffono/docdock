@@ -210,6 +210,14 @@ export function renameEntries(index: SearchIndex, renames: [string, string][]) {
   }
 }
 
+/** Roughly how many characters `index` holds, to bound what is kept in memory. */
+export function indexSize(index: SearchIndex): number {
+  let size = 0;
+  for (const entry of index.values())
+    size += entry.body.length + entry.bodyKey.length + 2 * entry.path.length + 200;
+  return size;
+}
+
 /** Forgets a deleted note, or everything below a deleted folder. */
 export function forgetEntries(index: SearchIndex, path: string) {
   for (const key of index.keys()) if (inAny(key, [path])) index.delete(key);
@@ -230,9 +238,18 @@ export class FolderIndex {
     this.#read = read;
   }
 
-  reset() {
-    this.index = new Map();
+  /** Starts over with `index`, empty or another space's kept in memory, on a queue of its own. */
+  reset(index: SearchIndex = new Map()) {
+    this.index = index;
     this.#queue = Promise.resolve();
+  }
+
+  /**
+   * The entries of the syncs and edits that ended, apart from the index: what one still running
+   * reads, possibly from the folder after a switch, never lands in it.
+   */
+  snapshot(): SearchIndex {
+    return new Map(this.index);
   }
 
   sync(listed: Listed[], retained: Listed[] = []): Promise<void> {

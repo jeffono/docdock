@@ -472,6 +472,11 @@ pub struct Folder {
     /// The folder choices counted before it was read, for the commands the panel issues on what it
     /// lists (`issued`).
     choices: u64,
+    /// The active space, and the marker id its folder was just checked against while available:
+    /// the UI keeps a space's notes in memory bound to both (`space-cache.ts`).
+    space: String,
+    #[serde(rename = "folderId")]
+    folder_id: Option<String>,
 }
 /// Whether the notes folder can be used. Neither `Unavailable` nor `Missing` is ever created: under a
 /// locked vault's mount point, a new folder would put plaintext on the unencrypted disk.
@@ -607,15 +612,12 @@ fn identity(expected: Option<&str>, marker: Option<&str>) -> Identity {
         (None, None) => Identity::Foreign,
     }
 }
+/// A notes folder's handle and the marker id it was checked against, or why it was not opened.
+type Opened = Result<(fs::File, String), Availability>;
 /// The notes folder at `path`, opened, if it is available and the one chosen for the space `space`
-/// (`expected`, the id in `config`). Settings written before markers existed record one here, under
-/// `identity`'s rule.
-fn open_chosen(
-    config: &Path,
-    space: &str,
-    path: &Path,
-    expected: Option<&str>,
-) -> Result<fs::File, Availability> {
+/// (`expected`, the id in `config`), with the marker id it was checked against. Settings written
+/// before markers existed record one here, under `identity`'s rule.
+fn open_chosen(config: &Path, space: &str, path: &Path, expected: Option<&str>) -> Opened {
     match folder_availability(path) {
         Availability::Available => {}
         state => return Err(state),
@@ -624,7 +626,7 @@ fn open_chosen(
     let held = platform::open_folder(path).map_err(|_| Availability::Unavailable)?;
     let marker = read_marker(path).map_err(|_| Availability::Unavailable)?;
     let id = match identity(expected, marker.as_deref()) {
-        Identity::Chosen => return Ok(held),
+        Identity::Chosen => return Ok((held, marker.unwrap_or_default())),
         Identity::Foreign => return Err(Availability::Unrecognized),
         Identity::Adopt(id) => id,
     };
@@ -644,23 +646,21 @@ fn open_chosen(
     if let Some(recorded) = &chosen.folder_id {
         let marker = read_marker(path).map_err(|_| Availability::Unavailable)?;
         return match marker {
-            Some(marker) if marker == *recorded => Ok(held),
+            Some(marker) if marker == *recorded => Ok((held, marker)),
             _ => Err(Availability::Unrecognized),
         };
     }
-    chosen.folder_id = Some(id);
+    chosen.folder_id = Some(id.clone());
     save(config, &settings).map_err(|_| Availability::Unavailable)?;
-    Ok(held)
+    Ok((held, id))
 }
-/// The folder of the space `which` and, if it is available and the one chosen, its handle.
-fn open_configured(
-    config: &Path,
-    which: Which,
-) -> Option<(PathBuf, Result<fs::File, Availability>)> {
+/// The space `which`, its folder and, if it is available and the one chosen, its handle and marker
+/// id.
+fn open_configured(config: &Path, which: Which) -> Option<(String, PathBuf, Opened)> {
     let settings = load(config);
     let space = settings.space(which)?;
     let opened = open_chosen(config, &space.id, &space.folder, space.folder_id.as_deref());
-    Some((space.folder.clone(), opened))
+    Some((space.id.clone(), space.folder.clone(), opened))
 }
 /// The notes folder for one command. Its handle, opened where the marker was checked, stays open until
 /// the command ends: the folder cannot be renamed or deleted meanwhile, and a vault asks before
@@ -786,7 +786,7 @@ pub fn set_activation_shortcut(app: &AppHandle, shortcut: Option<String>) -> Res
     update(app, |settings| settings.activation_shortcut = shortcut)
 }
 fn folder_in(config: &Path, which: Which) -> Option<(PathBuf, Availability)> {
-    let (path, opened) = open_configured(config, which)?;
+    let (_, path, opened) = open_configured(config, which)?;
     Some((
         path,
         opened.map_or_else(|state| state, |_| Availability::Available),
@@ -797,12 +797,47 @@ pub fn folder(app: &AppHandle) -> Result<Option<Folder>, Error> {
     // again, never accepted in the folder after.
     let choices = folder_choices();
     Ok(
-        folder_in(&config(app)?, Which::Active).map(|(path, state)| Folder {
-            path: path.to_string_lossy().into_owned(),
-            state,
-            choices,
+        open_configured(&config(app)?, Which::Active).map(|(space, path, opened)| {
+            let (state, folder_id) = match opened {
+                Ok((_, id)) => (Availability::Available, Some(id)),
+                Err(state) => (state, None),
+            };
+            Folder {
+                path: path.to_string_lossy().into_owned(),
+                state,
+                choices,
+                space,
+                folder_id,
+            }
         }),
     )
+}
+/// The space `space` is still configured with the marker id `folder_id` and its folder is available
+/// and holds that marker: the UI may keep its notes in memory while another space is active. Only
+/// looks, adopting or recording nothing. An offline share can take seconds to answer.
+pub fn cached_space_holds(app: &AppHandle, space: &str, folder_id: &str) -> bool {
+    config(app).is_ok_and(|config| cached_holds_in(&config, space, folder_id))
+}
+fn cached_holds_in(config: &Path, space: &str, folder_id: &str) -> bool {
+    let settings = load(config);
+    let Some(path) = recorded_folder(&settings, space, folder_id) else {
+        return false;
+    };
+    folder_availability(path) == Availability::Available
+        && read_marker(path).ok().flatten().as_deref() == Some(folder_id)
+}
+/// Whether the settings still record the space `space` with the marker id `folder_id`, without
+/// looking at its folder: a removed space or one whose folder was chosen again no longer does.
+pub fn cached_space_recorded(app: &AppHandle, space: &str, folder_id: &str) -> bool {
+    config(app).is_ok_and(|config| recorded_folder(&load(&config), space, folder_id).is_some())
+}
+fn recorded_folder<'a>(settings: &'a Settings, space: &str, folder_id: &str) -> Option<&'a Path> {
+    settings
+        .space(Which::Id(space))
+        .filter(|recorded| {
+            recorded.folder_id.as_deref() == Some(folder_id) && !folder_id.is_empty()
+        })
+        .map(|recorded| recorded.folder.as_path())
 }
 /// The folder in use and whether it is available, for the watch that notices it leave and return.
 pub fn folder_state(app: &AppHandle) -> Option<(PathBuf, Availability)> {
@@ -984,14 +1019,14 @@ pub fn unlock_vault(app: &AppHandle, space: Option<&str>) -> Result<(), Error> {
 pub fn choose(app: &AppHandle, requests: &Sender<Request>) -> Result<Option<Folder>, Error> {
     let (_guard, dialog) = dialog(app, requests)?;
     if let Some(path) = dialog.pick_folder() {
-        switch_folder(app, |config| choose_in(config, path))?;
+        choice(app, |config| choose_in(config, path))?;
     }
     folder(app)
 }
 /// Makes the space `id` the active one, as choosing its folder would.
 pub fn switch_space(app: &AppHandle, id: &str) -> Result<Option<Folder>, Error> {
     if load(&config(app)?).active_space_id.as_deref() != Some(id) {
-        switch_folder(app, |config| {
+        choice(app, |config| {
             edit(config, |settings| {
                 settings.space(Which::Id(id)).ok_or(Error::UnknownSpace)?;
                 settings.active_space_id = Some(id.to_owned());
@@ -1033,6 +1068,13 @@ fn switch_folder(
     }
     changed
 }
+/// As `switch_folder`, then forgets at once the spaces kept in memory whose settings changed, such as
+/// one whose folder was trusted again with another marker (`watch::prune_cached`).
+fn choice(app: &AppHandle, change: impl FnOnce(&Path) -> Result<(), Error>) -> Result<(), Error> {
+    let changed = switch_folder(app, change);
+    crate::watch::prune_cached(app);
+    changed
+}
 /// The user confirms that the folder at the configured path is the notes folder, as choosing it again
 /// would, without leaving an editor whose text waits for it.
 /// `space`: the space the user confirmed, refused (`FolderChanged`) if it is no longer the active one.
@@ -1044,7 +1086,7 @@ pub fn trust(app: &AppHandle, space: &str) -> Result<Option<Folder>, Error> {
 fn trust_active(app: &AppHandle, space: &str, primary: bool) -> Result<(), Error> {
     // A choice: another folder may be accepted at the path, so what was issued on the one before
     // is refused, and floating windows close first. Decided under the choice's locks.
-    switch_folder(app, |config| {
+    choice(app, |config| {
         let settings = load(config);
         if settings.active_space_id.as_deref() != Some(space)
             || (primary && settings.primary_space_id.as_deref() != Some(space))
@@ -1147,8 +1189,8 @@ fn recognize_in(config: &Path, id: &str, path: &Path) -> Result<(), Error> {
 }
 /// The folder of the space `which` for a command, checked against its marker as each command starts.
 fn space_root(config: &Path, which: Which) -> Result<Root, Error> {
-    let (path, opened) = open_configured(config, which).ok_or(Error::NoFolder)?;
-    let held = opened.map_err(|state| match state {
+    let (_, path, opened) = open_configured(config, which).ok_or(Error::NoFolder)?;
+    let (held, _) = opened.map_err(|state| match state {
         Availability::Missing => Error::FolderMissing,
         Availability::Unrecognized => Error::FolderUnrecognized,
         _ => Error::FolderUnavailable,
@@ -1278,6 +1320,7 @@ fn move_space_in(settings: &mut Settings, id: &str, index: usize) -> Result<(), 
 /// Forgets the space `id`; its folder stays as it is. The active and the primary space stay.
 pub fn remove_space(app: &AppHandle, id: &str) -> Result<Spaces, Error> {
     edit(&config(app)?, |settings| remove_space_in(settings, id))?;
+    crate::watch::prune_cached(app);
     spaces(app)
 }
 fn remove_space_in(settings: &mut Settings, id: &str) -> Result<(), Error> {
@@ -1357,7 +1400,7 @@ fn search_other_spaces_in(config: &Path) -> OtherSpaces {
             continue;
         }
         let read = open_chosen(config, &space.id, &space.folder, space.folder_id.as_deref())
-            .and_then(|held| {
+            .and_then(|(held, _)| {
                 let root = Root {
                     path: space.folder.clone(),
                     _held: held,
@@ -3479,6 +3522,8 @@ pub fn scratchpad_trust(app: &AppHandle, space: &str) -> Result<Option<Scratchpa
         trust_active(app, space, true)?;
     } else {
         accept_in(&config(app)?, space)?;
+        // Trusted again, the primary may carry another marker: its notes kept in memory go.
+        crate::watch::prune_cached(app);
     }
     scratchpad_folder(app)
 }
@@ -8583,6 +8628,24 @@ otes",
         assert!(!exists(&missing));
         assert!(!exists(&t.0.join("vault")));
         assert!(!exists(&b.join(DERIVED)));
+    }
+    // Catches a space's notes kept in memory after its folder was replaced, as by the empty folder
+    // a locked vault leaves at its mount point, or after the space was removed (0009).
+    #[test]
+    fn a_kept_space_holds_only_while_its_folder_has_the_marker_and_the_space_is_recorded() {
+        let t = Temp::new();
+        let (settings, b) = two_spaces(&t, &t.0.join("a"));
+        let space = load(&settings).spaces[1].clone();
+        let id = space.folder_id.clone().unwrap();
+        assert!(cached_holds_in(&settings, &space.id, &id));
+        assert!(!cached_holds_in(&settings, &space.id, "another"));
+        fs::remove_dir_all(&b).unwrap();
+        fs::create_dir(&b).unwrap();
+        assert!(!cached_holds_in(&settings, &space.id, &id));
+        assert!(!exists(&b.join(DERIVED)));
+        let mut s = load(&settings);
+        remove_space_in(&mut s, &space.id).unwrap();
+        assert!(recorded_folder(&s, &space.id, &id).is_none());
     }
     // Catches an oversize note reaching the UI whole, or hiding the rest of its space.
     #[test]

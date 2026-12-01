@@ -129,7 +129,7 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
 - **Second bar:** the same search field and "+" action in both modes. In Notes, with two or more
   spaces, a quiet switcher left of the field shows the active space's name (cut with an ellipsis)
   and a chevron; it opens a menu of the spaces in their order, the active one checked, each with its
-  Alt+1…9 shortcut. Choosing one leaves the editor through its save guard, as choosing a folder does. Until the switch ends, the list stays as it was but takes no input, and the switch waits for what is under way (a delete, a move, a held drag is cancelled); nothing new opens meanwhile. In Browser a quiet shield sits
+  Alt+1…9 shortcut. Choosing one leaves the editor through its save guard, as choosing a folder does. Until the switch ends, the list stays as it was but takes no input, and the switch waits for what is under way (a delete, a move, a held drag is cancelled); nothing new opens meanwhile. A space visited earlier in the session shows its list, folders and pinned items at once, then updates the notes changed meanwhile; the first visit after startup lists it from disk. In Browser a quiet shield sits
   left of the address field, its icon at the bar's content edge.
 - **Shield:** shield means content blocking on, shield-off allowed. One click toggles the whole
   registrable site and reloads the page, without a popover. The tooltip names the site and state.

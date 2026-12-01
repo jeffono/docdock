@@ -6,25 +6,10 @@ git history (`git log --merges`) and releases in the tags.
 
 ## In progress
 
+- M25 — Instant space switch: implemented on branch `m25`; awaiting manual verification in the
+  app and merge.
+
 ## Next
-
-- M25 — Instant space switch (advanced, M): keep each visited space's search index, listing,
-  folders and pinned items in memory while that space stays available, so switching back shows
-  them at once and then rereads only notes whose modified time changed. Privacy ([0009]): bind each
-  cache to the folder's marker id, never only the space id; `watch::monitor` also polls every cached
-  space, each without holding up the others (an offline share can take seconds), and the UI drops a
-  cache within one poll once its space is unavailable, missing or unrecognized, and when the space is
-  removed or its folder chosen again. Cap the total size and drop the least recently used space
-  beyond it. Inactive spaces' files are not watched: a note changed or deleted meanwhile may show
-  stale for a moment until the reread. The first open of each space after startup stays as today; a
-  persistent on-disk index was considered and left aside (sync churn, conflicts across devices,
-  stale-index failures). Main risk: switch races, as in M24's drain; needs a cross-provider review.
-
-[0009]: decisions/0009-note-privacy.md
-
-## Later
-
-In this order:
 
 - M26 — Rich content and plugin boundary (standard to advanced, M–L):
   1. Low-cost safe Markdown and local media (standard, S–M): clickable task checkboxes in reading
@@ -40,6 +25,9 @@ In this order:
      experimental `v0` contract and add extension points only as needed: code-fence renderers
      (Mermaid), text actions (translation, AI writing assistance) and isolated widgets/tabs (stock
      tickers, AI usage monitors, task sync connectors).
+
+## Later
+
 - M27 — Tasks (advanced, M for local; L–XL if adding native sync): split into two layers, since
   Microsoft To Do retires on 2027-06-30 with no personal-account replacement. First, local Markdown
   tasks (Obsidian Tasks-compatible dates and recurrence), gathered, filtered, toggled and
