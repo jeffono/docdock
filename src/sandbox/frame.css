@@ -21,6 +21,8 @@ body {
 
 /* No shadows in the identity: Mermaid draws some (sequence actors) whatever its theme says. */
 #diagram svg * {
+  /* biome-ignore lint/complexity/noImportantStyles: Mermaid sets the shadows inline. */
   filter: none !important;
+  /* biome-ignore lint/complexity/noImportantStyles: Mermaid sets the shadows inline. */
   box-shadow: none !important;
 }
