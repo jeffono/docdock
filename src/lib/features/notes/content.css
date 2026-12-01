@@ -289,7 +289,11 @@
 
 .note-content .math-block {
   margin-bottom: var(--space-2);
+  /* Limits and fractions reach a few px past the line box; without room and a hidden vertical
+     overflow, `overflow-x: auto` shows a vertical scrollbar beside the equation. */
+  padding-block: var(--space-1);
   overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .note-content math[display="block"] {
