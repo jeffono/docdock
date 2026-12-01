@@ -123,32 +123,32 @@ fn range_response(
     let mut body = Vec::new();
     let (status, length) = if head {
         (StatusCode::OK, size)
-    } else if let Some(header) = ranges.iter().next() {
-        let range = header
-            .to_str()
-            .ok()
-            .filter(|_| ranges.iter().count() == 1)
-            .and_then(|header| byte_range(header, size));
+    } else {
+        let header = ranges.iter().next();
+        let range = match header {
+            Some(header) => header
+                .to_str()
+                .ok()
+                .filter(|_| ranges.iter().count() == 1)
+                .and_then(|header| byte_range(header, size)),
+            None => Some(0..size),
+        };
         if let Some(Range { start, end }) = range {
-            // Like Tauri's own asset protocol, serve part of a large range. Wry must buffer each
-            // response before handing it to WebView2, which then requests the next range.
+            // Wry buffers each response. Start with a bounded chunk even without a Range header.
             let length = (end - start).min(MEDIA_CHUNK_BYTES);
             file.seek(SeekFrom::Start(start))?;
             body.resize(length as usize, 0);
             file.read_exact(&mut body)?;
-            content_range = Some(format!("bytes {start}-{}/{size}", start + length - 1));
-            (StatusCode::PARTIAL_CONTENT, length)
+            if header.is_some() || length < size {
+                content_range = Some(format!("bytes {start}-{}/{size}", start + length - 1));
+                (StatusCode::PARTIAL_CONTENT, length)
+            } else {
+                (StatusCode::OK, length)
+            }
         } else {
             content_range = Some(format!("bytes */{size}"));
             (StatusCode::RANGE_NOT_SATISFIABLE, 0)
         }
-    } else if size > MEDIA_CHUNK_BYTES {
-        // Large media must be requested by range; a complete response would buffer the file.
-        (StatusCode::PAYLOAD_TOO_LARGE, 0)
-    } else {
-        body.resize(size as usize, 0);
-        file.read_exact(&mut body)?;
-        (StatusCode::OK, size)
     };
     let mut response = response(body, status);
     let headers = response.headers_mut();
@@ -419,6 +419,27 @@ mod tests {
         assert_eq!(result.body().len(), MEDIA_CHUNK_BYTES as usize);
         assert_eq!(&result.body()[..5], b"start");
         assert!(read_asset(&root, &request, false).is_none());
+    }
+
+    #[test]
+    fn a_large_media_request_without_range_gets_the_first_chunk() {
+        let t = Temp::new();
+        let size = 2 * MEDIA_CHUNK_BYTES;
+        let file = fs::File::create(t.0.join("clip.mp4")).unwrap();
+        file.set_len(size).unwrap();
+        drop(file);
+        let request = Request::get("/clip.mp4").body(Vec::new()).unwrap();
+        let result = read_asset(&t.0.canonicalize().unwrap(), &request, true).unwrap();
+        assert_eq!(result.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            result.headers()[CONTENT_RANGE],
+            format!("bytes 0-{}/{size}", MEDIA_CHUNK_BYTES - 1)
+        );
+        assert_eq!(
+            result.headers()[CONTENT_LENGTH],
+            MEDIA_CHUNK_BYTES.to_string()
+        );
+        assert_eq!(result.body().len(), MEDIA_CHUNK_BYTES as usize);
     }
 
     #[test]

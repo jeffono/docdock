@@ -682,11 +682,12 @@ note stays in reading mode.
 
 **Local embeds** use Markdown image syntax and resolve relative to the note. PNG, JPEG, GIF, WebP
 and SVG are images in both views. In reading, MP3, M4A, Ogg audio, WAV, MP4 and WebM use native
-players. `notes/assets.rs` serves at most 1 MiB of playback data per `note-asset` response. Requests
-without a range can read small media in one response, and larger media require ranges. CSV previews
-come from a bounded IPC read with UTF-8 BOM support, RFC 4180 quoting and at most 256 KiB, 100 rows
-and 20 columns. PDF cards call the validated PDF command only when activated. Non-image embeds in
-the side preview show their labels. The editing view keeps their Markdown source visible.
+players. `notes/assets.rs` serves at most 1 MiB of playback data per `note-asset` response. A GET
+without a range returns the whole file within that limit, or the first chunk with `206` and
+`Content-Range`. CSV previews come from a bounded IPC read with UTF-8 BOM support, RFC 4180 quoting
+and at most 256 KiB, 100 rows and 20 columns. PDF cards call the validated PDF command only when
+activated. Non-image embeds in the side preview show their labels. The editing view keeps their
+Markdown source visible.
 
 **Note links** carry their relative Markdown destination as data on an inert reading anchor.
 `notePath` in `features/notes/links.ts` resolves it inside the notes folder and ignores its fragment.
