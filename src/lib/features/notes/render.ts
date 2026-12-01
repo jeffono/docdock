@@ -6,7 +6,7 @@ import { codeLanguage, codeSpans } from "./code-colors";
 import { notePath } from "./links";
 import { MADE_NAME } from "./list";
 import {
-  alertKind,
+  alert,
   type Definitions,
   decodeEntity,
   definitions,
@@ -16,6 +16,7 @@ import {
   imagePath,
   imageRuns,
   linkTarget,
+  mathText,
   maxDepth,
   noteParser,
   safeHref,
@@ -28,6 +29,7 @@ type Tag =
   | "button"
   | "code"
   | "del"
+  | "details"
   | "div"
   | "em"
   | "h1"
@@ -41,11 +43,13 @@ type Tag =
   | "img"
   | "input"
   | "li"
+  | "mark"
   | "ol"
   | "p"
   | "pre"
   | "span"
   | "strong"
+  | "summary"
   | "table"
   | "tbody"
   | "td"
@@ -67,11 +71,13 @@ type Attrs = {
   id?: string;
   start?: number;
   checked?: boolean;
+  open?: boolean;
 };
 export type Element = { tag: Tag; attrs?: Attrs; children?: Content[] };
 export type Content = Element | string;
 
 const el = (tag: Tag, attrs?: Attrs, children?: Content[]): Element => ({ tag, attrs, children });
+const formulas = new WeakMap<Element, { tex: string; displayMode: boolean }>();
 
 /**
  * Where an element's content comes from in the note, line breaks normalized as the editor counts
@@ -144,6 +150,7 @@ export function noteModel(source: string, note: string | null): Content[] {
 const blockTags = new Set<Tag>([
   "blockquote",
   "br",
+  "details",
   "div",
   "h1",
   "h2",
@@ -155,6 +162,7 @@ const blockTags = new Set<Tag>([
   "li",
   "p",
   "pre",
+  "summary",
   "td",
   "th",
 ]);
@@ -245,10 +253,16 @@ class Renderer {
       }
       case "Blockquote": {
         const line = this.slice(node.from, node.to).split("\n")[0];
-        const kind = alertKind(line);
+        const callout = alert(line);
         const children: Content[] = [];
-        this.blocks(node, children, kind ? node.from + line.length + 1 : -1);
-        return el("blockquote", kind ? { class: `markdown-alert-${kind}` } : {}, children);
+        this.blocks(node, children, callout ? node.from + line.length + 1 : -1);
+        if (!callout) return el("blockquote", {}, children);
+        const attrs = { class: `markdown-alert-${callout.kind}` };
+        if (callout.open === undefined) return el("blockquote", attrs, children);
+        return el("details", { ...attrs, open: callout.open }, [
+          el("summary", {}, [callout.kind.toUpperCase()]),
+          ...children,
+        ]);
       }
       case "BulletList":
       case "OrderedList": {
@@ -266,14 +280,15 @@ class Renderer {
           if (child.name === "ListMark") continue;
           if (child.name === "Task") {
             const marker = child.getChild("TaskMarker");
+            const label = this.inline(child, marker?.to ?? child.from, child.to);
             const checked = !!marker && /x/i.test(this.slice(marker.from, marker.to));
             children.push(
               this.at(
-                el("input", { checked }),
+                el("input", { checked, "aria-label": this.plain(label).trim() || undefined }),
                 marker?.from ?? child.from,
                 marker?.to ?? child.from,
               ),
-              ...this.inline(child, marker?.to ?? child.from, child.to),
+              ...label,
             );
           } else {
             const block = this.block(child);
@@ -302,6 +317,8 @@ class Renderer {
       }
       case "HorizontalRule":
         return el("hr");
+      case "DisplayMath":
+        return this.formula(node, true);
       case "Table":
         return this.table(node);
       case "LinkReference":
@@ -323,6 +340,15 @@ class Renderer {
         // Raw HTML blocks, comments and anything unknown stay visible as text.
         return el("p", { class: "raw" }, [this.slice(node.from, node.to)]);
     }
+  }
+
+  formula(node: SyntaxNode, displayMode: boolean): Element {
+    const source = this.slice(node.from, node.to);
+    const element = el(displayMode ? "div" : "span", displayMode ? { class: "math-block" } : {}, [
+      source,
+    ]);
+    formulas.set(element, { tex: mathText(node, this.slice), displayMode });
+    return this.at(element, node.from, node.to);
   }
 
   /**
@@ -491,6 +517,10 @@ class Renderer {
         return [whole(el("strong", {}, all()))];
       case "Strikethrough":
         return [whole(el("del", {}, all()))];
+      case "Highlight":
+        return [whole(el("mark", {}, all()))];
+      case "InlineMath":
+        return [this.formula(node, false)];
       case "InlineCode": {
         const marks = node.getChildren("CodeMark");
         const code = this.slice(marks[0]?.to ?? node.from, marks[1]?.from ?? node.to)
@@ -551,6 +581,7 @@ class Renderer {
         return [whole(el("br"))];
       case "EmphasisMark":
       case "StrikethroughMark":
+      case "HighlightMark":
       case "HeaderMark":
       case "QuoteMark":
       case "LinkMark":
@@ -577,8 +608,12 @@ function push(out: Content[], item: Content) {
   else out.push(item);
 }
 
-/** Builds DOM nodes from the model; only the tags and attributes of the model types exist. */
-function toDom(content: Content[], doc: Document = document): DocumentFragment {
+export type TaskClick = (offset: number) => void;
+type MathRender = typeof import("./math").renderMath;
+
+/** Builds DOM nodes from the model, delegating only formula contents to the MathML renderer. */
+function toDom(content: Content[], task?: TaskClick, math?: MathRender): DocumentFragment {
+  const doc = document;
   const fragment = doc.createDocumentFragment();
   for (const item of content) {
     if (typeof item === "string") {
@@ -606,33 +641,90 @@ function toDom(content: Content[], doc: Document = document): DocumentFragment {
     if (attrs["data-image"]) node.setAttribute("data-image", attrs["data-image"]);
     if (attrs["aria-label"]) node.setAttribute("aria-label", attrs["aria-label"]);
     if (attrs.start !== undefined) node.setAttribute("start", String(attrs.start));
+    if (item.tag === "details") (node as HTMLDetailsElement).open = !!attrs.open;
     if (item.tag === "input") {
       const input = node as HTMLInputElement;
+      const range = sourceRange(item);
       input.type = "checkbox";
-      input.disabled = true;
       input.checked = !!attrs.checked;
+      input.disabled = !task || !range || range.to - range.from !== 3;
+      if (!input.disabled && task && range)
+        input.addEventListener("click", (event) => {
+          // The saved version redraws the checkbox. Until then it still shows the old one.
+          event.preventDefault();
+          task(range.from);
+        });
     }
-    if (item.children) node.append(toDom(item.children, doc));
+    const formula = formulas.get(item);
+    if ((!formula || !math?.(node, formula)) && item.children)
+      node.append(toDom(item.children, task, math));
     fragment.append(node);
   }
   return fragment;
 }
 
+/** Keep open callouts and the focused task when a saved marker redraws the same note. */
+export function replaceReading(element: HTMLElement, fragment: DocumentFragment) {
+  const range = (node: Node) => {
+    const item = builtFrom(node);
+    return item && sourceRange(item);
+  };
+  const focus = element.ownerDocument.activeElement;
+  const focusedOffset =
+    focus?.matches('input[type="checkbox"]') && element.contains(focus)
+      ? range(focus)?.from
+      : undefined;
+  const callouts = new Map(
+    Array.from(element.querySelectorAll("details"), (details) => [range(details)?.from, details]),
+  );
+  for (const next of fragment.querySelectorAll("details")) {
+    const previous = callouts.get(range(next)?.from);
+    if (
+      previous &&
+      previous.className === next.className &&
+      builtFrom(previous)?.attrs?.open === builtFrom(next)?.attrs?.open
+    )
+      next.open = previous.open;
+  }
+  const nextFocus =
+    focusedOffset === undefined
+      ? undefined
+      : Array.from(fragment.querySelectorAll<HTMLInputElement>("input:enabled")).find(
+          (input) => range(input)?.from === focusedOffset,
+        );
+  element.replaceChildren(fragment);
+  nextFocus?.focus({ preventScroll: true });
+}
+
 /** A note that cannot be rendered still shows its text. */
-export async function renderNote(text: string, note: string | null): Promise<DocumentFragment> {
+export async function renderNote(
+  text: string,
+  note: string | null,
+  task?: TaskClick,
+): Promise<DocumentFragment> {
   try {
     const loads: Promise<unknown>[] = [];
-    noteParser.parse(text).iterate({
+    let math: Promise<typeof import("./math")> | undefined;
+    const source = text.replace(/\r\n?/g, "\n");
+    noteParser.parse(source).iterate({
       enter(node) {
+        if (node.name === "DisplayMath" || node.name === "InlineMath") {
+          if (!math) {
+            math = import("./math");
+            loads.push(math);
+          }
+          return false;
+        }
         if (node.name !== "FencedCode") return;
         const info = node.node.getChild("CodeInfo");
-        const language = info && codeLanguage(text.slice(info.from, info.to));
+        const language = info && codeLanguage(source.slice(info.from, info.to));
         if (language) loads.push(language.load());
       },
     });
     // A failed chunk must not hide the note, including other successfully loaded grammars.
     await Promise.allSettled(loads);
-    return toDom(noteModel(text, note));
+    const renderer = await math?.catch(() => undefined);
+    return toDom(noteModel(source, note), task, renderer?.renderMath);
   } catch (error) {
     console.error(error);
     return toDom([el("p", { class: "raw" }, [text])]);

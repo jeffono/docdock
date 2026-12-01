@@ -651,6 +651,8 @@ export const floatingOpenNote = (
   path: string,
   rect: [number, number, number, number],
 ) => invoke<void>("floating_open_note", { chosen, path, rect });
+export const floatingFocusNote = (chosen: number, path: string) =>
+  invoke<void>("floating_focus_note", { chosen, path });
 /** Starts a live pointer drag for `path`, showing its post-it ghost or moving its open window. */
 export const floatingDragStart = (chosen: number, id: number, path: string) =>
   invoke<void>("floating_drag_start", { chosen, id, path });
@@ -798,6 +800,10 @@ export const floatBeginEdit = () => invoke<FloatGranted | null>("float_begin_edi
  */
 export const floatSaveNote = (content: string, base: string, lease: number, recreate = false) =>
   invoke<SaveResult>("float_save_note", { content, base, lease, recreate });
+/** A byte offset in the displayed version; Rust changes only its task marker. */
+export const floatSaveTask = (path: string, base: string, offset: number) =>
+  invoke<SaveResult>("float_save_task", { path, base, offset });
+export const floatFocusTask = (take: boolean) => invoke<boolean>("float_focus_task", { take });
 /**
  * The post-it stops editing and gives focus back to the window that had it, unless `handOff`: the
  * panel takes the note next. A parked post-it then closes, keeping its place for when its folder

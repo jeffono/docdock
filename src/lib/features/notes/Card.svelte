@@ -13,7 +13,7 @@ import NoteStats from "./NoteStats.svelte";
 import { relativeDates } from "./order-store";
 import { type EditStart, editStart } from "./reading-position";
 import { relativeDate } from "./relative-date";
-import { renderNote } from "./render";
+import { renderNote, replaceReading } from "./render";
 import "./content.css";
 
 // Card dates use the effective modification time supplied by the search index.
@@ -21,6 +21,7 @@ let {
   card,
   now,
   text,
+  version,
   selected,
   onheader,
   onrename,
@@ -29,6 +30,7 @@ let {
   onpreview,
   onpin,
   onedit,
+  ontask,
   onlink,
   onlinkmenu,
   onimagemenu,
@@ -50,6 +52,7 @@ let {
   now: number;
   /** Raw text of the note once read; the line state does not need it. */
   text: string | undefined;
+  version: string | undefined;
   /** Chosen with the arrows or the mouse. */
   selected: boolean;
   /** Header click: open a line, close anything else. */
@@ -64,6 +67,7 @@ let {
   onpin: () => void;
   /** Edits the note; a double click on its text says where. */
   onedit: (start?: EditStart) => void;
+  ontask: (source: string, version: string, offset: number) => void;
   /** Handles a click or middle click on a link in the content; true if it was one. */
   onlink: (event: MouseEvent) => boolean;
   onlinkmenu: (event: MouseEvent | KeyboardEvent, href: string, from: HTMLElement) => void;
@@ -171,6 +175,14 @@ $effect(() => {
   if (body) markFloating(body, floating, floatLabels);
 });
 function bodyMenu(event: MouseEvent | KeyboardEvent) {
+  if (
+    event instanceof KeyboardEvent &&
+    (event.key === "Enter" || event.key === " ") &&
+    (event.target as Element).closest("summary")
+  ) {
+    event.stopPropagation();
+    return;
+  }
   if (event instanceof KeyboardEvent && !linkMenuKey(event)) return;
   const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
   if (link) return onlinkmenu(event, link.getAttribute("href") ?? "", link);
@@ -182,7 +194,7 @@ function bodyDoubleClick(event: MouseEvent) {
   if (
     editing ||
     card.url ||
-    (event.target as Element).closest("a, .image-thumb, img, .float-badge")
+    (event.target as Element).closest("a, .image-thumb, img, .float-badge, input, summary")
   )
     return;
   onedit(body && text !== undefined ? editStart(body, text, event) : undefined);
@@ -330,11 +342,17 @@ function middleClickFloats(event: MouseEvent): boolean {
         role="presentation"
         {@attach (element) => {
           let current = true;
-          void renderNote(text ?? "", path).then((fragment) => {
+          const source = text;
+          const base = version;
+          const expanded = level === "expanded";
+          const task = expanded && !editingInFloat && !card.gone && source !== undefined && base
+            ? (offset: number) => { if (current) ontask(source, base, offset); }
+            : undefined;
+          void renderNote(source ?? "", path, task).then((fragment) => {
             if (!current) return;
-            element.replaceChildren(fragment);
-            for (const stop of element.querySelectorAll<HTMLElement>("a, .image-thumb"))
+            for (const stop of fragment.querySelectorAll<HTMLElement>("a, .image-thumb, summary"))
               stop.tabIndex = -1;
+            replaceReading(element, fragment);
             decorate(element);
             markFloating(element, floating, floatLabels);
           });

@@ -10,7 +10,7 @@ import {
 } from "@codemirror/view";
 import { IterMode, type SyntaxNode } from "@lezer/common";
 import {
-  alertKind,
+  alert,
   definitions,
   footnoteLabel,
   imageRuns,
@@ -460,6 +460,7 @@ function formatting(view: EditorView, note: string | null): DecorationSet {
         if (name === "StrongEmphasis") mark("strong");
         if (name === "Emphasis") mark("emphasis");
         if (name === "Strikethrough") mark("strike");
+        if (name === "Highlight") mark("highlight");
         if (name === "InlineCode") mark("inline-code");
         if (name === "Link" || name === "Autolink") {
           // Without a definition, `[text]` stays text, as in the reading view.
@@ -507,7 +508,7 @@ function formatting(view: EditorView, note: string | null): DecorationSet {
           lineClass(node.from, node.to, depth === 1 ? "quote" : `quote-${Math.min(depth, 3)}`);
           const line = view.state.doc.lineAt(node.from),
             first = slice(node.from, line.to),
-            kind = alertKind(first);
+            kind = alert(first)?.kind;
           if (kind) {
             lineClass(node.from, node.to, `markdown-alert-${kind}`);
             if (!active(view.state, line.from, line.to))
@@ -589,7 +590,7 @@ function formatting(view: EditorView, note: string | null): DecorationSet {
           return false;
         }
         if (
-          /^(HeaderMark|EmphasisMark|StrikethroughMark|QuoteMark)$/.test(name) &&
+          /^(HeaderMark|EmphasisMark|StrikethroughMark|HighlightMark|QuoteMark)$/.test(name) &&
           sameLine(node.from, node.to)
         )
           replace();

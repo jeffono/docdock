@@ -130,7 +130,7 @@ struct Live {
     finish: u64,
     /// See `Update::close_requested`.
     close_requested: u64,
-    /// The foreground window when editing began, which gets focus back when it ends.
+    /// The foreground window before the post-it took keyboard focus.
     previous_focus: Option<isize>,
     /// Counts the edits granted to the post-it: a save names the one it belongs to, so a save
     /// still waiting when its edit ended never writes into a later one (`Registry::editing`).
@@ -425,6 +425,24 @@ impl Registry {
             return Ok(Transfer::Refuse);
         }
         Ok(self.transfer(&Editor::Float(label.to_owned()), &live.path))
+    }
+
+    fn reading_note(&self, label: &str) -> Result<&Live, Error> {
+        self.live
+            .iter()
+            .find(|live| {
+                live.label == label
+                    && live.kind == Kind::Note
+                    && live.raw != 0
+                    && live.shown
+                    && !live.closing
+                    && !live.editing
+                    && !live.parked
+                    && !live.collapse.get()
+                    && (!live.click_through || live.revealed)
+                    && self.current(live.epoch)
+            })
+            .ok_or_else(|| Error::unexpected("command restricted to reading post-its"))
     }
 
     /// Tells every post-it whose note became edited elsewhere, or no longer is.
@@ -1792,6 +1810,23 @@ pub fn close_path(app: &AppHandle, path: &str) {
     forget_closed(app, closing);
 }
 
+/// Reaches an already open post-it from the panel's keyboard-accessible card menu.
+pub fn focus_note(path: &str) -> Result<(), Error> {
+    let label = {
+        let registry = registry();
+        registry
+            .live
+            .iter()
+            .find(|live| live.kind == Kind::Note && !live.editing && same(&live.path, path))
+            .map(|live| live.label.clone())
+    };
+    if let Some(label) = label {
+        set_collapsed(&label, false)?;
+        focus_task(&label, true)?;
+    }
+    Ok(())
+}
+
 /// The user closes every window, as `close` does. Entries of other kinds stay.
 pub fn close_all(app: &AppHandle) {
     let closing = registry().mark_closing_where(|_| true);
@@ -2065,6 +2100,62 @@ pub fn save_note(
     crate::notes::floating_save(app, &folder, content, base, recreate, || {
         registry().editing(label, lease).map(|(path, _)| path)
     })
+}
+
+/// A task can only change a single marker in the note this reading window shows.
+pub fn save_task(
+    app: &AppHandle,
+    label: &str,
+    expected_path: &str,
+    base: &str,
+    offset: usize,
+) -> Result<crate::notes::Saved, Error> {
+    let ready = || {
+        let registry = registry();
+        let live = registry.reading_note(label)?;
+        if live.path != expected_path {
+            return Err(Error::FolderChanged);
+        }
+        registry
+            .may_edit(&Editor::Float(label.to_owned()), &live.path)
+            .map_err(|_| Error::FolderEditing)?;
+        Ok((live.path.clone(), live.folder.clone()))
+    };
+    let (path, folder) = ready()?;
+    crate::notes::floating_save_task(app, &folder, &path, base, offset, || {
+        let (path, current_folder) = ready()?;
+        if folder != current_folder {
+            return Err(Error::FolderChanged);
+        }
+        Ok(path)
+    })
+}
+
+/// Only an explicit interaction with a task takes focus while reading.
+pub fn focus_task(label: &str, take: bool) -> Result<bool, Error> {
+    let _leasing = LEASING.lock().unwrap_or_else(|e| e.into_inner());
+    if take {
+        let raw = registry().reading_note(label)?.raw;
+        if platform::is_foreground(raw) {
+            return Ok(true);
+        }
+        let previous = platform::foreground_window().filter(|&raw| !platform::is_own_window(raw));
+        with_live(label, |live| live.previous_focus = previous)?;
+        Ok(platform::activate(raw))
+    } else {
+        let restore = with_live(label, |live| {
+            (live.kind == Kind::Note && !live.editing)
+                .then(|| (live.raw, live.previous_focus.take()))
+        })?;
+        if let Some((raw, previous)) = restore
+            && platform::is_foreground(raw)
+        {
+            platform::restore_focus(previous.or_else(|| {
+                crate::dock::previous_window().filter(|&raw| !platform::is_own_window(raw))
+            }));
+        }
+        Ok(false)
+    }
 }
 
 /// Whether the post-it `label` may write the clipboard now (`Registry::copies`): its editor's

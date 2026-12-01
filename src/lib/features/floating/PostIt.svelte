@@ -18,11 +18,13 @@ import {
   floatDrag,
   floatEndEdit,
   floatFinished,
+  floatFocusTask,
   floatNote,
   floatNoteAction,
   floatPinned,
   floatReady,
   floatSaveNote,
+  floatSaveTask,
   floatSetCollapsed,
   floatSetOpacity,
   floatSetTextScale,
@@ -35,9 +37,9 @@ import { type Autosave, type AutosaveState, createAutosave } from "../notes/auto
 import { DateSession } from "../notes/frontmatter-dates";
 import { linkAction } from "../notes/link-actions";
 import type MarkdownEditor from "../notes/MarkdownEditor.svelte";
-import { repairTags } from "../notes/markdown";
+import { repairTags, taskMarkerOffset } from "../notes/markdown";
 import NoteMenu, { type NoteMenuAction } from "../notes/NoteMenu.svelte";
-import { renderNote } from "../notes/render";
+import { renderNote, replaceReading } from "../notes/render";
 import { missesDates } from "../notes/search";
 import "../notes/content.css";
 import { type EditEvent, type EditState, type Effect, reading, step } from "./edit-state";
@@ -407,7 +409,9 @@ async function resume() {
  */
 let reads = 0;
 let signaledReady = false;
-let shown: { text: string; path: string | null } | null = null;
+let shown: { text: string; version: string; path: string | null } | null = null;
+let savingTask = false;
+let taskNotice = $state("");
 function markReady() {
   if (signaledReady) return;
   signaledReady = true;
@@ -417,32 +421,59 @@ function markReady() {
 }
 async function read() {
   const current = ++reads;
-  let text: string | null;
+  let note: Awaited<ReturnType<typeof floatNote>>;
   try {
-    text = (await floatNote())?.text ?? null;
+    note = await floatNote();
   } catch {
     // A window closing, or its folder leaving, meanwhile.
     return;
   }
   if (current !== reads) return;
-  gone = text === null;
+  gone = note === null;
   const at = path;
-  if (text === null) {
+  if (!note) {
     markReady();
     return;
   }
-  if (text === shown?.text && at === shown.path) {
+  if (note.version === shown?.version && at === shown.path) {
     markReady();
     return;
   }
-  const fragment = await renderNote(text, at);
+  const snapshot = { ...note, path: at };
+  const fragment = await renderNote(note.text, at, (offset) => void saveTask(snapshot, offset));
   if (current !== reads) return;
-  shown = { text, path: at };
-  body.replaceChildren(fragment);
-  // Nothing in a post-it takes focus or acts: it never activates, and editing is the panel's.
-  for (const element of body.querySelectorAll<HTMLElement>("a, button, input"))
-    element.tabIndex = -1;
+  shown = snapshot;
+  for (const element of fragment.querySelectorAll<HTMLElement>("a, button")) element.tabIndex = -1;
+  replaceReading(body, fragment);
   markReady();
+}
+
+async function saveTask(snapshot: NonNullable<typeof shown>, from: number) {
+  if (
+    savingTask ||
+    shown !== snapshot ||
+    !snapshot.path ||
+    snapshot.path !== path ||
+    gone ||
+    edit.mode !== "read" ||
+    collapsed
+  )
+    return;
+  const offset = taskMarkerOffset(snapshot.text, from);
+  if (offset === null) return;
+  const byteOffset = new TextEncoder().encode(snapshot.text.slice(0, offset)).length;
+  savingTask = true;
+  taskNotice = "";
+  try {
+    const saved = await floatSaveTask(snapshot.path, snapshot.version, byteOffset);
+    if (path !== snapshot.path || edit.mode !== "read") return;
+    if (saved.status === "conflict") taskNotice = t("postIt.conflict");
+    await read();
+  } catch (e) {
+    if (path === snapshot.path && edit.mode === "read") taskNotice = errorText(e);
+  } finally {
+    savingTask = false;
+  }
 }
 
 // Through the CSSOM: the CSP forbids style attributes.
@@ -506,7 +537,10 @@ function wheel(event: WheelEvent) {
 /** Over the title bar, resize strips, menu or scrollbar, the body leaves the press alone. */
 function theirs(event: MouseEvent) {
   const target = event.target as Element;
-  if (collapsed || target.closest("button, input, .title-bar, .edge, .edit, [role='menu']"))
+  if (
+    collapsed ||
+    target.closest("button, input, summary, .title-bar, .edge, .edit, [role='menu']")
+  )
     return true;
   const box = scroller.getBoundingClientRect();
   return event.clientX >= box.left + scroller.clientWidth && event.clientX < box.right;
@@ -520,7 +554,14 @@ const DRAG_START = 4;
 let press: { pointer: number; x: number; y: number } | null = null;
 function pointerdown(event: PointerEvent) {
   // While editing, only the title bar moves the window.
-  if (event.button !== 0 || edit.mode !== "read" || theirs(event) || altGr(event)) return;
+  if (event.button !== 0 || edit.mode !== "read" || altGr(event)) return;
+  const task = (event.target as Element).closest<HTMLInputElement>(".note-content input:enabled");
+  if (task && !document.hasFocus()) {
+    call(async () => {
+      if ((await floatFocusTask(true)) && task.isConnected) task.focus({ preventScroll: true });
+    });
+  }
+  if (theirs(event)) return;
   event.preventDefault();
   press = event.ctrlKey ? null : { pointer: event.pointerId, x: event.clientX, y: event.clientY };
 }
@@ -651,8 +692,18 @@ function menuToggled(open: boolean) {
 function keydown(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
   if (opacityOpen) opacityOpen = false;
+  else if (!event.defaultPrevented && edit.mode === "read" && document.hasFocus())
+    call(() => floatFocusTask(false));
   // The editor leaves on its own Esc; this covers focus on a notice's button.
   else if (!event.defaultPrevented) dispatch({ type: "leave", after: "read" });
+}
+
+function focusReadingTask() {
+  if (!body || edit.mode !== "read" || collapsed || !document.hasFocus()) return;
+  const control = Array.from(body.querySelectorAll<HTMLInputElement>("input:enabled")).find(
+    (input) => input.getClientRects().length,
+  );
+  control?.focus({ preventScroll: true });
 }
 
 $effect(() => {
@@ -688,7 +739,7 @@ onMount(() => {
 });
 </script>
 
-<svelte:window onkeydown={keydown} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
+<svelte:window onkeydown={keydown} onfocus={focusReadingTask} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
 
 <div
   class="float"
@@ -709,6 +760,7 @@ onMount(() => {
   <div class="sheet" class:collapsed bind:this={sheet}>
     <div class="scroller" hidden={collapsed || editing} bind:this={scroller}>
       {#if busy}<div class="notices"><Notice icon="alert">{labels.busy}</Notice></div>{/if}
+      {#if taskNotice}<div class="notices"><Notice icon="alert">{taskNotice}</Notice></div>{/if}
       {#if gone}<p class="gone" role="status">{labels.gone}</p>{/if}
       <!-- Built from the editor's parser as DOM nodes; note text never becomes HTML. -->
       <div class="body note-content" hidden={gone} bind:this={body} aria-label={name}></div>
