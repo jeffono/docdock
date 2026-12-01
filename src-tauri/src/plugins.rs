@@ -184,10 +184,11 @@ mod tests {
         })
     }
 
-    /// Catches a frame document that keeps its origin, which the IPC would count as local and
-    /// `by_window` would then answer with `main`'s commands.
+    /// The frame's policy is the reviewed one, pinned whole like `main`'s: catches a frame document
+    /// that keeps its origin (which the IPC would count as local and `by_window` would answer with
+    /// `main`'s commands), and any source, frame or network loosening.
     #[test]
-    fn every_response_forces_an_opaque_sandbox() {
+    fn every_response_carries_the_whole_frame_policy() {
         let post = Request::post("/sandbox/mermaid.html")
             .body(Vec::new())
             .unwrap();
@@ -197,15 +198,13 @@ mod tests {
             served(true, &post),
             serve(true, &get("/x"), &Url::parse(UI).unwrap(), || None),
         ] {
-            let policy = response.headers()[CONTENT_SECURITY_POLICY]
-                .to_str()
-                .unwrap();
-            let directives: Vec<_> = policy.split(';').map(str::trim).collect();
-            assert!(directives.contains(&"sandbox allow-scripts"), "{policy}");
-            assert!(directives.contains(&"default-src 'none'"), "{policy}");
-            assert!(!policy.contains("allow-same-origin"), "{policy}");
-            assert!(!policy.contains("note-asset"), "{policy}");
-            assert!(directives.contains(&"frame-ancestors http://tauri.localhost"));
+            assert_eq!(
+                response.headers()[CONTENT_SECURITY_POLICY],
+                "sandbox allow-scripts; default-src 'none'; \
+                 script-src http://docdock-plugin.localhost; \
+                 style-src http://docdock-plugin.localhost 'unsafe-inline'; base-uri 'none'; \
+                 form-action 'none'; frame-ancestors http://tauri.localhost"
+            );
         }
     }
 
