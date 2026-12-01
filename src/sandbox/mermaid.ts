@@ -1,5 +1,5 @@
 // The Mermaid plugin frame. It runs only in an opaque-origin sandbox served by the plugin scheme,
-// with no network, frames or local assets, and never in an app window's own document. It draws the
+// loading nothing but its own files (no fetches, frames or local assets), and never in an app window's own document. It draws the
 // fence its parent sends and reports only its height, or that it failed.
 // See docs/decisions/0019-plugins.md.
 import "./frame.css";

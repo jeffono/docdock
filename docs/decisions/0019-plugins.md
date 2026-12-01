@@ -14,8 +14,8 @@ registered URI scheme counts as a local origin for the IPC.
 - **No plugin code in an app window's own documents.** Plugin code runs only in a sandboxed,
   opaque-origin document (an iframe today) that cannot reach the IPC or `note-asset`: its
   documents come from the `docdock-plugin` scheme, whose every response carries
-  `Content-Security-Policy: sandbox allow-scripts` and a policy with no network, no frames and no
-  local assets. The opaque origin makes the IPC refuse it (`Origin: null` is not a valid URL), and
+  `Content-Security-Policy: sandbox allow-scripts` and a policy that loads only the plugin's own
+  files, with no frames and no local assets. The opaque origin makes the IPC refuse it (`Origin: null` is not a valid URL), and
   `main`'s policy widens only `frame-src`, to that one origin. The host and the frame talk only by
   `postMessage`, and each side validates the sender and the message shape.
 - **Every sensitive effect is mediated by Rust.** Network access to an allowlist, reading or
@@ -42,6 +42,20 @@ registered URI scheme counts as a local origin for the IPC.
   without it the frame never answers. Anything else is ignored.
 - **Built in:** Mermaid, with `securityLevel: "strict"` and the app's tokens as its theme.
 - Text actions and widgets or tabs are not part of v0; they come when a real use needs them.
+
+**What the frame policy enforces, and what it does not:** it blocks every fetch, XHR, WebSocket and
+EventSource, every subresource outside the plugin origin, nested frames, form submissions, top-level
+navigation and pop-ups. It does not cover WebRTC (no `RTCPeerConnection` restriction in the CSP that
+WebView2 enforces) or DNS prefetch hints, and WebView2 offers no per-frame switch for either; the
+only knobs are browser arguments for the whole environment. Mermaid opens neither, so built-in
+plugins hold [0009](0009-note-privacy.md), but the frame is not a network guarantee for arbitrary
+code: loading third-party plugin code first needs an enforced outbound policy for its frames,
+verified on WebView2.
+
+**Verified on WebView2** in the production app, from a Mermaid frame: `invoke` never answered,
+`fetch` to `ipc.localhost` and `note-asset` was blocked, `self.origin` was `"null"`, navigating the
+top window threw `SecurityError`, `window.open` returned `null`, and `main` kept its frozen
+prototype.
 
 **Consequences:**
 

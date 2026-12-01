@@ -1,6 +1,6 @@
 //! Plugin frames (`docdock-plugin` scheme): the sandboxed documents that render code fences, and the
-//! scripts they load. Every response forces an opaque origin, whatever embeds or opens it, with no
-//! network, frames or local assets. See `docs/decisions/0019-plugins.md`.
+//! scripts they load. Every response forces an opaque origin, whatever embeds or opens it, that
+//! loads only the plugin's files: no fetches, frames or local assets (WebRTC is not covered). See `docs/decisions/0019-plugins.md`.
 
 use tauri::http::header::{
     ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderMap, HeaderValue,
