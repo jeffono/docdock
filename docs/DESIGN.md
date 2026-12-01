@@ -705,7 +705,8 @@ writing history to disk.
   `--space-1` at each side; blocks have `--space-2` vertical and `--space-3` horizontal padding and a
   `--color-line` border. The editor frames code lines, fences included while visible, as one block.
 - Mermaid diagrams (a ` ```mermaid ` fence) draw in the expanded note and in post-its, centered,
-  scaled down to the note's width and as tall as they need, on the note's own background. They
+  at their natural size with text at the note's size (`--font-size-md`), never enlarged, scaled
+  down only when wider than the note, and as tall as they need, on the note's own background. They
   use only neutral tokens, in both themes and redrawn when the theme changes: nodes `--color-bg`
   with `--color-muted` borders, lines and arrows `--color-muted`, text `--color-fg` in
   `--font-sans`, alternate fills `--color-selected`, groups and label backgrounds

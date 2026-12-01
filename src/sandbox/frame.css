@@ -18,3 +18,9 @@ body {
   block-size: auto;
   margin-inline: auto;
 }
+
+/* No shadows in the identity: Mermaid draws some (sequence actors) whatever its theme says. */
+#diagram svg * {
+  filter: none !important;
+  box-shadow: none !important;
+}

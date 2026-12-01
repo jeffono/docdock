@@ -72,6 +72,18 @@ function theme() {
   };
 }
 
+/**
+ * Draws at its natural size, where text matches the note's, centered; a wider diagram shrinks to
+ * the note's width (`frame.css`) and none is ever enlarged.
+ */
+function naturalSize(svg: SVGSVGElement) {
+  const width = svg.viewBox.baseVal?.width;
+  svg.removeAttribute("width");
+  svg.removeAttribute("height");
+  svg.style.removeProperty("max-width");
+  if (width) svg.style.inlineSize = `${width}px`;
+}
+
 async function draw() {
   if (source === undefined) return;
   const current = ++run;
@@ -84,6 +96,8 @@ async function draw() {
       theme: "base",
       darkMode: variables.darkMode,
       fontFamily: variables.fontFamily,
+      // Diagrams such as sequences size their text from this, not from the theme.
+      fontSize: Number.parseFloat(variables.fontSize),
       themeVariables: variables,
       maxTextSize: MAX_SOURCE,
       suppressErrorRendering: true,
@@ -93,6 +107,8 @@ async function draw() {
     if (current !== run) return;
     // Mermaid's strict mode sanitizes its own output; this document holds nothing else.
     diagram.innerHTML = svg;
+    const drawn = diagram.querySelector("svg");
+    if (drawn) naturalSize(drawn);
     report({ v: CONTRACT, type: "size", height: diagram.getBoundingClientRect().height });
   } catch {
     if (current !== run) return;

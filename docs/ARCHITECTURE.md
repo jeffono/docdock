@@ -706,7 +706,8 @@ height above `MAX_HEIGHT`, 4096 px), which removes the frame and keeps the block
 on load: nothing global holds a frame, its code block or its source once it leaves the note
 ([0009](decisions/0009-note-privacy.md)). Compact cards, the side preview and the reader keep code.
 The frame (`src/sandbox/mermaid.ts`) imports Mermaid lazily, draws with `securityLevel: "strict"`
-and the app's tokens resolved in its own document, redraws on a theme change and reports its height
+and the app's tokens resolved in its own document (its text size too, so the drawing's natural
+width, which it never exceeds, matches the note's text; `frame.css` strips Mermaid's shadows), redraws on a theme change and reports its height
 on resize. Vite builds it as a second page (`vite.config.js`); the UI's own page never loads it.
 
 **Note links** carry their relative Markdown destination as data on an inert reading anchor.
