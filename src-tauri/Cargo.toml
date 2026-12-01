@@ -1,6 +1,6 @@
 [package]
 name = "docdock"
-version = "0.9.0"
+version = "0.10.0"
 description = "Autohide sidebar for viewing, adding, and editing references"
 authors = ["Jeff Ono"]
 license = "MIT"
