@@ -710,7 +710,9 @@ writing history to disk.
   Warning and Caution use the danger color. The Obsidian `-` and `+` markers make the kind a fold
   control in reading, initially closed or open respectively.
 - `==Highlight==` uses the search-match colors in reading and editing. Dollar-delimited equations
-  render as inline or display math in reading. A malformed equation shows its TeX source.
+  render as inline or display math in reading. Under the Pandoc and Obsidian dollar rules,
+  `$HOME/$USER` outside code is parsed as inline math. Escape the dollar signs as `\$` or use a
+  code span to keep them literal. A malformed equation shows its TeX source.
 - Task checkboxes toggle with a click or Space in expanded notes and post-its. They stay read-only
   in the side preview and compact cards. If the displayed version changed outside the view, a
   quiet "Changed elsewhere." notice appears and the note reloads.
