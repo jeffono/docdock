@@ -130,7 +130,7 @@ struct Live {
     finish: u64,
     /// See `Update::close_requested`.
     close_requested: u64,
-    /// The foreground window when editing began, which gets focus back when it ends.
+    /// The foreground window before the post-it took keyboard focus.
     previous_focus: Option<isize>,
     /// Counts the edits granted to the post-it: a save names the one it belongs to, so a save
     /// still waiting when its edit ended never writes into a later one (`Registry::editing`).
@@ -425,6 +425,24 @@ impl Registry {
             return Ok(Transfer::Refuse);
         }
         Ok(self.transfer(&Editor::Float(label.to_owned()), &live.path))
+    }
+
+    fn reading_note(&self, label: &str) -> Result<&Live, Error> {
+        self.live
+            .iter()
+            .find(|live| live.label == label && self.focusable_note(live) && !live.collapse.get())
+            .ok_or_else(|| Error::unexpected("command restricted to reading post-its"))
+    }
+
+    fn focusable_note(&self, live: &Live) -> bool {
+        live.kind == Kind::Note
+            && live.raw != 0
+            && live.shown
+            && !live.closing
+            && !live.editing
+            && !live.parked
+            && (!live.click_through || live.revealed)
+            && self.current(live.epoch)
     }
 
     /// Tells every post-it whose note became edited elsewhere, or no longer is.
@@ -1764,6 +1782,15 @@ pub fn folder_of(label: &str) -> Option<FolderIdentity> {
         .map(|live| live.folder.clone())
 }
 
+/// Only a live post-it can read note embeds other than images.
+pub fn note_folder(label: &str) -> Option<FolderIdentity> {
+    registry()
+        .live
+        .iter()
+        .find(|live| live.label == label && live.kind == Kind::Note)
+        .map(|live| live.folder.clone())
+}
+
 /// The user closed `label`: its saved entry goes first, then its window. The window is marked
 /// closing before anything else, so a folder change that revokes it meanwhile forgets the entry
 /// itself (`revoke_all`) while its folder is still configured; the folder identity check keeps the
@@ -1790,6 +1817,23 @@ pub fn close_path(app: &AppHandle, path: &str) {
     let same = same_path(path);
     let closing = registry().mark_closing_where(|live| !live.parked && same(live));
     forget_closed(app, closing);
+}
+
+/// Reaches an already open post-it from the panel's keyboard-accessible card menu.
+pub fn focus_note(path: &str) -> Result<(), Error> {
+    let label = {
+        let registry = registry();
+        registry
+            .live
+            .iter()
+            .find(|live| registry.focusable_note(live) && same(&live.path, path))
+            .map(|live| live.label.clone())
+    };
+    if let Some(label) = label {
+        set_collapsed(&label, false)?;
+        focus_task(&label, true)?;
+    }
+    Ok(())
 }
 
 /// The user closes every window, as `close` does. Entries of other kinds stay.
@@ -2007,7 +2051,8 @@ pub fn begin_edit(app: &AppHandle, label: &str) -> Result<Option<Granted>, Error
             // What was read belongs to no window any more if the claim fell.
             with_live(label, |live| {
                 let kept = kept(live);
-                if kept && live.previous_focus.is_none() {
+                // A reading shortcut may have saved focus before the user switched apps.
+                if kept && (foreground != Some(live.raw) || live.previous_focus.is_none()) {
                     live.previous_focus =
                         handoff.or_else(|| foreground.filter(|&raw| raw != live.raw));
                 }
@@ -2065,6 +2110,62 @@ pub fn save_note(
     crate::notes::floating_save(app, &folder, content, base, recreate, || {
         registry().editing(label, lease).map(|(path, _)| path)
     })
+}
+
+/// A task can only change a single marker in the note this reading window shows.
+pub fn save_task(
+    app: &AppHandle,
+    label: &str,
+    expected_path: &str,
+    base: &str,
+    offset: usize,
+) -> Result<crate::notes::Saved, Error> {
+    let ready = || {
+        let registry = registry();
+        let live = registry.reading_note(label)?;
+        if live.path != expected_path {
+            return Err(Error::FolderChanged);
+        }
+        registry
+            .may_edit(&Editor::Float(label.to_owned()), &live.path)
+            .map_err(|_| Error::FolderEditing)?;
+        Ok((live.path.clone(), live.folder.clone()))
+    };
+    let (path, folder) = ready()?;
+    crate::notes::floating_save_task(app, &folder, &path, base, offset, || {
+        let (path, current_folder) = ready()?;
+        if folder != current_folder {
+            return Err(Error::FolderChanged);
+        }
+        Ok(path)
+    })
+}
+
+/// Only an explicit interaction with a task takes focus while reading.
+pub fn focus_task(label: &str, take: bool) -> Result<bool, Error> {
+    let _leasing = LEASING.lock().unwrap_or_else(|e| e.into_inner());
+    if take {
+        let raw = registry().reading_note(label)?.raw;
+        if platform::is_foreground(raw) {
+            return Ok(true);
+        }
+        let previous = platform::foreground_window().filter(|&raw| !platform::is_own_window(raw));
+        with_live(label, |live| live.previous_focus = previous)?;
+        Ok(platform::activate(raw))
+    } else {
+        let restore = with_live(label, |live| {
+            (live.kind == Kind::Note && !live.editing)
+                .then(|| (live.raw, live.previous_focus.take()))
+        })?;
+        if let Some((raw, previous)) = restore
+            && platform::is_foreground(raw)
+        {
+            platform::restore_focus(previous.or_else(|| {
+                crate::dock::previous_window().filter(|&raw| !platform::is_own_window(raw))
+            }));
+        }
+        Ok(false)
+    }
 }
 
 /// Whether the post-it `label` may write the clipboard now (`Registry::copies`): its editor's
@@ -2713,11 +2814,13 @@ mod tests {
         assert!(is_live(&label));
         assert!(crate::is_secondary_window(&label));
         assert!(crate::main_window::reads_images(&label));
+        assert!(crate::main_window::renders_plugins(&label));
         assert!(with_live(&label, |_| ()).is_ok());
         take(&label);
         assert!(!is_live(&label));
         assert!(!crate::is_secondary_window(&label));
         assert!(!crate::main_window::reads_images(&label));
+        assert!(!crate::main_window::renders_plugins(&label));
         assert!(with_live(&label, |_| ()).is_err());
         assert!(crate::is_secondary_window("image-preview"));
     }
@@ -3461,5 +3564,26 @@ mod tests {
         registry.live[0].shown = false;
         assert!(!begins(&mut registry, "float-1"));
         assert!(registry.panel_edit(Some("a.md".into())));
+    }
+
+    #[test]
+    fn a_parked_post_it_is_ineligible_for_panel_focus() {
+        let mut registry = post_its(&["a.md"]);
+        registry.live[0].parked = true;
+        assert!(!registry.focusable_note(&registry.live[0]));
+    }
+
+    #[test]
+    fn a_post_it_still_hidden_is_ineligible_for_panel_focus() {
+        let mut registry = post_its(&["a.md"]);
+        registry.live[0].shown = false;
+        assert!(!registry.focusable_note(&registry.live[0]));
+    }
+
+    #[test]
+    fn a_click_through_post_it_is_ineligible_for_panel_focus() {
+        let mut registry = post_its(&["a.md"]);
+        registry.live[0].click_through = true;
+        assert!(!registry.focusable_note(&registry.live[0]));
     }
 }

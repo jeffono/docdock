@@ -85,6 +85,7 @@
 .note-content :is(ol),
 .note-content :is(pre),
 .note-content :is(table),
+.note-content :is(details),
 .note-content :is(blockquote) {
   margin: 0 0 var(--space-2);
 }
@@ -122,12 +123,27 @@
   overflow-wrap: normal;
 }
 
+/* A plugin's drawing (a Mermaid diagram) replaces its fence's code block once drawn. The frame
+   takes no pointer input, so clicks, drags and the wheel act on the note around it. */
+.note-content .fence-frame iframe {
+  display: block;
+  inline-size: 100%;
+  block-size: 0;
+  margin: 0;
+  border: 0;
+  pointer-events: none;
+}
+
+.note-content .fence-frame:has(> pre[hidden]) {
+  margin: 0 0 var(--space-2);
+}
+
 .note-content :is(pre) :is(code, .inline-code) {
   padding: 0;
   background: transparent;
 }
 
-.note-content :is(blockquote),
+.note-content :is(blockquote, details),
 .note-content .quote {
   padding-left: var(--space-3);
   border-left: 2px solid var(--color-line);
@@ -143,6 +159,63 @@
 .note-content :is(img) {
   max-width: 100%;
   border-radius: var(--radius-sm);
+}
+
+.note-content .note-embed {
+  display: block;
+  margin-block: var(--space-2);
+}
+
+.note-content .note-embed :is(audio, video) {
+  display: block;
+  inline-size: 100%;
+  border-radius: var(--radius-sm);
+}
+
+.note-content .note-embed td {
+  white-space: pre-wrap;
+}
+
+.note-content .embed-status {
+  display: block;
+  font-size: var(--font-size-sm);
+  color: var(--color-muted);
+}
+
+.note-content .pdf-card {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-inline-size: 100%;
+  min-block-size: var(--size-control);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.note-content .pdf-card:hover {
+  background: var(--color-surface);
+}
+
+.note-content .pdf-card svg {
+  flex: none;
+  inline-size: var(--size-icon);
+  block-size: var(--size-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.note-content .pdf-card > span {
+  overflow-wrap: anywhere;
 }
 
 /* A paragraph split around its image grids: its parts lay out as the blocks they are. */
@@ -223,6 +296,24 @@
 .note-content .strike {
   text-decoration: line-through;
 }
+
+.note-content :is(mark, .highlight) {
+  background: var(--color-selected);
+  color: var(--color-accent);
+}
+
+.note-content .math-block {
+  margin-bottom: var(--space-2);
+  /* Limits and fractions reach a few px past the line box; without room and a hidden vertical
+     overflow, `overflow-x: auto` shows a vertical scrollbar beside the equation. */
+  padding-block: var(--space-1);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.note-content math[display="block"] {
+  display: block math;
+}
 .note-content .link {
   text-decoration: underline;
 }
@@ -280,6 +371,9 @@
   border-width: 0 2px 2px 0;
   transform: translateY(-1px) rotate(45deg);
 }
+.note-content :is(input:enabled, summary) {
+  cursor: pointer;
+}
 .note-content .list-marker {
   display: inline-block;
   width: calc(var(--space-4) - var(--space-1));
@@ -306,11 +400,14 @@
   color: var(--color-fg);
 }
 .note-content blockquote[class*="markdown-alert-"]::before,
+.note-content details[class*="markdown-alert-"] > summary,
 .note-content .alert-title {
-  display: block;
   color: var(--alert-color);
   font-weight: 600;
   margin-bottom: var(--space-1);
+}
+.note-content blockquote[class*="markdown-alert-"]::before {
+  display: block;
 }
 .note-content blockquote.markdown-alert-note::before {
   content: "NOTE";

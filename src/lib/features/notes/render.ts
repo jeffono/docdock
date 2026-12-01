@@ -1,12 +1,15 @@
 // Reading view: notes rendered from the editor's own parser into a small element model, then into
 // DOM nodes. Note text only ever becomes text nodes or allowlisted attribute values; no HTML is parsed.
 import type { SyntaxNode } from "@lezer/common";
-import { noteAssetUrl } from "./asset-url";
+import { fenceRenderer, MAX_SOURCE, type Manifest } from "../../plugins/contract";
+import { fenceFrames, keepFrameHeights } from "../../plugins/host";
+import { attachmentKind, noteAssetUrl } from "./asset-url";
 import { codeLanguage, codeSpans } from "./code-colors";
+import { type Embed, fillEmbed } from "./embeds";
 import { notePath } from "./links";
 import { MADE_NAME } from "./list";
 import {
-  alertKind,
+  alert,
   type Definitions,
   decodeEntity,
   definitions,
@@ -15,7 +18,9 @@ import {
   type ImageRun,
   imagePath,
   imageRuns,
+  imageUrl,
   linkTarget,
+  mathText,
   maxDepth,
   noteParser,
   safeHref,
@@ -28,6 +33,7 @@ type Tag =
   | "button"
   | "code"
   | "del"
+  | "details"
   | "div"
   | "em"
   | "h1"
@@ -41,11 +47,13 @@ type Tag =
   | "img"
   | "input"
   | "li"
+  | "mark"
   | "ol"
   | "p"
   | "pre"
   | "span"
   | "strong"
+  | "summary"
   | "table"
   | "tbody"
   | "td"
@@ -67,11 +75,15 @@ type Attrs = {
   id?: string;
   start?: number;
   checked?: boolean;
+  open?: boolean;
 };
-export type Element = { tag: Tag; attrs?: Attrs; children?: Content[] };
+export type Element = { tag: Tag; attrs?: Attrs; children?: Content[]; embed?: Embed };
 export type Content = Element | string;
 
 const el = (tag: Tag, attrs?: Attrs, children?: Content[]): Element => ({ tag, attrs, children });
+const formulas = new WeakMap<Element, { tex: string; displayMode: boolean }>();
+/** Code blocks a plugin can draw, when the view renders them (`renderNote`'s `fences`). */
+const fences = new WeakMap<Element, { plugin: Manifest; source: string }>();
 
 /**
  * Where an element's content comes from in the note, line breaks normalized as the editor counts
@@ -92,7 +104,7 @@ export function builtFrom(node: Node) {
 }
 
 /** Renders a whole note: the frontmatter header, then the Markdown after it. `note` is its path. */
-export function noteModel(source: string, note: string | null): Content[] {
+export function noteModel(source: string, note: string | null, imagesOnly = false): Content[] {
   const text = source.replace(/\r\n?/g, "\n");
   const lines = text.split("\n");
   const meta = frontmatter((n) => lines[n - 1], lines.length);
@@ -136,6 +148,7 @@ export function noteModel(source: string, note: string | null): Content[] {
     note,
     definitions(tree.topNode, slice),
     text.length - body.length,
+    imagesOnly,
   );
   renderer.blocks(tree.topNode, out);
   return out;
@@ -144,6 +157,7 @@ export function noteModel(source: string, note: string | null): Content[] {
 const blockTags = new Set<Tag>([
   "blockquote",
   "br",
+  "details",
   "div",
   "h1",
   "h2",
@@ -155,6 +169,7 @@ const blockTags = new Set<Tag>([
   "li",
   "p",
   "pre",
+  "summary",
   "td",
   "th",
 ]);
@@ -199,6 +214,7 @@ class Renderer {
     readonly defs: Definitions,
     /** Where the parsed text starts in the note, after any frontmatter. */
     readonly base = 0,
+    readonly imagesOnly = false,
   ) {}
 
   /** Marks `element` as showing the parsed text from `from` to `to`. */
@@ -245,10 +261,16 @@ class Renderer {
       }
       case "Blockquote": {
         const line = this.slice(node.from, node.to).split("\n")[0];
-        const kind = alertKind(line);
+        const callout = alert(line);
         const children: Content[] = [];
-        this.blocks(node, children, kind ? node.from + line.length + 1 : -1);
-        return el("blockquote", kind ? { class: `markdown-alert-${kind}` } : {}, children);
+        this.blocks(node, children, callout ? node.from + line.length + 1 : -1);
+        if (!callout) return el("blockquote", {}, children);
+        const attrs = { class: `markdown-alert-${callout.kind}` };
+        if (callout.open === undefined) return el("blockquote", attrs, children);
+        return el("details", { ...attrs, open: callout.open }, [
+          el("summary", {}, [callout.title ?? callout.kind.toUpperCase()]),
+          ...children,
+        ]);
       }
       case "BulletList":
       case "OrderedList": {
@@ -266,14 +288,15 @@ class Renderer {
           if (child.name === "ListMark") continue;
           if (child.name === "Task") {
             const marker = child.getChild("TaskMarker");
+            const label = this.inline(child, marker?.to ?? child.from, child.to);
             const checked = !!marker && /x/i.test(this.slice(marker.from, marker.to));
             children.push(
               this.at(
-                el("input", { checked }),
+                el("input", { checked, "aria-label": this.plain(label).trim() || undefined }),
                 marker?.from ?? child.from,
                 marker?.to ?? child.from,
               ),
-              ...this.inline(child, marker?.to ?? child.from, child.to),
+              ...label,
             );
           } else {
             const block = this.block(child);
@@ -298,10 +321,15 @@ class Renderer {
         const fence = name === "FencedCode" ? this.slice(node.from, node.to).indexOf("\n") : -1;
         const from =
           name === "FencedCode" ? (fence < 0 ? node.to : node.from + fence + 1) : node.from;
-        return el("pre", {}, [this.at(el("code", {}, children), from, node.to)]);
+        const block = el("pre", {}, [this.at(el("code", {}, children), from, node.to)]);
+        const plugin = info && fenceRenderer(this.slice(info.from, info.to));
+        if (plugin && text.length <= MAX_SOURCE) fences.set(block, { plugin, source: text });
+        return block;
       }
       case "HorizontalRule":
         return el("hr");
+      case "DisplayMath":
+        return this.formula(node, true);
       case "Table":
         return this.table(node);
       case "LinkReference":
@@ -325,6 +353,15 @@ class Renderer {
     }
   }
 
+  formula(node: SyntaxNode, displayMode: boolean): Element {
+    const source = this.slice(node.from, node.to);
+    const element = el(displayMode ? "div" : "span", displayMode ? { class: "math-block" } : {}, [
+      source,
+    ]);
+    formulas.set(element, { tex: mathText(node, this.slice), displayMode });
+    return this.at(element, node.from, node.to);
+  }
+
   /**
    * A paragraph from `from`: its runs of image lines as grids (`imageRuns`), the lines around them
    * as text. Split in several, the parts share a wrapper that lays them out as siblings.
@@ -337,7 +374,11 @@ class Renderer {
       const children = this.inline(node, pos, to);
       if (children.length) parts.push(this.at(el("p", {}, children), pos, to));
     };
-    for (const run of imageRuns(node, this.slice, from)) {
+    const localImage = (child: SyntaxNode) => {
+      const target = linkTarget(child, this.slice, this.defs);
+      return this.note !== null && target !== null && imageUrl(target.url, this.note) !== null;
+    };
+    for (const run of imageRuns(node, this.slice, from, localImage)) {
       const grid = this.imageGrid(run);
       if (!grid) continue;
       text(run.from);
@@ -491,6 +532,10 @@ class Renderer {
         return [whole(el("strong", {}, all()))];
       case "Strikethrough":
         return [whole(el("del", {}, all()))];
+      case "Highlight":
+        return [whole(el("mark", {}, all()))];
+      case "InlineMath":
+        return [this.formula(node, false)];
       case "InlineCode": {
         const marks = node.getChildren("CodeMark");
         const code = this.slice(marks[0]?.to ?? node.from, marks[1]?.from ?? node.to)
@@ -524,6 +569,21 @@ class Renderer {
         if (!target) return [this.slice(node.from, node.to)];
         const path = this.note === null ? null : imagePath(target.url, this.note);
         if (path === null) return [alt];
+        const kind = attachmentKind(path);
+        if (!kind) return [alt];
+        if (kind !== "image") {
+          const label = alt.trim() || path.slice(path.lastIndexOf("/") + 1);
+          if (this.imagesOnly) return [label];
+          for (let parent = node.parent; parent; parent = parent.parent) {
+            if (parent.name === "Link" || parent.name === "Image") return [label];
+          }
+          return [
+            whole({
+              ...el("span", { class: "note-embed" }),
+              embed: { kind, path, label },
+            }),
+          ];
+        }
         const attrs: Attrs = { src: noteAssetUrl(path), alt, loading: "lazy", "data-image": path };
         if (target.title !== undefined) attrs.title = target.title;
         return [whole(el("img", attrs))];
@@ -551,6 +611,7 @@ class Renderer {
         return [whole(el("br"))];
       case "EmphasisMark":
       case "StrikethroughMark":
+      case "HighlightMark":
       case "HeaderMark":
       case "QuoteMark":
       case "LinkMark":
@@ -577,8 +638,21 @@ function push(out: Content[], item: Content) {
   else out.push(item);
 }
 
-/** Builds DOM nodes from the model; only the tags and attributes of the model types exist. */
-function toDom(content: Content[], doc: Document = document): DocumentFragment {
+export type TaskClick = (offset: number) => void;
+type MathRender = typeof import("./math").renderMath;
+type FenceFrame = ReturnType<typeof fenceFrames>;
+
+/**
+ * Builds DOM nodes from the model, delegating only formula contents to the MathML renderer and,
+ * given `frame`, fences a plugin draws to sandboxed frames around their code blocks.
+ */
+function toDom(
+  content: Content[],
+  task?: TaskClick,
+  math?: MathRender,
+  frame?: FenceFrame,
+): DocumentFragment {
+  const doc = document;
   const fragment = doc.createDocumentFragment();
   for (const item of content) {
     if (typeof item === "string") {
@@ -606,33 +680,105 @@ function toDom(content: Content[], doc: Document = document): DocumentFragment {
     if (attrs["data-image"]) node.setAttribute("data-image", attrs["data-image"]);
     if (attrs["aria-label"]) node.setAttribute("aria-label", attrs["aria-label"]);
     if (attrs.start !== undefined) node.setAttribute("start", String(attrs.start));
+    if (item.tag === "details") (node as HTMLDetailsElement).open = !!attrs.open;
     if (item.tag === "input") {
       const input = node as HTMLInputElement;
+      const range = sourceRange(item);
       input.type = "checkbox";
-      input.disabled = true;
       input.checked = !!attrs.checked;
+      input.disabled = !task || !range || range.to - range.from !== 3;
+      if (!input.disabled && task && range)
+        input.addEventListener("click", (event) => {
+          // The saved version redraws the checkbox. Until then it still shows the old one.
+          event.preventDefault();
+          task(range.from);
+        });
     }
-    if (item.children) node.append(toDom(item.children, doc));
-    fragment.append(node);
+    const formula = formulas.get(item);
+    if ((!formula || !math?.(node, formula)) && item.children)
+      node.append(toDom(item.children, task, math, frame));
+    if (item.embed) fillEmbed(node, item.embed);
+    const fence = frame && fences.get(item);
+    fragment.append(fence ? frame(fence.plugin, fence.source, node) : node);
   }
   return fragment;
 }
 
-/** A note that cannot be rendered still shows its text. */
-export async function renderNote(text: string, note: string | null): Promise<DocumentFragment> {
+/** Keep open callouts, the focused task and diagram heights when a saved marker redraws the note. */
+export function replaceReading(element: HTMLElement, fragment: DocumentFragment) {
+  const range = (node: Node) => {
+    const item = builtFrom(node);
+    return item && sourceRange(item);
+  };
+  const focus = element.ownerDocument.activeElement;
+  const focusedOffset =
+    focus?.matches('input[type="checkbox"]') && element.contains(focus)
+      ? range(focus)?.from
+      : undefined;
+  const callouts = new Map(
+    Array.from(element.querySelectorAll("details"), (details) => [range(details)?.from, details]),
+  );
+  for (const next of fragment.querySelectorAll("details")) {
+    const previous = callouts.get(range(next)?.from);
+    if (
+      previous &&
+      previous.className === next.className &&
+      builtFrom(previous)?.attrs?.open === builtFrom(next)?.attrs?.open
+    )
+      next.open = previous.open;
+  }
+  const nextFocus =
+    focusedOffset === undefined
+      ? undefined
+      : Array.from(fragment.querySelectorAll<HTMLInputElement>("input:enabled")).find(
+          (input) => range(input)?.from === focusedOffset,
+        );
+  keepFrameHeights(element, fragment);
+  element.replaceChildren(fragment);
+  nextFocus?.focus({ preventScroll: true });
+}
+
+/**
+ * A note that cannot be rendered still shows its text. `fences` draws the code fences a plugin
+ * renders (Mermaid) in sandboxed frames; other views keep them as code.
+ */
+export async function renderNote(
+  text: string,
+  note: string | null,
+  {
+    task,
+    imagesOnly = false,
+    fences = false,
+  }: { task?: TaskClick; imagesOnly?: boolean; fences?: boolean } = {},
+): Promise<DocumentFragment> {
   try {
     const loads: Promise<unknown>[] = [];
-    noteParser.parse(text).iterate({
+    let math: Promise<typeof import("./math")> | undefined;
+    const source = text.replace(/\r\n?/g, "\n");
+    noteParser.parse(source).iterate({
       enter(node) {
+        if (node.name === "DisplayMath" || node.name === "InlineMath") {
+          if (!math) {
+            math = import("./math");
+            loads.push(math);
+          }
+          return false;
+        }
         if (node.name !== "FencedCode") return;
         const info = node.node.getChild("CodeInfo");
-        const language = info && codeLanguage(text.slice(info.from, info.to));
+        const language = info && codeLanguage(source.slice(info.from, info.to));
         if (language) loads.push(language.load());
       },
     });
     // A failed chunk must not hide the note, including other successfully loaded grammars.
     await Promise.allSettled(loads);
-    return toDom(noteModel(text, note));
+    const renderer = await math?.catch(() => undefined);
+    return toDom(
+      noteModel(source, note, imagesOnly),
+      task,
+      renderer?.renderMath,
+      fences ? fenceFrames() : undefined,
+    );
   } catch (error) {
     console.error(error);
     return toDom([el("p", { class: "raw" }, [text])]);

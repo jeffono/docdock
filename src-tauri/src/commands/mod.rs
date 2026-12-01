@@ -823,6 +823,13 @@ pub async fn floating_open_note(
     crate::floating::open_note(&app, &requests, path, rect)
 }
 
+/// Gives keyboard focus to the named post-it while it is reading.
+#[tauri::command(async)]
+pub fn floating_focus_note(chosen: u64, path: String) -> Result<(), Error> {
+    let _issued = crate::notes::issued(chosen)?;
+    crate::floating::focus_note(&path)
+}
+
 /// Starts a pointer drag for a note card, preparing an opaque ghost or grabbing its open post-it.
 #[tauri::command]
 pub async fn floating_drag_start(
@@ -982,6 +989,22 @@ pub fn float_save_note(
 ) -> Result<crate::notes::Saved, Error> {
     crate::floating::save_note(&app, window.label(), &content, &base, lease, recreate)
 }
+/// Toggles one task marker in the calling post-it, against the version it displays.
+#[tauri::command(async)]
+pub fn float_save_task(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+    base: String,
+    offset: usize,
+) -> Result<crate::notes::Saved, Error> {
+    crate::floating::save_task(&app, window.label(), &path, &base, offset)
+}
+/// Gives keyboard focus to a reading post-it's task controls, or returns it on Escape.
+#[tauri::command(async)]
+pub fn float_focus_task(window: tauri::WebviewWindow, take: bool) -> Result<bool, Error> {
+    crate::floating::focus_task(window.label(), take)
+}
 /// The post-it answers Rust's request number `request` to finish its edit: it saved, which also
 /// ends the edit, or could not.
 #[tauri::command(async)]
@@ -1059,7 +1082,7 @@ pub fn float_resize(window: tauri::WebviewWindow, direction: String) -> Result<(
 
 /// Outside the command barrier in `lib.rs`: the protocol exists in every window and Tauri identifies
 /// the requester. Runs on another thread so file reads do not block the WebView.
-pub fn note_image(
+pub fn note_asset(
     context: UriSchemeContext<'_, Wry>,
     request: http::Request<Vec<u8>>,
     responder: UriSchemeResponder,
@@ -1067,12 +1090,38 @@ pub fn note_image(
     let app = context.app_handle().clone();
     let webview = context.webview_label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
-        responder.respond(crate::notes::image_for(
-            &app,
-            &webview,
-            request.uri().path(),
-        ));
+        responder.respond(crate::notes::asset_for(&app, &webview, &request));
     });
+}
+
+pub fn plugin_frame(
+    context: UriSchemeContext<'_, Wry>,
+    request: http::Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let app = context.app_handle().clone();
+    let webview = context.webview_label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        responder.respond(crate::plugins::response_for(&app, &webview, &request));
+    });
+}
+
+#[tauri::command(async)]
+pub fn notes_read_csv(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<crate::notes::CsvPreview, Error> {
+    crate::notes::read_csv(&app, window.label(), &path)
+}
+
+#[tauri::command(async)]
+pub fn notes_open_pdf(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<(), Error> {
+    crate::notes::open_pdf(&app, window.label(), &path)
 }
 
 #[tauri::command(async)]

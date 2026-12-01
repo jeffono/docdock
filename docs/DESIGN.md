@@ -356,11 +356,11 @@ notes differ only in section and starting state.
   first. A `Notice` under the search bar, amber with a trash icon, a neutral Undo and a quiet close,
   says "“title” moved to the Recycle Bin." (Undo until the panel closes) or, where the bin refuses it
   (a vault, a network folder), "Deleted “title”. It stays in the trash for 30 days (Preferences)."
-  (Undo while it is in the trash). Images in `attachments/` folders that only this note uses follow
-  it, and the notice counts them: "“title” and its 2 images moved to the Recycle Bin." or "Deleted
-  “title” and its 2 images. They stay in the trash for 30 days (Preferences)." They actually move
+  (Undo while it is in the trash). Images in `attachments/` folders that only this note uses
+  follow it, and the notice counts them: "“title” and its 2 attachments moved to the Recycle Bin."
+  or "Deleted “title” and its 2 attachments. They stay in the trash for 30 days (Preferences)." They move
   after the panel hides and the note left open is saved, if no note uses them by then: until then
-  Undo needs nothing for them, and one that cannot go stays in place, under "Unused images". It leaves after 10 seconds in sight, or when
+  Undo needs nothing for them, and one that cannot go stays in place, under "Unused attachments". It leaves after 10 seconds in sight, or when
   closed, undone or replaced; time stops while hovered, focused, hidden or under the Move picker. To be noticed, it slides
   down and fades in over two `--duration`, then Undo pulses twice (accent outline, selected
   background, five `--duration` each); with reduced motion it appears at once with that look. Undo
@@ -583,6 +583,11 @@ writing history to disk.
   `--size-control`, `--space-1` apart) and the preview grows to show whole any grid starting
   within it, then a faded line of what follows. Tab reaches them in the expanded note. A plain
   `<br>` counts as a line break in a grid. Raw HTML elsewhere shows as plain text.
+- Local audio and video use native controls across the available width and start paused. CSV
+  displays a horizontally scrollable table, with a muted line when the preview is truncated. PDF
+  shows a compact button with a file icon and its Markdown label or filename. Activating it opens
+  the associated Windows app. Tab reaches the player and the PDF button in the expanded note.
+  The side preview shows labels for non-image attachments.
 - **Side preview:** hovering a grid thumbnail for 300 ms, or focusing it and pressing Space, shows
   the image larger in a window beside the panel's inner edge, past the edge tab, vertically centered
   on the thumbnail and 24 logical px from the work area's other edges. It takes at most 72% of the
@@ -685,9 +690,11 @@ writing history to disk.
   unsaved the window just goes, as others do. Ctrl+wheel sizes the
   text in 10% steps from 50% to 300%, kept with the window, and Ctrl+double-click returns it to
   100%. A note link opens its destination in the panel, and its right-click menu can open the note
-  or copy the link. Web links in the post-it are inactive, and outside editing nothing in it takes
-  focus. A right click elsewhere outside the editor opens the note's card menu at the pointer, with
-  the same items and rules but no shortcuts. A collapsed post-it first expands to make room, as for opacity, and
+  or copy the link. Web links in the post-it are inactive. Clicking a task or choosing "Focus
+  floating note" in the panel's card menu gives the post-it keyboard focus for reading controls.
+  Escape gives keyboard focus back. A right click elsewhere outside the editor opens the note's card
+  menu at the pointer, with the same items and rules but no shortcuts. A collapsed post-it first
+  expands to make room, as for opacity, and
   moving the pointer off the window closes the menu. "Close floating window" closes the post-it as
   its Close does. Pin and Unpin act without opening the panel; the other items open it, which acts
   as from the card: Rename in its editor, Move with its picker, Archive and Delete with their
@@ -697,10 +704,33 @@ writing history to disk.
 - Code: inline code and blocks use the recessed `--color-bg` with `--radius-sm`; inline code has
   `--space-1` at each side; blocks have `--space-2` vertical and `--space-3` horizontal padding and a
   `--color-line` border. The editor frames code lines, fences included while visible, as one block.
+- Mermaid diagrams (a ` ```mermaid ` fence) draw in the expanded note and in post-its, centered,
+  at their natural size with text at the note's size (`--font-size-md`), never enlarged, scaled
+  down only when wider than the note, and as tall as they need, on the note's own background. They
+  use only neutral tokens, in both themes and redrawn when the theme changes: nodes `--color-bg`
+  with `--color-muted` borders, lines and arrows `--color-muted`, text `--color-fg` in
+  `--font-sans`, alternate fills `--color-selected`, groups and label backgrounds
+  `--color-surface` with `--color-line` borders, and notes in the warning tints; no accent,
+  shadows or gradients. While a diagram loads its fence shows nothing, and a redrawn note keeps
+  each diagram's last height; after 1.5 s without a drawing the fence shows as code until the
+  diagram is drawn. It stays code when it cannot be drawn or would be taller than 4096 px, and a
+  note draws its first 20 diagrams and shows later ones as code. A diagram takes no clicks,
+  selection or focus, and links inside it never open. Compact cards, the side preview, the reader
+  view and the editor show the fence as code.
 - Footnote references and labels are small raised text, references in accent; definitions are small
   muted text where they are written.
-- GitHub alerts show the English kind names without icons; Note, Tip and Important use the accent,
-  Warning and Caution the danger color.
+- GitHub alerts show the English kind names without icons. Note, Tip and Important use the accent.
+  Warning and Caution use the danger color. The Obsidian `-` and `+` markers make the kind a fold
+  control in reading, initially closed or open respectively. Text after a fold marker
+  (`> [!NOTE]- Title`) replaces the kind name as the fold's title; after a bare marker, as on
+  GitHub, the quote stays plain.
+- `==Highlight==` uses the search-match colors in reading and editing. Dollar-delimited equations
+  render as inline or display math in reading. Under the Pandoc and Obsidian dollar rules,
+  `$HOME/$USER` outside code is parsed as inline math. Escape the dollar signs as `\$` or use a
+  code span to keep them literal. A malformed equation shows its TeX source.
+- Task checkboxes toggle with a click or Space in expanded notes and post-its. They stay read-only
+  in the side preview and compact cards. If the displayed version changed outside the view, a
+  quiet "Changed elsewhere." notice appears and the note reloads.
 - Links in reading: a click opens a web link in the panel or expands a linked note, saving any open
   editor first. A missing note shows a quiet notice. Shift+click, middle click and Ctrl+click open
   web links in the system browser and leave note links alone. Email links open the mail handler.
@@ -806,17 +836,17 @@ tab label.
   which says "Restored as path." since a taken name gets a free one. "Empty trash" (danger) asks with
   the item count, confirmed by "Delete for good", the only permanent action and so the only question.
   Empty: "The trash is empty."; folder away: the trash appears when it is back. An entry that cannot
-  be identified shows "Unrecognized item" without Restore. Restoring a note brings back the images
+  be identified shows "Unrecognized item" without Restore. Restoring a note brings back the attachments
   that followed it; one whose name is now taken, or that cannot move, stays, and an error line counts
-  and names them ("This image could not return…" or "These 2 images could not return…"). Such images
+  and names them ("This attachment could not return…" or "These 2 attachments could not return…"). Such files
   show as one row named after the first of them, dated from that restore, and Restore brings them
   all. The
   trash never shows in the list.
-- **Unused images**, under its own heading below the trash: rows show lazy thumbnails, filenames and
-  their folders, with checkboxes to select individual images or all of them. Send to bin moves the
-  selection through the same bin and fallback as Trash. Empty: "No unused images."; folder away: the
-  images appear when it is back. An image a floating window shows, open or to reopen, is in use. For
-  the candidate and reference rules, see [Unused images in Architecture](ARCHITECTURE.md#unused-images).
+- **Unused attachments**, under its own heading below the trash: each row has a filename, its
+  folder and a lazy thumbnail for an image or a file icon for other types. Select individual files
+  or all of them with checkboxes. Send to bin uses the same bin and fallback as Trash. The empty
+  state reads "No unused attachments." Files appear when the notes folder is available. See the
+  [candidate and reference rules](ARCHITECTURE.md#unused-attachments).
 - **About:** the installed version, live update status and last successful check. Check now starts a
   check; development builds say updates are disabled. A verified download shows Restart to update and
   enables the tray action and tooltip. Nothing moves the panel or focus.

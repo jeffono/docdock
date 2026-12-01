@@ -46,9 +46,10 @@ import {
 import { appearance, chooseTheme } from "../../theme.svelte";
 import Button from "../../ui/Button.svelte";
 import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
+import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import TextField from "../../ui/TextField.svelte";
-import { noteAssetUrl } from "../notes/asset-url";
+import { attachmentKind, noteAssetUrl } from "../notes/asset-url";
 import { backfillNotice } from "../notes/backfill";
 import { folderNotice } from "../notes/folder-state";
 import NoteOrder from "../notes/NoteOrder.svelte";
@@ -600,7 +601,11 @@ onMount(() => {
               <li>
                 <label title={path}>
                   <input type="checkbox" value={path} bind:group={selected} disabled={busy} />
-                  <img src={noteAssetUrl(path)} alt="" loading="lazy" />
+                  {#if attachmentKind(path) === "image"}
+                    <img src={noteAssetUrl(path)} alt="" loading="lazy" />
+                  {:else}
+                    <span class="attachment-icon"><Icon name="file" /></span>
+                  {/if}
                   <span class="item">
                     <span class="name">{path.slice(slash + 1)}</span>
                     <small>{path.slice(0, slash)}</small>
@@ -675,5 +680,7 @@ small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: v
 .image-list li { padding: 0; }
 .image-list label { flex: 1; min-width: 0; gap: var(--space-2); margin: 0; padding: var(--space-2) 0; }
 .image-list label:has(:checked) { background: var(--color-selected); }
-.image-list img { inline-size: calc(var(--size-bar) + var(--space-4)); block-size: var(--size-bar); object-fit: contain; border-radius: var(--radius-sm); background: var(--color-surface); }
+.image-list :is(img, .attachment-icon) { inline-size: calc(var(--size-bar) + var(--space-4)); block-size: var(--size-bar); flex: none; border-radius: var(--radius-sm); background: var(--color-surface); }
+.image-list img { object-fit: contain; }
+.attachment-icon { display: grid; place-items: center; color: var(--color-muted); }
 </style>

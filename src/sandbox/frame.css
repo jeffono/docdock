@@ -1,0 +1,28 @@
+/* Plugin frames draw with the app's tokens, on a transparent page that is as tall as its content. */
+@import "../lib/styles/tokens.css";
+
+html,
+body {
+  height: auto;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  margin: 0;
+}
+
+#diagram svg {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  margin-inline: auto;
+}
+
+/* No shadows in the identity: Mermaid draws some (sequence actors) whatever its theme says. */
+#diagram svg * {
+  /* biome-ignore lint/complexity/noImportantStyles: Mermaid sets the shadows inline. */
+  filter: none !important;
+  /* biome-ignore lint/complexity/noImportantStyles: Mermaid sets the shadows inline. */
+  box-shadow: none !important;
+}

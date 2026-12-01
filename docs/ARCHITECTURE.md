@@ -17,6 +17,8 @@ src/                     UI (Svelte 5 + Vite)
   lib/theme.svelte.ts    Theme setting applied as the root color scheme
   lib/features/<name>/   Components, state and tests: notes, scratchpad, clipboard, web, tab (edge tab),
                          preferences, image-preview, floating, tweak-panel (development builds only)
+  lib/plugins/           Plugin contract v0 (manifests, messages) and the host of sandboxed frames
+  sandbox/               Plugin frame code (Mermaid), built from `/sandbox/*.html` and never run in the UI
   lib/ui/                Generic visual components
   lib/styles/tokens.css  Colors, spacing and typography
 src-tauri/src/           Backend (Rust)
@@ -33,6 +35,7 @@ src-tauri/src/           Backend (Rust)
   tray.rs                Tray: icon, screen side, exit and Windows startup
   shortcut.rs            Global panel shortcut
   web.rs                 Web page window, with untrusted content
+  plugins.rs             `docdock-plugin` scheme: sandboxed plugin frames, their policy and checks
   blocking.rs            Content blocking in the page window: filter lists, engine and hiding scripts
   permissions.rs         Site permission requests of the page window: rules, remembered choices, waiting
   reader.rs              Reader view: the page's article as Markdown
@@ -583,18 +586,19 @@ actions use a fresh dry-run count before confirmation, then display the write re
   refuse, and its items go straight to the trash. Only a refusal of the path itself is remembered,
   until another folder is chosen; any other failure tries the bin as before.
 - **A note's images** follow it after the panel hides: those in `attachments/` folders that it
-  references and no other note does, live or in the trash, by the reference rule of "Unused images".
+  references and no other note does, live or in the trash, by the
+  [unused attachments](#unused-attachments) reference rule.
   The delete moves only the note and records their paths as pending (`Pending`), with the folder's
   marker id and the panel session, never their bytes, so an Undo needs nothing for them; it drops the
   record. A hide ends the session (`forget_deleted`); the UI then leaves the editor the guarded way
-  and, once that save succeeded, calls `notes_send_pending`, so a note that just gained a link to an
-  image is on disk first. The request names the session its hide ended, so a late one never takes a
+  and, once that save succeeded, calls `notes_send_pending`, so a note that just gained a link to a
+  file is on disk first. The request names the session its hide ended, so a late one never takes a
   later session's images. Only records of ended sessions go, and only if the folder is still the one
   recorded, by path and, under the save lock, by marker id and no folder chosen since. Each is checked again under that lock,
-  ignoring only the deleted note's own trash entry, and the images still unused go: into that entry
+  ignoring only the deleted note's own trash entry, and the images still unused go into that entry
   under `.images` ([0013](decisions/0013-trash-entries-with-images.md)), so restoring the note brings
   them back, or, where the note went to the bin or the entry is confirmed gone, as "Send to bin" sends
-  them. Any doubt or error keeps an image in place, only logged, where "Unused images" lists it; so
+  them. Any doubt or error keeps an image in place, only logged, where "Unused attachments" lists it; so
   does a folder going away or chosen anew, a failed save, or the app closing first.
   Accepted gaps: the record holds paths, not file identities, so an image another app replaces under
   the same name before the panel hides goes in its place (to the bin or the entry, recoverable); and a
@@ -602,26 +606,29 @@ actions use a fresh dry-run count before confirmation, then display the write re
   an entry that keeps its old date or does not restore from Preferences.
 - **Restoring an entry with images** returns each to its own path, never under a free name its note's
   link would miss nor through a link (`place_image`), each on its own. One whose name is taken, that
-  cannot move or that is no image, such as a file another app left there, stays in the entry and never
-  holds back the note or the other images. The entry then holds only images, lists and restores as an
+  cannot move or has an unsupported extension stays in the entry and never holds back the note or
+  the other images. The entry then holds only images, lists and restores as an
   item, and is renamed as made now (`trash::renew`), so its 30 days start again; the answer says so
   (`imagesLeftInTrash`, with their count) while the note is back.
 - **The save lock** (`SAVING`) also covers emptying and purging the trash, so an entry never goes while
   a restore or a session's end moves something in or out of it. `DELETED`, the memory for Undo, is
   only ever locked after it.
 
-### Unused images
+### Unused attachments
 
-The cleanup considers PNG, JPEG, GIF and WebP files under folders named `attachments` at any depth,
-ignoring case and skipping hidden folders, symlinks and junctions. An image is in use if a Markdown
-or HTML link resolves to it relative to the note, or the note contains its filename as a substring.
+The cleanup considers supported [local embeds](#rendering-and-editing) under folders named
+`attachments` at any depth, ignoring case and skipping hidden folders, symlinks and junctions.
+Only images, including SVG, follow a note on deletion and restoration. PDF, CSV, audio and video
+are eligible for manual cleanup from Preferences.
+An attachment is in use if a Markdown or HTML link resolves to it relative to the note, or the
+note contains its filename as a substring.
 Matching ignores case and recognizes percent encoding. Notes in the folder's trash use their
 original paths, including notes inside deleted folders. An image a path in `.docdock/floating.json`
 names is in use too, whatever the file's version, so deleting a note never sends away the image a
 floating window shows: both paths compare once resolved (either separator, `.` and `..`, empty
 parts, case) and as the file the saved path reaches. The scan reads Markdown text in Rust and keeps
-it in memory only. A scan that cannot read a note or folder stops. Before moving any selected image,
-Rust scans again under the save lock and skips images now in use. Archived notes are ordinary notes
+it in memory only. A scan that cannot read a note or folder stops. Before moving a selected attachment,
+Rust scans again under the save lock and skips files now in use. Archived notes are ordinary notes
 here. Accepted gap: a reference through a
 Windows 8.3 short name (`MAPA~1.PNG`) is not recognized; DocDock never writes one.
 
@@ -663,6 +670,49 @@ sheets under the CSP. It tracks raw text apart from CodeMirror's offsets so mixe
 edits, reloads, undo and redo; no Markdown is serialized. Code fences load local Lezer grammars on
 demand (`code-colors.ts`) for both views.
 
+The Markdown extensions recognize highlights, fold markers on callouts and dollar-delimited TeX.
+Reading loads Temml on demand and builds detached MathML with trust disabled. The reader accepts
+only allowlisted MathML elements and strips attributes outside the presentation allowlist. The note
+stylesheet supplies display math layout within the existing CSP. A failed formula shows its source.
+The editor keeps TeX source visible and decorates highlights and callout titles.
+
+Reading task checkboxes are enabled in the expanded panel card and in post-its. The parser's
+normalized marker offset maps back to the raw note, including mixed line endings. The panel
+rewrites the note with the displayed version. A post-it sends the marker byte offset and displayed
+version. Rust checks that they address its registered note and uses the existing floating save
+path. Both reload on conflict. Post-it task controls can take keyboard focus on request while the
+note stays in reading mode.
+
+**Local embeds** use Markdown image syntax and resolve relative to the note. PNG, JPEG, GIF, WebP
+and SVG are images in both views. In reading, MP3, M4A, Ogg audio, WAV, MP4 and WebM use native
+players. `notes/assets.rs` serves at most 1 MiB of playback data per `note-asset` response. A GET
+without a range returns the whole file within that limit, or the first chunk with `206` and
+`Content-Range`. CSV previews come from a bounded IPC read with UTF-8 BOM support, RFC 4180 quoting
+and at most 256 KiB, 100 rows and 20 columns. PDF cards call the validated PDF command only when
+activated. Windows opens the associated app with its default verb. The shell path excludes namespace
+suffixes and can use the configured drive path if the canonical UNC path cannot be parsed by the
+shell. The drive path's directories stay held through dispatch and it must resolve to the same PDF.
+Non-image embeds in the side preview show their labels. The editing view keeps their Markdown
+source visible.
+
+**Code-fence renderers** ([0019](decisions/0019-plugins.md)): the model marks a fence whose language
+a built-in manifest lists (`lib/plugins/contract.ts`; only `mermaid`) when its source is within
+Mermaid's limit. Only the expanded panel card and post-its pass `fences` to `renderNote`; there
+`lib/plugins/host.ts` wraps the code blocks of the note's first 20 fences (`MAX_FRAMES`; later ones
+stay code) with an iframe (`sandbox="allow-scripts"`, no referrer, no tab stop, no pointer input)
+from `http://docdock-plugin.localhost/sandbox/<entry>`. On load the host posts the source; the frame
+answers sizes, which replace the code block, or an error (or a height above `MAX_HEIGHT`, 4096 px),
+which removes the frame and keeps the block. The block waits hidden for the first answer and shows
+after 1.5 s without one; `replaceReading` gives a redrawn note's frames the heights the previous
+ones had, in order, so a redraw neither flashes code nor jumps. The host finds a frame by its window
+in a `WeakMap`, filled on load: nothing global holds a frame, its code block or its source once it
+leaves the note ([0009](decisions/0009-note-privacy.md)). Compact cards, the side preview and the
+reader keep code. The frame (`src/sandbox/mermaid.ts`) imports Mermaid lazily and draws with
+`securityLevel: "strict"` and the app's tokens resolved in its own document, its text size
+included, so a drawing's natural width matches the note's text; it never draws wider than that, and
+`frame.css` strips Mermaid's shadows. It redraws on a theme change and reports its height on
+resize. Vite builds it as a second page (`vite.config.js`); the UI's own page never loads it.
+
 **Note links** carry their relative Markdown destination as data on an inert reading anchor.
 `notePath` in `features/notes/links.ts` resolves it inside the notes folder and ignores its fragment.
 The panel matches the result against the current listing, ignoring case, and expands that card
@@ -683,7 +733,7 @@ one failed IPC request Tauri sends every later one as JSON until the page reload
 commands also take bytes as a JSON array of numbers. Drops from other apps (`features/notes/drop.ts`)
 are read during the drop event; appending reads the note once, before attaching images, and saves
 with that version: a note changed, moved or replaced meanwhile is left alone with `dropChanged`, and
-images already attached are left to the unused-image cleanup. **Copy and cut** in `main` go through
+images already attached are left to the unused-attachment cleanup. **Copy and cut** in `main` go through
 `lib/clipboard.ts` and `platform/clipboard.rs`, which mark the text to stay out of clipboard history
 and cloud clipboard. **Clipboard History (`Win+V`)** (`clipboard.rs` + `platform/clipboard.rs` +
 `features/clipboard/Clipboard.svelte`) runs on a dedicated STA thread with a message-only window
@@ -705,8 +755,32 @@ never deletes the shared profile, which would erase website sessions.
 ## Untrusted content
 
 Decisions in [0004](decisions/0004-untrusted-content.md) (CSP, `main` navigation, `note-asset` and
-capabilities) and [0003](decisions/0003-panel-and-web-pages.md) (the page window).
+capabilities), [0003](decisions/0003-panel-and-web-pages.md) (the page window) and
+[0019](decisions/0019-plugins.md) (plugin frames).
 
+- **Local embeds:** Rust checks extensions on both sides of resolution. Only `main` and live post-its
+  from the active folder can read CSV or dispatch PDF through IPC, or request playback media through
+  `note-asset`. The image windows use the image-only part of the protocol. CSV and PDF have no
+  protocol response.
+
+- **Plugin frames** (`plugins.rs`): the `docdock-plugin` scheme answers only `main` and live
+  post-its (`main_window::renders_plugins`), GET only. In production it serves `/sandbox/*.html` and
+  `/assets/*.js|css` that exist in the embedded build (the resolver would fall back to `index.html`);
+  in `tauri dev` it fetches from Vite only the frame's routes (`plugins::dev_route`: the frame
+  documents and code, the Vite client and prebundled dependencies, plain queries), following no
+  redirect. Every answer, refusals included, carries
+  `Content-Security-Policy: sandbox allow-scripts; default-src 'none'`, scripts and styles only from
+  its own origin, `frame-ancestors` the UI origin, and `Access-Control-Allow-Origin: null` for the
+  opaque document's module scripts. HTML answers get a `docdock-host` meta naming the UI origin,
+  the only one the frame accepts messages from and posts to (`location.ancestorOrigins` reads
+  `null` under the frame's `no-referrer` policy in runtimes that follow the standard). The opaque origin is what keeps the frame off the IPC: Tauri
+  counts a registered scheme's origin as local, so a frame holding it would pass `by_window` as
+  `main`, while `Origin: null` fails to parse. A subframe's requests carry its WebView's label, so
+  `note-asset` also refuses requests with `Origin: null` or a plugin referrer
+  (`plugins::from_frame`); the frame's policy and `main`'s `frame-src` already keep it out. App
+  windows install `platform/guard.rs` with `plugins::frame_allowed`: subframes navigate only within
+  the plugin origin and no frame launches an external scheme. WebView2 runs initialization scripts
+  in subframes too, so the frozen prototype applies only when `window === window.top`.
 - **Page window IPC (as of Tauri 2.12.5):** Tauri injects its scripts into every WebView and frame, so
   pages see `window.ipc` and `__TAURI_INTERNALS__.invoke`, but every call fails: no capability names
   the `web` window, so the ACL rejects plugin and core commands and remote-origin app commands, and

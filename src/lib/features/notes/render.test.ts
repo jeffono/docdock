@@ -3,6 +3,7 @@ import { highlightTree } from "@lezer/highlight";
 import { expect, test } from "vitest";
 import { codeHighlighter, codeLanguage, codeSpans } from "./code-colors";
 import { editorExtensions, editorState } from "./editor";
+import { mathText, noteParser, toggleTask } from "./markdown";
 import { type Content, type Element, noteModel, noteName, sourceRange } from "./render";
 
 const html = (content: Content[]): string =>
@@ -15,6 +16,55 @@ const html = (content: Content[]): string =>
       return `<${item.tag}${attrs}>${html(item.children ?? [])}</${item.tag}>`;
     })
     .join("");
+
+test("local attachments use their allowlisted embed kind and decoded path", () => {
+  for (const [filename, kind] of [
+    ["sound.M4A", "audio"],
+    ["video.webm", "video"],
+    ["table.CSV", "csv"],
+    ["a%20b.PDF", "pdf"],
+  ]) {
+    const model = noteModel(`![label](../attachments/${filename})`, "sub/note.md");
+    expect(model).toMatchObject([
+      {
+        tag: "p",
+        children: [
+          {
+            embed: {
+              kind,
+              path: `attachments/${decodeURIComponent(filename)}`,
+              label: "label",
+            },
+          },
+        ],
+      },
+    ]);
+  }
+});
+
+test("SVG uses an image and side previews show only the labels of other embeds", () => {
+  const source = "![](attachments/map.svg)\n![Recording](attachments/recording.mp3)";
+  const preview = html(noteModel(source, "note.md", true));
+  expect(preview).toContain('<img src="http://note-asset.localhost/attachments/map.svg"');
+  expect(preview).toContain("Recording");
+  expect(preview).not.toContain("recording.mp3");
+});
+
+test("remote and escaping attachment destinations stay text", () => {
+  for (const url of ["https://example.test/remote.mp4", "../outside.pdf", "%2fabsolute.csv"]) {
+    expect(html(noteModel(`![label](${url})`, "note.md"))).toBe("<p>label</p>");
+  }
+});
+
+test("a media line does not take neighboring pictures out of their image grid", () => {
+  const source = "![](a.png)\n![](b.svg)\n![](sound.mp3)";
+  expect(noteModel(source, "note.md")).toMatchObject([
+    {
+      attrs: { class: "image-split" },
+      children: [{ attrs: { class: "image-grid" } }, { children: [{ embed: { kind: "audio" } }] }],
+    },
+  ]);
+});
 
 test("highlighted code preserves hostile text using only fixed-class spans", async () => {
   await codeLanguage("html")?.load();
@@ -112,10 +162,8 @@ test.each([" ", "\n", "  \n", "\\\n", " <br> ", "<br />", "&nbsp;"])(
     const first = '![River](river.png "Wide view")';
     const second = "![](../img/blue%20sky.png)";
     const third = '![](field.png "")';
-    const prefix = "---\ntags: [photos]\n---\n\n";
     const paragraph = [first, second, third].join(separator);
-    const grid = noteModel(prefix + paragraph, "sub/note.md")[1] as Element;
-    expect(html([grid])).toBe(
+    expect(html(noteModel(paragraph, "sub/note.md"))).toBe(
       '<div class="image-grid">' +
         '<button type="button" class="image-thumb" data-image="sub/river.png" aria-label="River">' +
         '<img src="http://note-asset.localhost/sub/river.png" alt="River" loading="lazy" data-image="sub/river.png" title="Wide view"></img></button>' +
@@ -125,16 +173,21 @@ test.each([" ", "\n", "  \n", "\\\n", " <br> ", "<br />", "&nbsp;"])(
         '<img src="http://note-asset.localhost/sub/field.png" alt="" loading="lazy" data-image="sub/field.png" title=""></img></button>' +
         "</div>",
     );
-    const from = prefix.length + first.length + separator.length;
-    const thumb = grid.children?.[1] as Element;
-    expect(sourceRange(grid)).toEqual({
-      from: prefix.length,
-      to: prefix.length + paragraph.length,
-    });
-    expect(sourceRange(thumb)).toEqual({ from, to: from + second.length });
-    expect(sourceRange(thumb.children?.[0] as Element)).toEqual(sourceRange(thumb));
   },
 );
+
+test("image grid and thumbnail source ranges point into the original note", () => {
+  const prefix = "---\ntags: [photos]\n---\n\n";
+  const first = "![](river.png)<br />";
+  const second = "![](field.png)";
+  const source = prefix + first + second;
+  const grid = noteModel(source, "sub/note.md")[1] as Element;
+  const thumb = grid.children?.[1] as Element;
+  const range = { from: prefix.length + first.length, to: source.length };
+  expect(sourceRange(grid)).toEqual({ from: prefix.length, to: source.length });
+  expect(sourceRange(thumb)).toEqual(range);
+  expect(sourceRange(thumb.children?.[0] as Element)).toEqual(range);
+});
 
 test.each([
   ["captions", "captions"],
@@ -149,23 +202,88 @@ test.each([
   expect(rendered).not.toContain("image-grid");
 });
 
-test("content without a note path, such as a page article, never shows local images", () => {
-  expect(html(noteModel("![a](img/a.png) ![b](https://x.com/b.png)", null))).toBe("<p>a b</p>");
+test.each(["img/a.png", "https://x.com/b.png"])(
+  "content without a note path shows only the alt text for %s",
+  (path) => expect(html(noteModel(`![image](${path})`, null))).toBe("<p>image</p>"),
+);
+
+test("alerts follow the GFM marker rule", () => {
+  const out = html(noteModel("> [!warning]\n> Careful.\n\n> [!NOTE] Title\n> Plain.", "a.md"));
+  expect(out).toBe(
+    '<blockquote class="markdown-alert-warning"><p>Careful.</p></blockquote>' +
+      "<blockquote><p>[!NOTE] Title\nPlain.</p></blockquote>",
+  );
 });
 
-test("alerts follow the GFM rule and footnotes link only when defined", () => {
-  const out = html(
-    noteModel(
-      "> [!warning]\n> Careful.\n\n> [!NOTE] Title\n> Plain.\n\nText[^1] and [^missing].\n\n[^1]: The **note**.",
-      "a.md",
-    ),
-  );
-  expect(out).toContain('<blockquote class="markdown-alert-warning"><p>Careful.</p></blockquote>');
-  expect(out).toContain("<blockquote><p>[!NOTE] Title\nPlain.</p></blockquote>");
+test("footnotes link only when defined", () => {
+  const out = html(noteModel("Text[^1] and [^missing].\n\n[^1]: The **note**.", "a.md"));
   expect(out).toContain('<p>Text<a class="footnote-ref" href="#fn-1">1</a> and [^missing].</p>');
   expect(out).toContain(
     '<div class="footnote" id="note-fn-1"><span class="footnote-label">1</span> The <strong>note</strong>.</div>',
   );
+});
+
+test("the task offset points past frontmatter and quote prefixes into the original note", () => {
+  const source = "---\r\ntitle: Test\n---\r\n\r> [!NOTE]-\r\n> - [ ] task\n";
+  const note = noteModel(source, "a.md");
+  const detail = note[1] as Element;
+  expect(detail.attrs?.open).toBe(false);
+  expect(detail.children?.[0]).toMatchObject({ tag: "summary", children: ["NOTE"] });
+  const list = detail.children?.[1] as Element;
+  const item = list.children?.[0] as Element;
+  const task = item.children?.[0] as Element;
+  expect(task.tag).toBe("input");
+  expect(toggleTask(source, sourceRange(task)?.from ?? -1)).toBe(source.replace("[ ]", "[x]"));
+});
+
+test("only a fold marker takes a callout title", () => {
+  expect(noteModel("> [!TIP]+ Read me\n> body", "a.md")[0]).toMatchObject({
+    tag: "details",
+    children: [{ tag: "summary", children: ["Read me"] }, { tag: "p" }],
+  });
+  expect(noteModel("> [!TIP] Read me\n> body", "a.md")[0]).toMatchObject({ tag: "blockquote" });
+});
+
+test.each(["$5 and $10", "$5 and$10", "$ x$", "$x $", String.raw`\$x$`])(
+  "dollars in %s remain ordinary text",
+  (source) => expect(noteParser.parse(source).toString()).not.toContain("InlineMath"),
+);
+
+test("an equation in a quote excludes the Markdown container marks", () => {
+  const source = String.raw`> $$
+> x^2
+> + \frac{1}{2}
+> $$`;
+  const math = noteParser.parse(source).topNode.getChild("Blockquote")?.getChild("DisplayMath");
+  expect(math && mathText(math, (from, to) => source.slice(from, to)).trim()).toBe(
+    String.raw`x^2
++ \frac{1}{2}`,
+  );
+});
+
+test("an unclosed math fence in a nested list leaves sibling tasks intact", () => {
+  const source = "- a\n  - b\n    $$\n    x\n  - [ ] c\n- [ ] d";
+  const tasks: string[] = [];
+  noteParser.parse(source).iterate({
+    enter(node) {
+      if (node.name === "Task") tasks.push(source.slice(node.from, node.to));
+    },
+  });
+  expect(tasks).toEqual(["[ ] c", "[ ] d"]);
+});
+
+test("highlight keeps hostile markup as text in the reading model", () => {
+  const mark = '<img src=x onerror="alert(1)">';
+  expect(noteModel(`==${mark}==`, "a.md")).toEqual([
+    { tag: "p", attrs: {}, children: [{ tag: "mark", attrs: {}, children: [mark] }] },
+  ]);
+});
+
+test("math keeps hostile markup as text in the reading model", () => {
+  const formula = String.raw`$\text{<script>alert(1)</script>}$`;
+  expect(noteModel(formula, "a.md")).toEqual([
+    { tag: "p", attrs: {}, children: [{ tag: "span", attrs: {}, children: [formula] }] },
+  ]);
 });
 
 test("frontmatter becomes the header and is never rendered as Markdown", () => {

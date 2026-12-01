@@ -9,22 +9,41 @@ scope, CSP does not prevent navigation and `tauri.conf.json` offers no per-windo
 
 - **Markdown:** rendered in the UI as DOM nodes from an allowlisted model, never as HTML; see
   [0007](0007-one-markdown-parser.md). Raw text never goes into the DOM as HTML.
-- **Local images:** custom `note-asset` protocol instead of the asset protocol. It serves only png, jpg,
-  jpeg, gif and webp inside the notes folder, with the guarantees of `resolve`. The extension applies to
-  both the request and the canonical target. SVG is excluded because it can contain scripts. The type
-  comes from the extension, with `nosniff` and `no-store`.
-- **Only app windows read images:** the protocol is registered in all WebViews, including the `web`
+- **Local assets:** the custom `note-asset` protocol serves allowlisted images and playback media
+  inside the notes folder. The type comes from the canonical target, and both the request and that
+  target must have an extension in the same category. Reads check the file handle against the resolved
+  path. Responses use `nosniff` and `no-store`.
+- **SVG:** the original exclusion addressed scripts in SVG documents. The reader and image windows
+  now load SVG only via `<img>`, where the browser disables scripts and external resources, and the
+  SVG response carries `Content-Security-Policy: sandbox` to disable scripting in document contexts.
+  The app CSP still forbids objects and allows frames only from the plugin origin
+  ([0019](0019-plugins.md)), and the navigation guard blocks leaving the UI.
+- **Playback:** only the panel and live post-its load local audio and video through native media
+  elements. The protocol reads one bounded byte range per response, with 206 and `Content-Range` for
+  a valid range and 416 for a malformed or unsatisfiable one. The main UI's `media-src` permits only
+  `note-asset`.
+- **Only app windows read assets:** the protocol is registered in all WebViews, including the `web`
   window, and the `lib.rs` barrier covers only commands. The request carries the WebView label: `main`
   and the secondary app windows of [0014](0014-app-windows.md) are answered, and any other gets 403.
-  Without this, a site could learn which images exist and display them.
+  Without this, a site could learn which files exist and display them.
+- **CSV and PDF:** these are IPC-only. CSV is read as bounded UTF-8 and the table uses literal text
+  cells. A PDF card requires a click. Rust independently resolves the path with a `.pdf` extension
+  on the request and canonical target, holds the verified path through shell dispatch and asks the
+  system to open it in the associated app.
 - **Remote images:** blocked by CSP for privacy.
-- **CSP:** `default-src 'none'`, allowing only `'self'` for scripts, styles and images, `note-asset` and
-  IPC at `http://ipc.localhost`. No `'unsafe-inline'`, `dangerousDisableAssetCspModification` or `devCsp`.
+- **CSP:** `default-src 'none'`, with `'self'` for scripts, styles and images, `note-asset` for local
+  images and playback media, IPC at `http://ipc.localhost` and `frame-src` only
+  `http://docdock-plugin.localhost` for sandboxed plugin frames ([0019](0019-plugins.md)); a test in
+  `plugins.rs` pins the whole policy. No `'unsafe-inline'`,
+  `dangerousDisableAssetCspModification` or `devCsp`.
 - **Navigation:** `main` is created in `main_window.rs` with `create: false`, because only the builder
   accepts per-window rules. It navigates only within the UI origin, `http://tauri.localhost` in the
-  production build and `devUrl` in dev, and never opens another window.
-- **`Object.freeze(Object.prototype)`:** injected only in `main`. Tauri's `freezePrototype` runs in every
-  WebView and would break sites in the `web` window.
+  production build and `devUrl` in dev, and never opens another window. Its subframes navigate only
+  within the plugin origin and no frame launches an external scheme (`platform/guard.rs`).
+- **`Object.freeze(Object.prototype)`:** injected only in app windows, and applied only to their
+  top-level document: WebView2 also runs it in subframes, where it would break plugin frames
+  ([0019](0019-plugins.md)). Tauri's `freezePrototype` runs in every WebView and would break sites
+  in the `web` window.
 - **Capabilities:** `main` gets only the event permissions it uses (`listen`, `unlisten`,
   `emit_to`), not `core:default`; app commands need no permission and pass the `by_window` barrier.
   Secondary app windows have no capability and their own command list; see

@@ -17,13 +17,14 @@ use crate::platform::edge;
 
 const LABEL: &str = "web";
 
-/// WebView2 routes any `http://tauri.*`, `ipc.*` or `note-asset.*` to the internal protocol,
-/// with or without `.localhost`.
+/// WebView2 routes any `http://tauri.*`, `ipc.*`, `note-asset.*` or `docdock-plugin.*` to the
+/// internal protocol, with or without `.localhost`.
 fn is_internal(url: &Url) -> bool {
     let host = url.host_str().unwrap_or_default().trim_end_matches('.');
     let label = host.split('.').next().unwrap_or_default();
     host.ends_with(".localhost")
-        || (url.scheme() == "http" && matches!(label, "tauri" | "ipc" | "note-asset"))
+        || (url.scheme() == "http"
+            && matches!(label, "tauri" | "ipc" | "note-asset" | "docdock-plugin"))
 }
 
 /// Only HTTP(S), outside Tauri's internal origins.
@@ -605,6 +606,7 @@ mod tests {
         assert!(parse_url("http://tauri.localhost./").is_err());
         assert!(parse_url("http://tauri.app/").is_err());
         assert!(parse_url("http://note-asset.example/").is_err());
+        assert!(parse_url("http://docdock-plugin.example/").is_err());
         assert!(parse_url("https://tauri.app/").is_ok());
     }
 
@@ -689,6 +691,7 @@ mod tests {
             "http://tauri.localhost/",
             "http://ipc.localhost/",
             "http://note-asset.localhost/x.png",
+            "http://docdock-plugin.localhost/sandbox/mermaid.html",
             "not a url",
         ] {
             assert!(!frame_allowed(url), "{url}");

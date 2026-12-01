@@ -6,14 +6,12 @@
 //! "remove files immediately" setting, while the sink sees the shell's own decision per item. The
 //! shell also cannot parse a vault path mounted by WinFsp, which answers the same as no bin.
 
+use super::external::{in_apartment, shell_path};
 use std::cell::{Cell, RefCell};
 use std::io;
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{E_ABORT, E_INVALIDARG, ERROR_CANCELLED};
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx,
-    CoTaskMemFree, CoUninitialize,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::{
     FOF_ALLOWUNDO, FOF_NO_UI, FileOperation, IFileOperation, IFileOperationProgressSink,
     IFileOperationProgressSink_Impl, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
@@ -73,26 +71,6 @@ fn run(path: &Path, probe: bool) -> io::Result<Option<PathBuf>> {
             .join()
     })
     .unwrap_or_else(|_| Err(io::Error::other("recycling panicked")))
-}
-
-/// The shell parses ordinary paths only: a canonical path's `\\?\` prefix is removed, and
-/// `\\?\UNC\server\share` becomes `\\server\share`.
-fn shell_path(path: &Path) -> String {
-    let path = path.to_string_lossy();
-    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{share}")
-    } else {
-        path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
-    }
-}
-
-fn in_apartment<T>(work: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }
-        .ok()
-        .map_err(io::Error::other)?;
-    let result = work();
-    unsafe { CoUninitialize() };
-    result
 }
 
 fn recycle_in(path: &HSTRING, probe: bool) -> io::Result<Option<PathBuf>> {

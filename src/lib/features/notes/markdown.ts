@@ -1,7 +1,7 @@
 // Markdown rules shared by the reading view and the editor: one parser, one rule for each construct.
 import type { SyntaxNode } from "@lezer/common";
 import { GFM, type MarkdownConfig, parser } from "@lezer/markdown";
-import { noteAssetUrl } from "./asset-url";
+import { attachmentKind, noteAssetUrl } from "./asset-url";
 
 const footnoteStart = /^\[\^([^\]\s]+)\]:/;
 
@@ -62,10 +62,139 @@ const Footnotes: MarkdownConfig = {
   ],
 };
 
-export const markdownExtensions = [GFM, Footnotes];
+const highlight = { resolve: "Highlight", mark: "HighlightMark" };
+const Highlight: MarkdownConfig = {
+  defineNodes: ["Highlight", "HighlightMark"],
+  parseInline: [
+    {
+      name: "Highlight",
+      parse(cx, next, pos) {
+        if (next !== 61 || cx.char(pos + 1) !== 61) return -1;
+        let end = pos + 2;
+        while (cx.char(end) === 61) end++;
+        if (end > pos + 2) return end;
+        return cx.addDelimiter(
+          highlight,
+          pos,
+          end,
+          end < cx.end && !/\s/.test(cx.slice(end, end + 1)),
+          pos > cx.offset && !/\s/.test(cx.slice(pos - 1, pos)),
+        );
+      },
+    },
+  ],
+};
+
+const mathFence = /^\$\$[ \t]*$/;
+const singleLineMath = /^\$\$(?!\$)((?:\\.|[^\\$]|\$(?!\$))+)\$\$[ \t]*$/;
+const MathMarkdown: MarkdownConfig = {
+  defineNodes: [{ name: "DisplayMath", block: true }, "InlineMath", "MathMark", "MathText"],
+  parseBlock: [
+    {
+      name: "DisplayMath",
+      parse(cx, line) {
+        const first = line.text.slice(line.pos);
+        const match = singleLineMath.exec(first);
+        if (!match?.[1].trim() && !mathFence.test(first)) return false;
+        const from = cx.lineStart + line.pos;
+        const children = [cx.elt("MathMark", from, from + 2)];
+        let end = from + first.length;
+        if (match) {
+          const close = from + 2 + match[1].length;
+          children.push(cx.elt("MathText", from + 2, close));
+          children.push(cx.elt("MathMark", close, close + 2));
+          cx.nextLine();
+        } else {
+          // Like Lezer's FencedCode, stop when the line no longer reaches the same container.
+          // Lezer exposes the context depth on Line at runtime, outside its public types.
+          const context = line as typeof line & { depth: number };
+          while (cx.nextLine() && context.depth >= cx.depth && line.pos < line.text.length) {
+            const start = cx.lineStart + line.pos;
+            end = cx.lineStart + line.text.length;
+            children.push(...line.markers);
+            if (mathFence.test(line.text.slice(line.pos))) {
+              children.push(cx.elt("MathMark", start, start + 2));
+              cx.nextLine();
+              break;
+            }
+            children.push(cx.elt("MathText", start, end));
+          }
+        }
+        cx.addElement(cx.elt("DisplayMath", from, end, children));
+        return true;
+      },
+      endLeaf: (_, line) =>
+        mathFence.test(line.text.slice(line.pos)) || singleLineMath.test(line.text.slice(line.pos)),
+    },
+  ],
+  parseInline: [
+    {
+      name: "InlineMath",
+      parse(cx, next, pos) {
+        if (next !== 36 || pos + 1 >= cx.end) return -1;
+        if (cx.char(pos + 1) === 36) {
+          let end = pos + 2;
+          while (cx.char(end) === 36) end++;
+          return end;
+        }
+        if (/\s/.test(cx.slice(pos + 1, pos + 2))) return -1;
+        // Stop at the first unescaped dollar. It can start another candidate if it cannot close
+        // this one (as in prices), so failed matches never scan the same text again.
+        for (let end = pos + 1; end < cx.end; end++) {
+          const char = cx.char(end);
+          if (char === 10) break;
+          if (char === 92 && (cx.char(end + 1) === 36 || cx.char(end + 1) === 92)) {
+            end++;
+          } else if (char === 36) {
+            if (cx.char(end + 1) === 36 || /\s/.test(cx.slice(end - 1, end))) break;
+            if (/\d/.test(cx.slice(end + 1, end + 2))) break;
+            return cx.addElement(
+              cx.elt("InlineMath", pos, end + 1, [cx.elt("MathText", pos + 1, end)]),
+            );
+          }
+        }
+        return -1;
+      },
+    },
+  ],
+};
+
+export const markdownExtensions = [GFM, Footnotes, Highlight, MathMarkdown];
 export const noteParser = parser.configure(markdownExtensions);
 
 type Slice = (from: number, to: number) => string;
+
+/** The formula without Markdown container marks. An unclosed block has no formula. */
+export function mathText(node: SyntaxNode, slice: Slice): string {
+  if (node.name === "DisplayMath" && node.getChildren("MathMark").length !== 2) return "";
+  return node
+    .getChildren("MathText")
+    .map((body) => slice(body.from, body.to))
+    .join("\n");
+}
+
+/** Locate the parser's task marker in the raw source, which may use mixed line breaks. */
+export function taskMarkerOffset(source: string, from: number): number | null {
+  if (!Number.isInteger(from) || from < 0) return null;
+  // Every CRLF before the marker adds one code unit. Lone CRs count like LFs.
+  let offset = from;
+  const breaks = /\r\n/g;
+  for (let match = breaks.exec(source); match && match.index < offset; match = breaks.exec(source))
+    offset++;
+  const marker = source.slice(offset, offset + 3);
+  return /^\[[ xX]\]$/.test(marker) ? offset : null;
+}
+
+/** Flip the task marker at the parser's normalized offset in the original note. */
+export function toggleTask(source: string, from: number): string | null {
+  const offset = taskMarkerOffset(source, from);
+  if (offset === null) return null;
+  return (
+    source.slice(0, offset + 1) +
+    (source[offset + 1] === " " ? "x" : " ") +
+    source.slice(offset + 2)
+  );
+}
 
 /** Containers nested deeper than this render as text: deep recursion would overflow the stack. */
 export const maxDepth = 32;
@@ -117,6 +246,7 @@ export function imageRuns(
   paragraph: SyntaxNode,
   slice: (from: number, to: number) => string,
   from = paragraph.from,
+  localImage: (node: SyntaxNode) => boolean = () => true,
 ): ImageRun[] {
   const runs: ImageRun[] = [];
   let run: SyntaxNode[] = [];
@@ -145,7 +275,7 @@ export function imageRuns(
     read(slice(pos, Math.max(pos, child.from)), true);
     pos = child.to;
     const raw = slice(child.from, child.to);
-    if (child.name === "Image" && !raw.includes("\n")) line.push(child);
+    if (child.name === "Image" && !raw.includes("\n") && localImage(child)) line.push(child);
     else if (besideImages(child, raw)) read(raw, false);
     else {
       read(raw, true);
@@ -169,15 +299,11 @@ export function hasImageGallery(body: string, note: string): boolean {
     for (let child = node.firstChild; child; child = child.nextSibling) {
       if (child.name === "FencedCode" || child.name === "CodeBlock") continue;
       if (child.name === "Paragraph") {
-        for (const run of imageRuns(child, slice)) {
-          if (
-            run.images.every((img) => {
-              const target = linkTarget(img, slice, defs);
-              return target !== null && imagePath(target.url, note) !== null;
-            })
-          )
-            return true;
-        }
+        const runs = imageRuns(child, slice, child.from, (img) => {
+          const target = linkTarget(img, slice, defs);
+          return target !== null && imageUrl(target.url, note) !== null;
+        });
+        if (runs.length) return true;
       } else if (visit(child, depth + 1)) return true;
     }
     return false;
@@ -268,7 +394,7 @@ export function safeHref(url: string): string | null {
 }
 
 /**
- * Resolve an image destination to a path inside the notes folder, relative to the note. Mirrors the
+ * Resolve an embed destination to a path inside the notes folder, relative to the note. Mirrors the
  * `note-asset` protocol: percent-decoded, no scheme, query, fragment or backslash, never above the folder.
  */
 export function imagePath(source: string, note: string): string | null {
@@ -295,15 +421,23 @@ export function imagePath(source: string, note: string): string | null {
 
 export function imageUrl(source: string, note: string): string | null {
   const path = imagePath(source, note);
-  return path === null ? null : noteAssetUrl(path);
+  return path !== null && attachmentKind(path) === "image" ? noteAssetUrl(path) : null;
 }
 
-/** GitHub alert kind, from the text of a quote's first line starting at its `>`. */
-export function alertKind(firstLine: string): string | null {
-  return (
-    firstLine.match(/^> ?\[!(note|tip|important|warning|caution)\][ \t]*$/i)?.[1].toLowerCase() ??
-    null
-  );
+/** GitHub alert and optional Obsidian fold marker, from the quote's first line. */
+export function alert(firstLine: string): { kind: string; open?: boolean; title?: string } | null {
+  // Only a fold marker (Obsidian syntax) takes a title; GitHub alerts keep a bare marker line.
+  const match =
+    /^> ?\[!(note|tip|important|warning|caution)\](?:([+-])(?:[ \t]+(.*?))?)?[ \t]*$/i.exec(
+      firstLine,
+    );
+  if (!match) return null;
+  const title = match[3]?.trim();
+  return {
+    kind: match[1].toLowerCase(),
+    open: match[2] ? match[2] === "+" : undefined,
+    ...(title ? { title } : {}),
+  };
 }
 
 /** The supported YAML subset treats an unquoted `#` after whitespace as a comment. */

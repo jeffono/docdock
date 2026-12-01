@@ -12,8 +12,10 @@ as `main`'s `notes-changed` with note paths, and `allow-unlisten` removes other 
 **Decision:**
 
 - **One hardened builder** (`main_window::app_window`) for `main` and every secondary app window:
-  InPrivate (`incognito`), `Object.freeze(Object.prototype)`, navigation only within the UI origin
-  (`on_navigation(stays_in_ui)`), no new windows (`on_new_window(Deny)`), no Tauri file-drop
+  InPrivate (`incognito`), `Object.freeze(Object.prototype)` in the top-level document, navigation
+  only within the UI origin (`on_navigation(stays_in_ui)`), subframes only from the plugin origin
+  and no external schemes (`platform::guard`, [0019](0019-plugins.md)), no new windows
+  (`on_new_window(Deny)`), no Tauri file-drop
   handler, excluded from capture while still hidden, and Edge's keys and menu items filtered
   (`edge::filter`, `Owner::Ui`). Secondary windows (`main_window::secondary_window`) also refuse
   every external drop through WebView2 (`SetAllowExternalDrop(false)`); `main` keeps WebView2's
@@ -21,7 +23,7 @@ as `main`'s `notes-changed` with note paths, and `allow-unlisten` removes other 
   destroyed, never reused half-hardened. The theme comes from settings; Rust's theme changes reach
   every window.
 - **Command barrier by label** (`by_window` in `lib.rs`): `main` reaches `main`'s command list. A
-  secondary window reaches only a disjoint secondary list, and each of those commands also checks its
+  secondary window reaches only the secondary list, and each of those commands also checks its
   caller's label. Only `image-preview` and the live `float-<n>` labels Rust registered count as
   secondary (`is_secondary_window`); any other window, `web` and `tweak` included, reaches no app
   command. Rust registers a floating window's label before building it and removes it when the
@@ -44,9 +46,10 @@ as `main`'s `notes-changed` with note paths, and `allow-unlisten` removes other 
 - **Folder revocation:** editing post-its keep their labels and park with their note content
   hidden ([0009](0009-note-privacy.md)); access to the note stays bound to its opening folder
   identity. A parked window is destroyed once its edit is clean or discarded.
-- **Images:** `note-asset` answers only `main`, `image-preview` and registered live `float-<n>`
+- **Assets:** `note-asset` answers only `main`, `image-preview` and registered live `float-<n>`
   windows (`main_window::reads_images`); any other label, `web`, `tweak` and an unregistered
-  `float-*` included, gets 403.
+  `float-*` included, gets 403. Playback media and the CSV and PDF commands are limited to
+  `main` and live post-its bound to the active folder. See [0004](0004-untrusted-content.md).
 - **No capability:** secondary windows get none, so the ACL refuses them every core command: no
   event listening or sending, no `core:window:*`. Rust decides their geometry, visibility and focus.
 - **Updates over an IPC channel:** a secondary window hands Rust a `tauri::ipc::Channel` through its

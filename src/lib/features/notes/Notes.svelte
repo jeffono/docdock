@@ -12,6 +12,7 @@ import {
   floatingEditCurrent,
   floatingEditing,
   floatingFinishEdits,
+  floatingFocusNote,
   floatingList,
   floatingOpenNote,
   floatingPanelEdit,
@@ -185,7 +186,7 @@ import {
   withoutRemoved,
 } from "./listing";
 import MovePicker from "./MovePicker.svelte";
-import { repairTags, retitle } from "./markdown";
+import { repairTags, retitle, toggleTask } from "./markdown";
 import NoteMenu, { type NoteMenuAction } from "./NoteMenu.svelte";
 import NoteOrder from "./NoteOrder.svelte";
 import { orderHits } from "./order";
@@ -1017,17 +1018,54 @@ const loading = new Set<string>();
  * and reading it would show a not-found error; once nothing wants it, it is forgotten.
  */
 const renamedAway = new Set<string>();
-async function load(path: string) {
+async function load(path: string, quiet = false) {
   const current = generation;
   loading.add(path);
   try {
     const note = await notesOpen(path);
     if (current === generation) contents[path] = note;
   } catch (e) {
-    if (current === generation) error = errorText(e);
+    if (current === generation && !quiet) error = errorText(e);
   } finally {
     loading.delete(path);
   }
+}
+
+const savingTasks = new Set<string>();
+function toggleReadingTask(path: string, source: string, base: string, offset: number) {
+  if (
+    !ready ||
+    switching ||
+    expanded !== path ||
+    editingInFloat(path) ||
+    (editing && selected === path) ||
+    savingTasks.has(path)
+  )
+    return;
+  const note = contents[path];
+  if (note?.text !== source || note.version !== base) return;
+  const text = toggleTask(source, offset);
+  if (text === null) return;
+  const issued = issue();
+  const current = generation;
+  savingTasks.add(path);
+  void work.run(async () => {
+    try {
+      const saved = await notesRewrite(issued.chosen, path, text, base);
+      if (current !== generation) return;
+      if (saved.status === "saved") {
+        if (contents[path]?.version === base)
+          contents[path] = { ...note, text, version: saved.version };
+      } else {
+        warning = t("postIt.conflict");
+        await load(path, true);
+      }
+    } catch (e) {
+      if (current === generation) error = errorText(e);
+    } finally {
+      savingTasks.delete(path);
+    }
+  });
 }
 function loadWanted() {
   // Without its folder nothing is read; the edited note lives in its editor.
@@ -4184,10 +4222,13 @@ function shortcut(event: KeyboardEvent) {
   const field = !inBar && inField(event);
   const ctrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
   const key = event.key.toLowerCase();
+  if (event.target instanceof HTMLMediaElement && key !== "tab" && key !== "escape") return;
   // Cycle panel areas and expanded note controls without leaving the WebView.
   if (
     key === "tab" &&
-    (!field || (event.target instanceof HTMLElement && event.target.closest(".note-order"))) &&
+    (!field ||
+      (event.target instanceof HTMLElement &&
+        event.target.closest(".note-order, .card.expanded .body input:enabled"))) &&
     !event.ctrlKey &&
     !event.altKey &&
     !event.metaKey &&
@@ -4205,7 +4246,7 @@ function shortcut(event: KeyboardEvent) {
         ? [
             list,
             ...list.querySelectorAll<HTMLElement>(
-              ".note-order > button, .card.expanded .body a[href], .card.expanded .body .image-thumb",
+              ".note-order > button, .card.expanded .body :is(a[href], .image-thumb, input:enabled, summary, .pdf-card, audio, video)",
             ),
           ]
         : []),
@@ -4213,11 +4254,12 @@ function shortcut(event: KeyboardEvent) {
       ...document.querySelectorAll<HTMLElement>("main > .resize"),
     ];
     const target = event.target as HTMLElement;
-    const own = stops.indexOf(target);
-    const at = own >= 0 ? own : list.contains(target) ? stops.indexOf(list) : -1;
+    const reachable = stops.filter((stop) => stop.getClientRects().length);
+    const own = reachable.indexOf(target);
+    const at = own >= 0 ? own : list.contains(target) ? reachable.indexOf(list) : -1;
     if (at >= 0) {
       event.preventDefault();
-      stops[(at + (event.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
+      reachable[(at + (event.shiftKey ? reachable.length - 1 : 1)) % reachable.length].focus();
       return;
     }
   }
@@ -4474,6 +4516,11 @@ onMount(() => {
       {datesBusy}
       onaction={(action) => cardAction(card, action)}
     />
+    {#if noteFloats(card) && !editingInFloat(card.hit.path)}
+      <button role="menuitem" tabindex="-1" onclick={() => {
+        void work.run(() => floatingFocusNote(chosen(), card.hit.path)).catch(linkError);
+      }}>{t("float.focus")}</button>
+    {/if}
   {/if}
 </Menu>
 
@@ -4789,6 +4836,7 @@ onMount(() => {
             now={relativeNow}
             folder={showFolder || card.pinned}
             text={contents[card.hit.path]?.text}
+            version={contents[card.hit.path]?.version}
             selected={active === card.hit.path}
             onheader={() => toggle(card)}
             onrename={(title) => rename(title)}
@@ -4797,6 +4845,7 @@ onMount(() => {
             onpreview={() => setLevel(card, "preview")}
             onpin={() => pinOrUnpin(card)}
             onedit={(start) => (edited ? leaveEditor() : edit(card.hit.path, start))}
+            ontask={(source, base, offset) => toggleReadingTask(card.hit.path, source, base, offset)}
             onlink={(event) => linkClick(event, card.hit.path)}
             onlinkmenu={(event, href, from) => {
               const internal = from.dataset.noteLink;

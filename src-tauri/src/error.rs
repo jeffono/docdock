@@ -36,6 +36,7 @@ pub enum Error {
         limit_mb: u64,
     },
     NotUtf8,
+    InvalidCsv,
     UnsupportedImage,
     ImageTooLarge {
         limit_mb: u64,
