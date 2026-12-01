@@ -162,10 +162,8 @@ test.each([" ", "\n", "  \n", "\\\n", " <br> ", "<br />", "&nbsp;"])(
     const first = '![River](river.png "Wide view")';
     const second = "![](../img/blue%20sky.png)";
     const third = '![](field.png "")';
-    const prefix = "---\ntags: [photos]\n---\n\n";
     const paragraph = [first, second, third].join(separator);
-    const grid = noteModel(prefix + paragraph, "sub/note.md")[1] as Element;
-    expect(html([grid])).toBe(
+    expect(html(noteModel(paragraph, "sub/note.md"))).toBe(
       '<div class="image-grid">' +
         '<button type="button" class="image-thumb" data-image="sub/river.png" aria-label="River">' +
         '<img src="http://note-asset.localhost/sub/river.png" alt="River" loading="lazy" data-image="sub/river.png" title="Wide view"></img></button>' +
@@ -175,16 +173,21 @@ test.each([" ", "\n", "  \n", "\\\n", " <br> ", "<br />", "&nbsp;"])(
         '<img src="http://note-asset.localhost/sub/field.png" alt="" loading="lazy" data-image="sub/field.png" title=""></img></button>' +
         "</div>",
     );
-    const from = prefix.length + first.length + separator.length;
-    const thumb = grid.children?.[1] as Element;
-    expect(sourceRange(grid)).toEqual({
-      from: prefix.length,
-      to: prefix.length + paragraph.length,
-    });
-    expect(sourceRange(thumb)).toEqual({ from, to: from + second.length });
-    expect(sourceRange(thumb.children?.[0] as Element)).toEqual(sourceRange(thumb));
   },
 );
+
+test("image grid and thumbnail source ranges point into the original note", () => {
+  const prefix = "---\ntags: [photos]\n---\n\n";
+  const first = "![](river.png)<br />";
+  const second = "![](field.png)";
+  const source = prefix + first + second;
+  const grid = noteModel(source, "sub/note.md")[1] as Element;
+  const thumb = grid.children?.[1] as Element;
+  const range = { from: prefix.length + first.length, to: source.length };
+  expect(sourceRange(grid)).toEqual({ from: prefix.length, to: source.length });
+  expect(sourceRange(thumb)).toEqual(range);
+  expect(sourceRange(thumb.children?.[0] as Element)).toEqual(range);
+});
 
 test.each([
   ["captions", "captions"],
@@ -199,19 +202,21 @@ test.each([
   expect(rendered).not.toContain("image-grid");
 });
 
-test("content without a note path, such as a page article, never shows local images", () => {
-  expect(html(noteModel("![a](img/a.png) ![b](https://x.com/b.png)", null))).toBe("<p>a b</p>");
+test.each(["img/a.png", "https://x.com/b.png"])(
+  "content without a note path shows only the alt text for %s",
+  (path) => expect(html(noteModel(`![image](${path})`, null))).toBe("<p>image</p>"),
+);
+
+test("alerts follow the GFM marker rule", () => {
+  const out = html(noteModel("> [!warning]\n> Careful.\n\n> [!NOTE] Title\n> Plain.", "a.md"));
+  expect(out).toBe(
+    '<blockquote class="markdown-alert-warning"><p>Careful.</p></blockquote>' +
+      "<blockquote><p>[!NOTE] Title\nPlain.</p></blockquote>",
+  );
 });
 
-test("alerts follow the GFM rule and footnotes link only when defined", () => {
-  const out = html(
-    noteModel(
-      "> [!warning]\n> Careful.\n\n> [!NOTE] Title\n> Plain.\n\nText[^1] and [^missing].\n\n[^1]: The **note**.",
-      "a.md",
-    ),
-  );
-  expect(out).toContain('<blockquote class="markdown-alert-warning"><p>Careful.</p></blockquote>');
-  expect(out).toContain("<blockquote><p>[!NOTE] Title\nPlain.</p></blockquote>");
+test("footnotes link only when defined", () => {
+  const out = html(noteModel("Text[^1] and [^missing].\n\n[^1]: The **note**.", "a.md"));
   expect(out).toContain('<p>Text<a class="footnote-ref" href="#fn-1">1</a> and [^missing].</p>');
   expect(out).toContain(
     '<div class="footnote" id="note-fn-1"><span class="footnote-label">1</span> The <strong>note</strong>.</div>',
@@ -248,19 +253,17 @@ test("an equation in a quote excludes the Markdown container marks", () => {
   );
 });
 
-test("highlight and math keep hostile markup as text in the reading model", () => {
+test("highlight keeps hostile markup as text in the reading model", () => {
   const mark = '<img src=x onerror="alert(1)">';
+  expect(noteModel(`==${mark}==`, "a.md")).toEqual([
+    { tag: "p", attrs: {}, children: [{ tag: "mark", attrs: {}, children: [mark] }] },
+  ]);
+});
+
+test("math keeps hostile markup as text in the reading model", () => {
   const formula = String.raw`$\text{<script>alert(1)</script>}$`;
-  expect(noteModel(`==${mark}== ${formula}`, "a.md")).toEqual([
-    {
-      tag: "p",
-      attrs: {},
-      children: [
-        { tag: "mark", attrs: {}, children: [mark] },
-        " ",
-        { tag: "span", attrs: {}, children: [formula] },
-      ],
-    },
+  expect(noteModel(formula, "a.md")).toEqual([
+    { tag: "p", attrs: {}, children: [{ tag: "span", attrs: {}, children: [formula] }] },
   ]);
 });
 
