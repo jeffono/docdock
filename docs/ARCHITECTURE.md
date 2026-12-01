@@ -668,10 +668,10 @@ edits, reloads, undo and redo; no Markdown is serialized. Code fences load local
 demand (`code-colors.ts`) for both views.
 
 The Markdown extensions recognize highlights, fold markers on callouts and dollar-delimited TeX.
-Reading loads Temml on demand and builds detached MathML with trust disabled. Linked output is
-refused and generated inline styles are stripped. The note stylesheet supplies display math
-layout within the existing CSP. A failed formula shows its source. The editor keeps TeX source
-visible and decorates highlights and callout titles.
+Reading loads Temml on demand and builds detached MathML with trust disabled. The reader accepts
+only allowlisted MathML elements and strips attributes outside the presentation allowlist. The note
+stylesheet supplies display math layout within the existing CSP. A failed formula shows its source.
+The editor keeps TeX source visible and decorates highlights and callout titles.
 
 Reading task checkboxes are enabled in the expanded panel card and in post-its. The parser's
 normalized marker offset maps back to the raw note, including mixed line endings. The panel

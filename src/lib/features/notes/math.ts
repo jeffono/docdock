@@ -1,5 +1,74 @@
 import temml from "temml";
 
+const mathNamespace = "http://www.w3.org/1998/Math/MathML";
+const mathElements = new Set([
+  "math",
+  "mi",
+  "mn",
+  "mo",
+  "mtext",
+  "mspace",
+  "mrow",
+  "mfrac",
+  "msqrt",
+  "mroot",
+  "mstyle",
+  "mpadded",
+  "mphantom",
+  "msub",
+  "msup",
+  "msubsup",
+  "munder",
+  "mover",
+  "munderover",
+  "mmultiscripts",
+  "mprescripts",
+  "none",
+  "mtable",
+  "mtr",
+  "mtd",
+  "menclose",
+]);
+const mathAttributes = new Set([
+  "accent",
+  "accentunder",
+  "columnalign",
+  "depth",
+  "display",
+  "displaystyle",
+  "fence",
+  "form",
+  "height",
+  "largeop",
+  "linebreak",
+  "linethickness",
+  "lspace",
+  "mathbackground",
+  "mathcolor",
+  "mathsize",
+  "mathvariant",
+  "maxsize",
+  "minsize",
+  "movablelimits",
+  "notation",
+  "rowspacing",
+  "rspace",
+  "scriptlevel",
+  "separator",
+  "stretchy",
+  "symmetric",
+  "voffset",
+  "width",
+]);
+
+export function allowedMathElement(namespace: string | null, name: string): boolean {
+  return namespace === mathNamespace && mathElements.has(name);
+}
+
+export function allowedMathAttribute(name: string): boolean {
+  return mathAttributes.has(name);
+}
+
 /** Temml builds detached DOM via text nodes, element APIs and CSSOM. Only MathML survives. */
 export function renderMath(
   target: HTMLElement,
@@ -19,15 +88,10 @@ export function renderMath(
     return false;
   }
   for (const node of holder.querySelectorAll("*")) {
-    // Temml can emit equation references as HTML links independently of its trust option.
-    if (
-      node.namespaceURI !== "http://www.w3.org/1998/Math/MathML" ||
-      node.localName === "maction" ||
-      node.getAttributeNames().some((name) => /^(?:href|xlink:href|src|on)/i.test(name))
-    )
-      return false;
-    node.removeAttribute("style");
-    node.removeAttribute("id");
+    if (!allowedMathElement(node.namespaceURI, node.localName)) return false;
+    for (const name of node.getAttributeNames()) {
+      if (!allowedMathAttribute(name)) node.removeAttribute(name);
+    }
   }
   target.append(...holder.childNodes);
   return true;
