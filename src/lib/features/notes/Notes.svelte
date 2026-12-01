@@ -1137,18 +1137,13 @@ async function relist(stale = () => false) {
   if (revision === collapseRevision) collapsedGroups = new Set(collapsed);
   listing = found;
   notes = [...found.notes, ...retained];
-  // Cards show once the index has the notes' text: folders shown before would stand empty meanwhile.
-  try {
-    await sync(found.notes, retained);
-  } finally {
-    if (!stale()) {
-      folders = folderLabels(
-        notes,
-        directories.filter((directory) => !isArchiveFolder(directory.path)),
-      );
-      listed = true;
-    }
-  }
+  // Shown at once, before the cards, which wait for the index to read the notes' text.
+  folders = folderLabels(
+    notes,
+    directories.filter((directory) => !isArchiveFolder(directory.path)),
+  );
+  listed = true;
+  await sync(found.notes, retained);
 }
 
 async function restore(path: string) {
