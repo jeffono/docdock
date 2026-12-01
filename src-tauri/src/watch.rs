@@ -38,6 +38,23 @@ static WATCHING: Mutex<Option<(PathBuf, RecommendedWatcher)>> = Mutex::new(None)
 /// (decision 0017), never its notes.
 static SCRATCHPAD: Mutex<Option<(PathBuf, RecommendedWatcher)>> = Mutex::new(None);
 
+/// A space whose notes the UI keeps in memory while another is active, bound to the marker id its
+/// folder had (`space-cache.ts`). Its files are not watched; only whether it stays there is.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cached {
+    space: String,
+    folder_id: String,
+}
+/// A cached space and when the look at its folder still running started.
+struct Look {
+    cached: Cached,
+    since: Option<Instant>,
+}
+/// The spaces the UI keeps in memory, as it last named them, less those found gone since.
+static CACHED: Mutex<Vec<Look>> = Mutex::new(Vec::new());
+pub const CACHE_GONE_EVENT: &str = "space-cache-gone";
+
 /// Starts watching `root` unless it is already watched. A failure only means no live updates.
 pub fn ensure(app: &AppHandle, root: &Path) {
     let mut watching = WATCHING.lock().unwrap_or_else(|e| e.into_inner());
@@ -108,10 +125,110 @@ pub fn scratchpad(app: &AppHandle, root: Option<&Path>) -> bool {
     }
 }
 
+/// The UI keeps the notes of the spaces `cached` in memory: each is looked at from now on, and from
+/// every poll, until it is found gone or the UI names it no more.
+pub fn set_cached(app: &AppHandle, cached: Vec<Cached>) {
+    {
+        let mut looks = CACHED.lock().unwrap_or_else(|e| e.into_inner());
+        looks.retain(|look| cached.contains(&look.cached));
+        for item in cached {
+            if !looks.iter().any(|look| look.cached == item) {
+                looks.push(Look {
+                    cached: item,
+                    since: None,
+                });
+            }
+        }
+    }
+    poll_cached(app);
+}
+/// Forgets at once the cached spaces the settings no longer record with their marker id, such as a
+/// removed space or a folder trusted again, without looking at any folder.
+pub fn prune_cached(app: &AppHandle) {
+    let gone: Vec<Cached> = {
+        let mut looks = CACHED.lock().unwrap_or_else(|e| e.into_inner());
+        let (kept, gone) = std::mem::take(&mut *looks).into_iter().partition(|look| {
+            crate::notes::cached_space_recorded(app, &look.cached.space, &look.cached.folder_id)
+        });
+        *looks = kept;
+        gone.into_iter().map(|look| look.cached).collect()
+    };
+    emit_gone(app, gone);
+}
+/// What one poll does for the cached spaces: a look still running since the poll before is late, as
+/// for an offline share, and its space counts as gone; every other space not being looked at gets a
+/// look, started at `now`. Answers the spaces to look at and those gone.
+fn poll_step(looks: &mut Vec<Look>, now: Instant) -> (Vec<Cached>, Vec<Cached>) {
+    let (mut start, mut gone) = (Vec::new(), Vec::new());
+    looks.retain_mut(|look| match look.since {
+        Some(since) if now.duration_since(since) >= POLL => {
+            gone.push(look.cached.clone());
+            false
+        }
+        Some(_) => true,
+        None => {
+            look.since = Some(now);
+            start.push(look.cached.clone());
+            true
+        }
+    });
+    (start, gone)
+}
+/// Looks at each cached space on its own thread, so a slow one never holds up the others nor the
+/// poll; the UI drops the notes of a space found gone (`CACHE_GONE_EVENT`).
+fn poll_cached(app: &AppHandle) {
+    let now = Instant::now();
+    let (start, gone) = poll_step(&mut CACHED.lock().unwrap_or_else(|e| e.into_inner()), now);
+    emit_gone(app, gone);
+    for cached in start {
+        let app = app.clone();
+        thread::spawn(move || {
+            let holds = crate::notes::cached_space_holds(&app, &cached.space, &cached.folder_id);
+            let gone = {
+                let mut looks = CACHED.lock().unwrap_or_else(|e| e.into_inner());
+                // Only this look's answer: a late one, already counted as gone, says nothing.
+                let at = looks
+                    .iter()
+                    .position(|look| look.cached == cached && look.since == Some(now));
+                match at {
+                    Some(at) if holds => {
+                        looks[at].since = None;
+                        false
+                    }
+                    Some(at) => {
+                        looks.remove(at);
+                        true
+                    }
+                    None => false,
+                }
+            };
+            if gone {
+                emit_gone(&app, vec![cached]);
+            }
+        });
+    }
+}
+fn emit_gone(app: &AppHandle, gone: Vec<Cached>) {
+    for cached in gone {
+        if let Err(error) = app.emit_to("main", CACHE_GONE_EVENT, cached) {
+            eprintln!("[watch] failed to notify the UI: {error}");
+        }
+    }
+}
+
 /// Tells the UI when the folder in use leaves or returns, so it forgets the notes or reopens them. On
 /// leaving, the watch stops, so the next listing starts a new one, and the deleted notes kept for Undo
 /// are forgotten. A different folder is the picker's change, which the UI already follows.
 pub fn monitor(app: AppHandle) {
+    // Kept spaces on a thread of their own: a look at the active or primary folder that hangs, as
+    // on an offline share, never delays dropping a kept space that left.
+    let kept = app.clone();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(POLL);
+            poll_cached(&kept);
+        }
+    });
     thread::spawn(move || {
         let mut last = crate::notes::folder_state(&app);
         let mut last_primary = crate::notes::other_primary_state(&app);
@@ -424,6 +541,41 @@ mod tests {
         // The first folder chosen, away before the first poll that sees it.
         assert_eq!(transition(None, b.as_ref()), Some(Transition::Left));
         assert_eq!(transition(None, b_up.as_ref()), None);
+    }
+
+    // Catches a cached space on an offline share keeping its notes in memory while its look hangs.
+    #[test]
+    fn a_look_still_running_at_the_next_poll_counts_as_gone() {
+        let cached = |space: &str| Cached {
+            space: space.into(),
+            folder_id: "id".into(),
+        };
+        let start = Instant::now();
+        let mut looks = vec![
+            Look {
+                cached: cached("a"),
+                since: None,
+            },
+            Look {
+                cached: cached("b"),
+                since: None,
+            },
+        ];
+        assert_eq!(
+            poll_step(&mut looks, start),
+            (vec![cached("a"), cached("b")], vec![])
+        );
+        // "a" answered; "b" hangs.
+        looks[0].since = None;
+        assert_eq!(
+            poll_step(&mut looks, start + POLL / 2),
+            (vec![cached("a")], vec![])
+        );
+        assert_eq!(
+            poll_step(&mut looks, start + POLL),
+            (vec![], vec![cached("b")])
+        );
+        assert_eq!(looks.len(), 1);
     }
 
     #[test]

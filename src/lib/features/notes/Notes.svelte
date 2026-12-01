@@ -64,6 +64,7 @@ import {
   onPanelDragCancel,
   onPanelHidden,
   onPanelSearch,
+  onSpaceCacheGone,
   onWebCapture,
   openExternal,
   type PageArticle,
@@ -79,6 +80,7 @@ import {
   type Referrer,
   type Removal,
   type SaveResult,
+  spacesCached,
   spacesSwitch,
   webAddresses,
   webCapture,
@@ -222,11 +224,14 @@ import {
   FolderIndex,
   folderTags,
   forgetEntries,
+  indexSize,
   isPinnedList,
   renameEntries,
+  type SearchIndex,
   search,
 } from "./search";
 import { loadNoteSearchSuggestions, noteSearchSuggestions } from "./search-suggestions-store";
+import { SpaceCache } from "./space-cache";
 import { opensSwitcher, spaceAtKey, switcherShown } from "./spaces";
 import { loadSpaces, spaces } from "./spaces-store";
 
@@ -1085,6 +1090,60 @@ function forget() {
   renamedAway.clear();
 }
 
+/** What a space showed when it was left, so switching back shows it at once (M25). */
+type Kept = {
+  index: SearchIndex;
+  notes: Note[];
+  listing: Listing;
+  folders: string[];
+  collapsed: Set<string>;
+  pinned: Pinned;
+  contents: Record<string, OpenNote>;
+};
+/** Characters kept in memory for the spaces left, at most; the least recently left go first. */
+const KEPT_LIMIT = 32_000_000;
+const spacesKept = new SpaceCache<Kept>(KEPT_LIMIT);
+/** Rust looks at each kept space's folder and tells when one goes (`onSpaceCacheGone`). */
+function publishKept() {
+  void spacesCached(spacesKept.keys()).catch(() => {});
+}
+/**
+ * Keeps what the folder shown holds before a switch leaves it, bound to its space and marker id.
+ * Called right before the settings change: every sync or edit of the index that ended read this
+ * folder, and what one still running reads later lands only in the live index (`snapshot`).
+ */
+function keepShown() {
+  if (folder?.state !== "available" || !folder.folderId || !listed || editing) return;
+  const index = folderIndex.snapshot();
+  const texts = $state.snapshot(contents);
+  spacesKept.put(
+    { space: folder.space, folderId: folder.folderId },
+    {
+      index,
+      notes: $state.snapshot(notes),
+      listing,
+      folders: [...folders],
+      collapsed: new Set(collapsedGroups),
+      pinned: $state.snapshot(pinned),
+      contents: texts,
+    },
+    indexSize(index) + Object.values(texts).reduce((sum, note) => sum + note.text.length, 0),
+  );
+  publishKept();
+}
+/** What the space of `value` kept, if its folder is available with the same marker id; otherwise
+ * anything it kept goes. */
+function takeKept(value: ActiveFolder | null): Kept | null {
+  if (!value) return null;
+  const before = spacesKept.keys().length;
+  let found: Kept | null = null;
+  if (value.state === "available" && value.folderId)
+    found = spacesKept.take({ space: value.space, folderId: value.folderId });
+  else spacesKept.drop(value.space);
+  if (spacesKept.keys().length !== before) publishKept();
+  return found;
+}
+
 async function refresh(value: ActiveFolder | null) {
   // An answer read before a later choice, as the first read arriving after a switch, is dropped.
   if (value && staleNotice(value.choices, latestChoices)) return;
@@ -1095,6 +1154,23 @@ async function refresh(value: ActiveFolder | null) {
   if (editing) return;
   folder = value;
   forget();
+  // A space left earlier shows what it held at once; the reads below bring it up to date,
+  // rereading only the notes whose modified time changed.
+  // Only whether it was: a read that hangs below must not hold the texts after they are dropped.
+  let restored: Kept | null = takeKept(value);
+  const wasKept = !!restored;
+  if (restored) {
+    folderIndex.reset(restored.index);
+    indexVersion++;
+    notes = restored.notes;
+    listing = restored.listing;
+    folders = restored.folders;
+    collapsedGroups = restored.collapsed;
+    pinned = restored.pinned;
+    contents = restored.contents;
+    listed = true;
+    restored = null;
+  }
   selected = "";
   opened = null;
   expanded = "";
@@ -1106,6 +1182,8 @@ async function refresh(value: ActiveFolder | null) {
     const state = await pinnedList();
     if (current !== generation) return;
     pinned = state;
+    if (wasKept) await reloadContents(current);
+    if (current !== generation) return;
     const found = await notesLeftovers();
     if (current === generation) leftovers = found;
   } catch (e) {
@@ -1222,7 +1300,7 @@ export function choose() {
 export async function switchSpace(id: string) {
   // Not before the folder shown was first read, which a late answer would otherwise replace.
   if (id === $spaces.active || !folderRead) return;
-  const problem = await changeFolder(() => spacesSwitch(id));
+  const problem = await changeFolder(() => spacesSwitch(id), true);
   if (!problem) await loadVault().catch(() => {});
   return problem;
 }
@@ -1234,7 +1312,8 @@ let folderRead = false;
  * paths an action would resolve in the new one, such as deleting a note of the same name there.
  */
 let switching = $state(false);
-async function changeFolder(change: () => Promise<ActiveFolder | null>) {
+/** `keep`: a space switch, which keeps what the folder shown holds for switching back. */
+async function changeFolder(change: () => Promise<ActiveFolder | null>, keep = false) {
   // A pending save or capture writes into the folder it started in.
   if (choosing || savingPage || capturing || creating) return;
   choosing = true;
@@ -1261,6 +1340,7 @@ async function changeFolder(change: () => Promise<ActiveFolder | null>) {
       if (!(await beforeChoose())) return;
       locked = true;
     }
+    if (keep) keepShown();
     // Reads still on their way are dropped.
     generation++;
     let accepted = true;
@@ -4226,6 +4306,8 @@ onMount(() => {
   const unlisten = onNotesChanged((changes) => {
     if (!staleNotice(changes.chosen, chosen())) changed(changes);
   });
+  // A kept space that left, or whose settings changed, is forgotten at once (decision 0009).
+  const keptGone = onSpaceCacheGone((gone) => spacesKept.drop(gone.space, gone.folderId));
   const stopPreview = preview.attach();
   const dragCancel = onPanelDragCancel((id) => {
     if (press?.id === id) void finishPointerDrag(false);
@@ -4328,6 +4410,7 @@ onMount(() => {
     stopPreview();
     void dragCancel.then((stop) => stop());
     void unlisten.then((stop) => stop());
+    void keptGone.then((stop) => stop());
     void hidden.then((stop) => stop());
     void search.then((stop) => stop());
     void captureChosen.then((stop) => stop());

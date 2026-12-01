@@ -79,6 +79,12 @@ pub fn spaces_has_scratchpad(app: AppHandle, id: String) -> Result<Option<bool>,
 pub fn notes_search_other_spaces(app: AppHandle) -> Result<crate::notes::OtherSpaces, Error> {
     crate::notes::search_other_spaces(&app)
 }
+/// The spaces whose notes the UI keeps in memory while another is active: Rust looks at each folder
+/// from now on and emits `space-cache-gone` for one no longer there.
+#[tauri::command]
+pub fn spaces_cached(app: AppHandle, cached: Vec<crate::watch::Cached>) {
+    crate::watch::set_cached(&app, cached);
+}
 /// Switches the active space as choosing its folder would; the UI leaves editors first, as for
 /// `notes_choose`.
 #[tauri::command(async)]
