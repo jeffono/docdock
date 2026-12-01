@@ -686,8 +686,11 @@ players. `notes/assets.rs` serves at most 1 MiB of playback data per `note-asset
 without a range returns the whole file within that limit, or the first chunk with `206` and
 `Content-Range`. CSV previews come from a bounded IPC read with UTF-8 BOM support, RFC 4180 quoting
 and at most 256 KiB, 100 rows and 20 columns. PDF cards call the validated PDF command only when
-activated. Non-image embeds in the side preview show their labels. The editing view keeps their
-Markdown source visible.
+activated. Windows opens the associated app with its default verb. The shell path excludes namespace
+suffixes and can use the configured drive path if the canonical UNC path cannot be parsed by the
+shell. The drive path's directories stay held through dispatch and it must resolve to the same PDF.
+Non-image embeds in the side preview show their labels. The editing view keeps their Markdown
+source visible.
 
 **Note links** carry their relative Markdown destination as data on an inert reading anchor.
 `notePath` in `features/notes/links.ts` resolves it inside the notes folder and ignores its fragment.

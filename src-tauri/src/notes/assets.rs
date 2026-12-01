@@ -242,6 +242,7 @@ fn embed_root(app: &AppHandle, window: &str) -> Result<Root, Error> {
 }
 
 fn validated_pdf(real: &Path, relative: &str) -> Result<(PathBuf, Vec<File>, File), Error> {
+    platform::external::reject_shell_namespace(Path::new(relative))?;
     let target = resolve_below(real, relative, is_pdf)?;
     let ancestors = platform::hold_ancestry(target.parent().ok_or(Error::InvalidPath)?)?;
     let file = platform::hold_plain_file(&target)?;
@@ -253,8 +254,12 @@ fn validated_pdf(real: &Path, relative: &str) -> Result<(PathBuf, Vec<File>, Fil
 
 pub fn open_pdf(app: &AppHandle, window: &str, relative: &str) -> Result<(), Error> {
     let root = embed_root(app, window)?;
-    let (target, _ancestors, _file) = validated_pdf(&root.real()?, relative)?;
-    platform::external::open_associated(&target)
+    let real = root.real()?;
+    let (target, _ancestors, _file) = validated_pdf(&real, relative)?;
+    let suffix = target
+        .strip_prefix(&real)
+        .map_err(|_| Error::OutsideFolder)?;
+    platform::external::open_associated(&target, &root.join(suffix))
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -510,6 +515,19 @@ mod tests {
             assert!(validated_pdf(&real, "wrong.pdf").is_err());
             assert!(validated_pdf(&real, "escape.pdf").is_err());
         }
+    }
+
+    #[test]
+    fn pdf_launch_rejects_a_plain_directory_with_a_shell_namespace_suffix() {
+        let t = Temp::new();
+        let namespace = "Files.{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+        fs::create_dir(t.0.join(namespace)).unwrap();
+        fs::write(t.0.join(namespace).join("readme.pdf"), b"pdf").unwrap();
+        let real = t.0.canonicalize().unwrap();
+        assert!(matches!(
+            validated_pdf(&real, &format!("{namespace}/readme.pdf")),
+            Err(Error::InvalidPath)
+        ));
     }
 
     #[test]
