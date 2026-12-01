@@ -430,19 +430,19 @@ impl Registry {
     fn reading_note(&self, label: &str) -> Result<&Live, Error> {
         self.live
             .iter()
-            .find(|live| {
-                live.label == label
-                    && live.kind == Kind::Note
-                    && live.raw != 0
-                    && live.shown
-                    && !live.closing
-                    && !live.editing
-                    && !live.parked
-                    && !live.collapse.get()
-                    && (!live.click_through || live.revealed)
-                    && self.current(live.epoch)
-            })
+            .find(|live| live.label == label && self.focusable_note(live) && !live.collapse.get())
             .ok_or_else(|| Error::unexpected("command restricted to reading post-its"))
+    }
+
+    fn focusable_note(&self, live: &Live) -> bool {
+        live.kind == Kind::Note
+            && live.raw != 0
+            && live.shown
+            && !live.closing
+            && !live.editing
+            && !live.parked
+            && (!live.click_through || live.revealed)
+            && self.current(live.epoch)
     }
 
     /// Tells every post-it whose note became edited elsewhere, or no longer is.
@@ -1826,7 +1826,7 @@ pub fn focus_note(path: &str) -> Result<(), Error> {
         registry
             .live
             .iter()
-            .find(|live| live.kind == Kind::Note && !live.editing && same(&live.path, path))
+            .find(|live| registry.focusable_note(live) && same(&live.path, path))
             .map(|live| live.label.clone())
     };
     if let Some(label) = label {
@@ -3562,5 +3562,26 @@ mod tests {
         registry.live[0].shown = false;
         assert!(!begins(&mut registry, "float-1"));
         assert!(registry.panel_edit(Some("a.md".into())));
+    }
+
+    #[test]
+    fn a_parked_post_it_is_ineligible_for_panel_focus() {
+        let mut registry = post_its(&["a.md"]);
+        registry.live[0].parked = true;
+        assert!(!registry.focusable_note(&registry.live[0]));
+    }
+
+    #[test]
+    fn a_post_it_still_hidden_is_ineligible_for_panel_focus() {
+        let mut registry = post_its(&["a.md"]);
+        registry.live[0].shown = false;
+        assert!(!registry.focusable_note(&registry.live[0]));
+    }
+
+    #[test]
+    fn a_click_through_post_it_is_ineligible_for_panel_focus() {
+        let mut registry = post_its(&["a.md"]);
+        registry.live[0].click_through = true;
+        assert!(!registry.focusable_note(&registry.live[0]));
     }
 }
