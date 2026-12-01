@@ -7,7 +7,7 @@ export const CONTRACT = 0;
 const PLUGIN_ORIGIN = "http://docdock-plugin.localhost";
 /** Longer fences stay code blocks. Mermaid's own default limit. */
 export const MAX_SOURCE = 50_000;
-/** A frame never grows the note past this, whatever it reports. */
+/** A frame never grows the note past this: a taller drawing counts as one that cannot be drawn. */
 export const MAX_HEIGHT = 4096;
 
 export type Manifest = {
@@ -59,12 +59,16 @@ export function hostMessage(data: unknown): HostMessage | null {
   return { v: CONTRACT, type: "render", source: data.source };
 }
 
-/** What the host accepts from a frame, rebuilt from known fields; anything else is null. */
+/**
+ * What the host accepts from a frame, rebuilt from known fields; anything else is null. A drawing
+ * taller than `MAX_HEIGHT` would show clipped, so it reads as an error and the code stays.
+ */
 export function frameMessage(data: unknown): FrameMessage | null {
   if (!isRecord(data) || data.v !== CONTRACT) return null;
   if (data.type === "error") return { v: CONTRACT, type: "error" };
   const height = data.height;
   if (data.type !== "size" || typeof height !== "number" || !Number.isFinite(height) || height < 0)
     return null;
-  return { v: CONTRACT, type: "size", height: Math.min(Math.ceil(height), MAX_HEIGHT) };
+  if (height > MAX_HEIGHT) return { v: CONTRACT, type: "error" };
+  return { v: CONTRACT, type: "size", height: Math.ceil(height) };
 }

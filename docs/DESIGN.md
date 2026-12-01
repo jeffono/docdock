@@ -711,7 +711,7 @@ writing history to disk.
   `--font-sans`, alternate fills `--color-selected`, groups and label backgrounds
   `--color-surface` with `--color-line` borders, and notes in the warning tints; no accent,
   shadows or gradients. The fence shows as a code block until the diagram is drawn, and stays one
-  when it cannot be drawn; a note draws its first 20 diagrams and shows later ones as code. A diagram takes no clicks, selection or focus, and links inside it never
+  when it cannot be drawn or would be taller than 4096 px; a note draws its first 20 diagrams and shows later ones as code. A diagram takes no clicks, selection or focus, and links inside it never
   open. Compact cards, the side preview, the reader view and the editor show the fence as code.
 - Footnote references and labels are small raised text, references in accent; definitions are small
   muted text where they are written.

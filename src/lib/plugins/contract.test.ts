@@ -39,15 +39,20 @@ test("a frame accepts only a render message, rebuilt from its known fields", () 
     expect(hostMessage(data), JSON.stringify(data)?.slice(0, 40)).toBeNull();
 });
 
-// Catches a frame growing the note without bound or breaking its layout with a bad height.
+// Catches a frame growing the note without bound, breaking its layout with a bad height or showing
+// a tall diagram clipped instead of its code.
 test("the host accepts only bounded sizes and errors from a frame", () => {
   expect(frameMessage({ v: 0, type: "size", height: 120.2, extra: 1 })).toEqual({
     v: 0,
     type: "size",
     height: 121,
   });
-  expect(frameMessage({ v: 0, type: "size", height: 10 ** 9 })).toMatchObject({
+  expect(frameMessage({ v: 0, type: "size", height: MAX_HEIGHT })).toMatchObject({
     height: MAX_HEIGHT,
+  });
+  expect(frameMessage({ v: 0, type: "size", height: MAX_HEIGHT + 0.5 })).toEqual({
+    v: 0,
+    type: "error",
   });
   expect(frameMessage({ v: 0, type: "error", detail: "x" })).toEqual({ v: 0, type: "error" });
   for (const data of [
