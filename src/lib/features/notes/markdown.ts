@@ -105,13 +105,10 @@ const MathMarkdown: MarkdownConfig = {
           children.push(cx.elt("MathMark", close, close + 2));
           cx.nextLine();
         } else {
-          let quotes = 0;
-          for (let depth = 0; depth < cx.depth; depth++)
-            if (cx.parentType(depth).name === "Blockquote") quotes++;
-          const indented = line.baseIndent > 0;
-          while (cx.nextLine() && line.pos < line.text.length) {
-            // A blank line or the end of the surrounding quote/list ends an unclosed formula.
-            if (line.markers.length < quotes || (indented && !line.baseIndent)) break;
+          // Like Lezer's FencedCode, stop when the line no longer reaches the same container.
+          // Lezer exposes the context depth on Line at runtime, outside its public types.
+          const context = line as typeof line & { depth: number };
+          while (cx.nextLine() && context.depth >= cx.depth && line.pos < line.text.length) {
             const start = cx.lineStart + line.pos;
             end = cx.lineStart + line.text.length;
             children.push(...line.markers);

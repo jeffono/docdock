@@ -253,6 +253,17 @@ test("an equation in a quote excludes the Markdown container marks", () => {
   );
 });
 
+test("an unclosed math fence in a nested list leaves sibling tasks intact", () => {
+  const source = "- a\n  - b\n    $$\n    x\n  - [ ] c\n- [ ] d";
+  const tasks: string[] = [];
+  noteParser.parse(source).iterate({
+    enter(node) {
+      if (node.name === "Task") tasks.push(source.slice(node.from, node.to));
+    },
+  });
+  expect(tasks).toEqual(["[ ] c", "[ ] d"]);
+});
+
 test("highlight keeps hostile markup as text in the reading model", () => {
   const mark = '<img src=x onerror="alert(1)">';
   expect(noteModel(`==${mark}==`, "a.md")).toEqual([
