@@ -3772,6 +3772,7 @@ pub fn floating_save(
 }
 
 /// Changes one ASCII task marker in the displayed version and passes it to the floating writer.
+/// A current version with an invalid marker offset is a caller error.
 pub fn floating_save_task(
     app: &AppHandle,
     identity: &FolderIdentity,
@@ -3780,7 +3781,19 @@ pub fn floating_save_task(
     offset: usize,
     current_path: impl FnOnce() -> Result<String, Error>,
 ) -> Result<Saved, Error> {
-    let Some(mut note) = floating_note(app, identity, path)? else {
+    floating_save_task_at(&config(app)?, identity, path, base, offset, current_path)
+}
+
+fn floating_save_task_at(
+    config: &Path,
+    identity: &FolderIdentity,
+    path: &str,
+    base: &str,
+    offset: usize,
+    current_path: impl FnOnce() -> Result<String, Error>,
+) -> Result<Saved, Error> {
+    let root = root_matching(config, identity)?;
+    let Some(mut note) = floating_note_in(&root.real()?, path)? else {
         return Ok(Saved::Conflict);
     };
     if note.version != base {
@@ -3790,10 +3803,10 @@ pub fn floating_save_task(
     let next = match note.text.get(mark) {
         Some("[ ]") => "x",
         Some("[x]" | "[X]") => " ",
-        _ => return Ok(Saved::Conflict),
+        _ => return Err(Error::unexpected("invalid task marker offset")),
     };
     note.text.replace_range(offset + 1..offset + 2, next);
-    floating_save(app, identity, &note.text, base, false, current_path)
+    floating_save_at(config, identity, &note.text, base, false, current_path)
 }
 
 fn floating_save_at(
@@ -6602,6 +6615,55 @@ mod tests {
             })
         );
         assert_eq!(fs::read(root.join("a.md")).unwrap(), b"after");
+    }
+    #[test]
+    fn a_post_it_task_uses_the_byte_offset_after_multibyte_text() {
+        let t = Temp::new();
+        let text = "Café\r\n- [ ] task\n- [X] next";
+        let (root, settings, identity, base) = floating_note_folder(&t, text);
+        let offset = "Café\r\n- ".len();
+        let saved = floating_save_task_at(&settings, &identity, "a.md", &base, offset, || {
+            Ok("a.md".into())
+        });
+        let changed = "Café\r\n- [x] task\n- [X] next";
+        assert_eq!(
+            saved,
+            Ok(Saved::Saved {
+                version: version(changed.as_bytes())
+            })
+        );
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), changed);
+    }
+    #[test]
+    fn a_post_it_task_rejects_an_offset_inside_a_multibyte_character() {
+        let t = Temp::new();
+        let text = "é\n- [ ] task";
+        let (root, settings, identity, base) = floating_note_folder(&t, text);
+        let saved =
+            floating_save_task_at(&settings, &identity, "a.md", &base, 1, || Ok("a.md".into()));
+        assert!(matches!(saved, Err(Error::Unexpected { .. })));
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), text);
+    }
+    #[test]
+    fn a_post_it_task_rejects_an_offset_without_a_task_marker() {
+        let t = Temp::new();
+        let text = "- [n] task";
+        let (root, settings, identity, base) = floating_note_folder(&t, text);
+        let saved =
+            floating_save_task_at(&settings, &identity, "a.md", &base, 2, || Ok("a.md".into()));
+        assert!(matches!(saved, Err(Error::Unexpected { .. })));
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), text);
+    }
+    #[test]
+    fn a_post_it_task_conflicts_after_the_note_version_changes() {
+        let t = Temp::new();
+        let (root, settings, identity, base) = floating_note_folder(&t, "- [ ] task");
+        let external = "- [ ] task edited elsewhere";
+        fs::write(root.join("a.md"), external).unwrap();
+        let saved =
+            floating_save_task_at(&settings, &identity, "a.md", &base, 2, || Ok("a.md".into()));
+        assert_eq!(saved, Ok(Saved::Conflict));
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), external);
     }
     // Catches a post-it's late save landing in a folder chosen meanwhile, or in another
     // folder that took the path, as a vault trusted anew.
