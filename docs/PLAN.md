@@ -6,22 +6,32 @@ git history (`git log --merges`) and releases in the tags.
 
 ## In progress
 
-## Next
+- M26 — Rich content and plugin boundary (standard to advanced, M–L), on branch `m26`. Order: part 1
+  (1a and 1b in parallel), review, then part 2.
+  1. Low-cost safe Markdown and local media (standard, S–M):
+     - 1a. Markdown syntax, all through `markdown.ts` for both views ([0007](decisions/0007-one-markdown-parser.md)):
+       `==highlight==` as `<mark>`; collapsible callouts with Obsidian's fold markers
+       (`> [!NOTE]-` closed, `> [!NOTE]+` open) as `<details>`/`<summary>`; MathML equations
+       (`$…$`, `$$…$$`) with Temml, built as DOM nodes, `trust` off; clickable task checkboxes in
+       the reading view of the panel and post-its (never the side preview), toggling only the
+       marker's bytes and saving with the displayed version, so an external change is never
+       overwritten.
+     - 1b. Local media through `note-asset` ([0004](decisions/0004-untrusted-content.md) updated):
+       SVG through `<img>` only, answered with `Content-Security-Policy: sandbox`; audio and video
+       (`<audio>`/`<video controls>`, HTTP `Range`, `media-src` in the CSP); local CSV as a bounded
+       table read as text; PDF as a card that opens it in the system app (validated command, only
+       `.pdf` inside the notes folder; `pdf.js` only if the card proves insufficient). The unused
+       attachment cleanup covers every new type.
+  2. Sandboxed renderers and plugin model v0 (advanced, M–L): record the plugin decision first,
+     locking only two invariants — never in-process plugin JS in `main` (protecting 0004 and 0009),
+     and every sensitive effect (allowlisted network, note access, local CLI execution) mediated by
+     Rust through explicit manifest permissions. Contract `v0` is internal and experimental: no
+     third-party loading yet. First extension point: code-fence renderers, with Mermaid built in,
+     rendering inside a sandboxed iframe with its own CSP without loosening `main`. Text actions
+     (translation, AI writing) and isolated widgets/tabs (tickers, usage monitors, task sync) come
+     only when a real use needs them.
 
-- M26 — Rich content and plugin boundary (standard to advanced, M–L):
-  1. Low-cost safe Markdown and local media (standard, S–M): clickable task checkboxes in reading
-     view, `==highlight==`, collapsible callouts (`<details>`), local SVG via `<img>` with a
-     `sandbox` CSP on `note-asset`, local audio/video (HTTP `Range` in `note-asset`, `media-src`,
-     unused-attachment tracking), local CSV tables, MathML equations with Temml, and PDF embeds
-     (system-open card first, or on-demand `pdf.js` canvas preview).
-  2. Sandboxed renderers and incremental plugin model (advanced, M–L): Mermaid diagrams inside a
-     sandboxed iframe with its own CSP without loosening `main`. Record the plugin decision before
-     plugin work: lock only the two hard-to-reverse invariants — never in-process JS in `main`
-     (protecting `0004` and `0009`), and all sensitive effects (allowlisted network, note access,
-     local CLI execution) mediated by Rust through explicit manifest permissions. Start with an
-     experimental `v0` contract and add extension points only as needed: code-fence renderers
-     (Mermaid), text actions (translation, AI writing assistance) and isolated widgets/tabs (stock
-     tickers, AI usage monitors, task sync connectors).
+## Next
 
 ## Later
 
