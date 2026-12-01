@@ -283,12 +283,11 @@ fn csv_preview(bytes: &[u8]) -> Result<CsvPreview, Error> {
         Ok(text) => text,
         // The byte limit can land inside a UTF-8 code point.
         Err(error) if cut && error.error_len().is_none() => {
-            std::str::from_utf8(&bytes[..error.valid_up_to()]).map_err(|_| Error::NotUtf8)?
+            std::str::from_utf8(&bytes[..error.valid_up_to()]).map_err(|_| Error::InvalidCsv)?
         }
-        Err(_) => return Err(Error::NotUtf8),
+        Err(_) => return Err(Error::InvalidCsv),
     };
-    parse_csv(input.strip_prefix('\u{feff}').unwrap_or(input), cut)
-        .ok_or_else(|| Error::unexpected("malformed CSV"))
+    parse_csv(input.strip_prefix('\u{feff}').unwrap_or(input), cut).ok_or(Error::InvalidCsv)
 }
 
 /// RFC 4180 quoting, including commas, doubled quotes and line breaks inside quoted fields.
@@ -524,7 +523,7 @@ mod tests {
     #[test]
     fn csv_rejects_malformed_quotes() {
         for source in ["a,\"unfinished", "\"x\"y,z", "x\"y,z"] {
-            assert!(csv_preview(source.as_bytes()).is_err());
+            assert_eq!(csv_preview(source.as_bytes()), Err(Error::InvalidCsv));
         }
     }
 

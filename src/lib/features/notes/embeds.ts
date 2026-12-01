@@ -62,8 +62,11 @@ export function fillEmbed(host: HTMLElement, { kind, path, label }: Embed) {
       host.prepend(table);
       status.textContent = truncated ? t("embed.csvTruncated") : "";
     },
-    () => {
-      status.textContent = t("embed.csvUnavailable");
+    (error: unknown) => {
+      status.textContent =
+        (error as { code?: string } | null)?.code === "invalidCsv"
+          ? t("error.invalidCsv")
+          : t("embed.csvUnavailable");
     },
   );
 }
