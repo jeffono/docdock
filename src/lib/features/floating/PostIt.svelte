@@ -444,6 +444,7 @@ async function read() {
     task: (offset) => void saveTask(snapshot, offset),
   });
   if (current !== reads) return;
+  if (snapshot.version !== shown?.version) taskNotice = "";
   shown = snapshot;
   for (const element of fragment.querySelectorAll<HTMLElement>("a, button")) element.tabIndex = -1;
   replaceReading(body, fragment);
@@ -468,11 +469,12 @@ async function saveTask(snapshot: NonNullable<typeof shown>, from: number) {
   taskNotice = "";
   try {
     const saved = await floatSaveTask(snapshot.path, snapshot.version, byteOffset);
-    if (path !== snapshot.path || edit.mode !== "read") return;
+    if (shown !== snapshot || path !== snapshot.path || edit.mode !== "read") return;
     if (saved.status === "conflict") taskNotice = t("postIt.conflict");
     await read();
   } catch (e) {
-    if (path === snapshot.path && edit.mode === "read") taskNotice = errorText(e);
+    if (shown === snapshot && path === snapshot.path && edit.mode === "read")
+      taskNotice = errorText(e);
   } finally {
     savingTask = false;
   }
