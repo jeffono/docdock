@@ -12,8 +12,10 @@ as `main`'s `notes-changed` with note paths, and `allow-unlisten` removes other 
 **Decision:**
 
 - **One hardened builder** (`main_window::app_window`) for `main` and every secondary app window:
-  InPrivate (`incognito`), `Object.freeze(Object.prototype)`, navigation only within the UI origin
-  (`on_navigation(stays_in_ui)`), no new windows (`on_new_window(Deny)`), no Tauri file-drop
+  InPrivate (`incognito`), `Object.freeze(Object.prototype)` in the top-level document, navigation
+  only within the UI origin (`on_navigation(stays_in_ui)`), subframes only from the plugin origin
+  and no external schemes (`platform::guard`, [0019](0019-plugins.md)), no new windows
+  (`on_new_window(Deny)`), no Tauri file-drop
   handler, excluded from capture while still hidden, and Edge's keys and menu items filtered
   (`edge::filter`, `Owner::Ui`). Secondary windows (`main_window::secondary_window`) also refuse
   every external drop through WebView2 (`SetAllowExternalDrop(false)`); `main` keeps WebView2's

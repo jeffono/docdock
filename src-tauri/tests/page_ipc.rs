@@ -41,8 +41,14 @@ const CORE: [(&str, &str); 6] = [
 ];
 const UI: &str = "http://tauri.localhost/";
 /// Origins Tauri treats as local: the UI, `localhost:1420` (the UI in `tauri dev`) and the
-/// registered `note-asset` scheme. A page window that loaded one must still reach nothing.
-const LOCAL: [&str; 3] = [UI, "http://localhost:1420/", "http://note-asset.localhost/"];
+/// registered `note-asset` and `docdock-plugin` schemes. A page window that loaded one must still
+/// reach nothing. Plugin frames never hold theirs: every response makes them opaque (`plugins.rs`).
+const LOCAL: [&str; 4] = [
+    UI,
+    "http://localhost:1420/",
+    "http://note-asset.localhost/",
+    "http://docdock-plugin.localhost/",
+];
 /// Windows that are neither `main` nor secondary: the page, the development tweak window and
 /// floating-window labels nothing registered. Registered ones are tested in `floating.rs`, since
 /// only Rust registers them.
@@ -61,6 +67,9 @@ fn app() -> App<MockRuntime> {
         ))
         // Registered as in production: registered schemes take part in classifying local origins.
         .register_uri_scheme_protocol("note-asset", |_, _| tauri::http::Response::new(Vec::new()))
+        .register_uri_scheme_protocol("docdock-plugin", |_, _| {
+            tauri::http::Response::new(Vec::new())
+        })
         .build(tauri::generate_context!())
         .unwrap()
 }

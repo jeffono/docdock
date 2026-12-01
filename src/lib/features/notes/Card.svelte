@@ -351,7 +351,8 @@ function middleClickFloats(event: MouseEvent): boolean {
           const task = expanded && !editingInFloat && !card.gone && source !== undefined && base
             ? (offset: number) => { if (current) ontask(source, base, offset); }
             : undefined;
-          void renderNote(source ?? "", path, { task }).then((fragment) => {
+          // Diagrams only in the expanded card: each costs its own sandboxed renderer.
+          void renderNote(source ?? "", path, { task, fences: expanded }).then((fragment) => {
             if (!current) return;
             for (const stop of fragment.querySelectorAll<HTMLElement>("a, .image-thumb, summary, .pdf-card, audio, video"))
               stop.tabIndex = -1;

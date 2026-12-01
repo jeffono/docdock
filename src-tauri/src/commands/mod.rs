@@ -1094,6 +1094,18 @@ pub fn note_asset(
     });
 }
 
+pub fn plugin_frame(
+    context: UriSchemeContext<'_, Wry>,
+    request: http::Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let app = context.app_handle().clone();
+    let webview = context.webview_label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        responder.respond(crate::plugins::response_for(&app, &webview, &request));
+    });
+}
+
 #[tauri::command(async)]
 pub fn notes_read_csv(
     app: AppHandle,

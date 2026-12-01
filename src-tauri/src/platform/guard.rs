@@ -1,5 +1,6 @@
-//! What the untrusted page can reach without `on_navigation`, which WebView2 raises only for the main
-//! frame: iframes navigate on their own and any frame can ask Windows to launch an external scheme.
+//! What a frame can reach without `on_navigation`, which WebView2 raises only for the main frame:
+//! iframes navigate on their own and any frame can ask Windows to launch an external scheme. Used by
+//! the page window and by app windows, whose only subframes are plugin frames.
 use std::sync::mpsc;
 
 use tauri::WebviewWindow;
