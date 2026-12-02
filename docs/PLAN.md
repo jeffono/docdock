@@ -8,17 +8,39 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Next
 
+- M27 — Local tasks (advanced, M): Obsidian Tasks-compatible Markdown tasks gathered in a new Tasks
+  tab, since Microsoft To Do retires on 2027-06-30 with no personal-account replacement; the same
+  files stay usable on Android through folder sync with Markor, Zettel Notes or Obsidian Mobile.
+  Decided with the user: a `Notes | Tasks | Scratchpad | Clipboard | Browser` tab; the active space
+  only, from the Notes search index, `_archived/` and `_pinned.md` excluded; Obsidian Tasks emoji
+  format (`📅` due, `⏳` scheduled, `🛫` start, `➕` created, `✅` done, `🔁` recurrence, priority
+  `🔺⏫🔼🔽⏬`); quick-add appends `- [ ] text` to `Tasks.md` at the space's root, creating it if
+  missing.
+  - Pure model, `features/tasks/` (standard): parse a task line and write it back unchanged except
+    for what changed; completing adds `✅ today` and, for `🔁`, inserts the next occurrence above
+    (Obsidian Tasks' default) with every date shifted as Obsidian Tasks shifts them, `when done`
+    included; reopening removes `✅`; groups Overdue, Today, Upcoming, No date, sorted by date,
+    priority and note; quick-add tokens (`due:`, `scheduled:`, `start:` with ISO dates, `today`,
+    `tomorrow`, weekday names, `+Nd`/`+Nw`; `repeat:` with `daily`, `weekly`, `monthly`, `yearly`,
+    `weekdays`, `Nd`, `Nw`, `Nm`, `Ny`) become emoji fields.
+  - Tasks tab (advanced): lists open tasks from the index with their note; toggles through
+    `notesOpen` + `notesRewrite` against the version read, refusing a note edited in the panel or a
+    post-it and reloading on conflict; the search field filters; a click on the note name opens it
+    in Notes; done tasks behind a toggle. Panel note checkboxes complete with the same rule.
+  - Quick-add (advanced): "+" and Ctrl+Enter append to `Tasks.md` without overwriting external
+    changes, then clear the field.
+  - Docs: "Tasks" in `docs/DESIGN.md` and `docs/ARCHITECTURE.md`; screenshot for approval; manual
+    verification script; review by another provider.
+
 ## Later
 
-- M27 — Tasks (advanced, M for local; L–XL if adding native sync): split into two layers, since
-  Microsoft To Do retires on 2027-06-30 with no personal-account replacement. First, local Markdown
-  tasks (Obsidian Tasks-compatible dates and recurrence), gathered, filtered, toggled and
-  quick-added inside DocDock (already usable on Android via folder sync with Markor, Zettel Notes or
-  Obsidian Mobile). Second, if native mobile reminders are still needed, add open-standard
-  bidirectional sync — CalDAV (`VTODO`) or serverless DecSync + Tasks.org (F-Droid) over Syncthing —
-  rather than a proprietary cloud API (likely as a plugin, see [0019](decisions/0019-plugins.md)).
-
 Reassess later, without a stage:
+
+- Task sync with phone reminders (advanced, L–XL; former second half of M27): if native mobile
+  reminders are still needed after local tasks, add open-standard bidirectional sync — CalDAV
+  (`VTODO`) or serverless DecSync + Tasks.org (F-Droid) over Syncthing — rather than a proprietary
+  cloud API, likely as a plugin ([0019](decisions/0019-plugins.md)). Post-it checkboxes still flip
+  only the marker (Rust), without `✅` or recurrence.
 
 - Optionally float the Scratchpad (standard, M), with its own window kind and save command, and an
   edit lease shared between the tab and the floating window.
