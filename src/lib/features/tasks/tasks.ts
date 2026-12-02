@@ -1,3 +1,5 @@
+export type TaskFormat = "emoji" | "dataview";
+
 export type Task = {
   line: number;
   indent: string;
@@ -11,6 +13,8 @@ export type Task = {
   created?: string;
   done?: string;
   recurrence?: string;
+  /** First recognized field's format; absent on a line without fields. */
+  format?: TaskFormat;
   priority: "highest" | "high" | "medium" | "none" | "low" | "lowest";
 };
 
@@ -46,7 +50,75 @@ const months = [
 ];
 const dayMs = 86_400_000;
 const fieldPattern = /(?:📅|⏳|🛫|➕|✅|🔁|🔺|⏫|🔼|🔽|⏬)\uFE0F?/gu;
+const inlineFieldPattern =
+  /\[[\t ]*(due|scheduled|start|created|completion|cancelled|repeat|priority)::[\t ]*([^\]\r\n]*)\]|\([\t ]*(due|scheduled|start|created|completion|cancelled|repeat|priority)::[\t ]*([^()\r\n]*)\)/g;
 const taskPattern = /^([\t ]*)((?:[-*+]|\d+[.)])[\t ]+)(\[([^\]\r\n])\])(?:[\t ]+(.*)|$)/u;
+
+type FieldKey =
+  | "due"
+  | "scheduled"
+  | "start"
+  | "created"
+  | "done"
+  | "recurrence"
+  | "priority"
+  | "cancelled";
+type Field = { from: number; to: number; key: FieldKey; value: string; format: TaskFormat };
+
+/**
+ * Fields conventionally trail the description. Like the original emoji reader, we also accept
+ * dates amid prose, leaving the prose intact. Emoji recurrence ends at the next field; Dataview
+ * recurrence ends at its matching bracket. Invalid fields remain ordinary description text.
+ */
+function readFields(body: string): Field[] {
+  const inline = [...body.matchAll(inlineFieldPattern)];
+  const tokens = [
+    ...inline.map((match) => ({ match, format: "dataview" as const })),
+    ...[...body.matchAll(fieldPattern)]
+      .filter(
+        (match) =>
+          !inline.some(
+            (field) => match.index >= field.index && match.index < field.index + field[0].length,
+          ),
+      )
+      .map((match) => ({ match, format: "emoji" as const })),
+  ].sort((a, b) => a.match.index - b.match.index);
+  const fields: Field[] = [];
+  for (const [index, { match, format }] of tokens.entries()) {
+    const from = match.index;
+    let to = from + match[0].length;
+    let key: FieldKey;
+    let value: string;
+    if (format === "dataview") {
+      const name = match[1] ?? match[3];
+      key = name === "completion" ? "done" : name === "repeat" ? "recurrence" : (name as FieldKey);
+      value = (match[2] ?? match[4]).trim();
+      if (key === "priority") {
+        if (!priorityOrder.includes(value) || value === "none") continue;
+      } else if (key !== "recurrence" && key !== "cancelled" && !validDate(value)) continue;
+    } else {
+      const emoji = match[0].replace("\uFE0F", "");
+      if (emoji in dateFields) {
+        const date = body.slice(to).match(/^[\t ]*(\d{4}-\d{2}-\d{2})(?![\w-])/);
+        if (!date || !validDate(date[1])) continue;
+        key = dateFields[emoji as keyof typeof dateFields];
+        value = date[1];
+        to += date[0].length;
+      } else if (emoji === "🔁") {
+        key = "recurrence";
+        to = tokens[index + 1]?.match.index ?? body.length;
+        // Do not consume the spacing before the following field when editing this one.
+        while (to > from + match[0].length && /[\t ]/.test(body[to - 1])) to--;
+        value = body.slice(from + match[0].length, to).trim();
+      } else {
+        key = "priority";
+        value = priorities[emoji as keyof typeof priorities];
+      }
+    }
+    fields.push({ from, to, key, value, format });
+  }
+  return fields;
+}
 
 function dateValue(value: string): Date {
   const [year, month, day] = value.split("-").map(Number);
@@ -94,30 +166,15 @@ function parseLine(source: string, line: number): Task | null {
     priority: "none",
   };
   const body = match[5] ?? "";
-  const fields = [...body.matchAll(fieldPattern)];
+  const fields = readFields(body);
+  task.format = fields[0]?.format;
   let description = body;
-  // Read fields from the end. Only a date token is consumed: prose after it stays
-  // in the description. Recurrence consumes text up to the next field emoji.
-  for (let index = fields.length - 1; index >= 0; index--) {
-    const field = fields[index];
-    const emoji = field[0].replace("\uFE0F", "");
-    const start = field.index;
-    const valueStart = start + field[0].length;
-    let end = valueStart;
-    if (emoji in dateFields) {
-      const date = body.slice(valueStart).match(/^[\t ]*(\d{4}-\d{2}-\d{2})(?![\w-])/);
-      if (!date || !validDate(date[1])) continue;
-      const key = dateFields[emoji as keyof typeof dateFields];
-      task[key] ??= date[1];
-      end += date[0].length;
-    } else if (emoji === "🔁") {
-      end = fields[index + 1]?.index ?? body.length;
-      const recurrence = body.slice(valueStart, end).trim();
-      task.recurrence ??= recurrence;
-    } else {
-      if (task.priority === "none") task.priority = priorities[emoji as keyof typeof priorities];
-    }
-    description = description.slice(0, start) + description.slice(end);
+  for (const field of [...fields].reverse()) {
+    if (field.key === "cancelled") continue; // Retained as text; no cancellation semantics yet.
+    if (field.key === "priority") {
+      if (task.priority === "none") task.priority = field.value as Task["priority"];
+    } else task[field.key] ??= field.value;
+    description = description.slice(0, field.from) + description.slice(field.to);
   }
   task.description = description.trim();
   return task;
@@ -174,15 +231,18 @@ export function parseTasks(text: string): Task[] {
 }
 
 /** Canonical Tasks order: priority, recurrence, created, start, scheduled, due, done. */
-export function serializeFields(task: Partial<Task>): string {
+export function serializeFields(task: Partial<Task>, format: TaskFormat = "emoji"): string {
   const fields: string[] = [];
+  const field = (key: string, emoji: string, value: string) =>
+    format === "dataview" ? `[${key}:: ${value}]` : `${emoji}${value ? ` ${value}` : ""}`;
   const priority = Object.entries(priorities).find(([, value]) => value === task.priority);
-  if (priority) fields.push(priority[0]);
-  if (task.recurrence) fields.push(`🔁 ${task.recurrence}`);
+  if (priority)
+    fields.push(field("priority", priority[0], format === "dataview" ? priority[1] : ""));
+  if (task.recurrence) fields.push(field("repeat", "🔁", task.recurrence));
   for (const key of ["created", "start", "scheduled", "due", "done"] as const) {
     if (task[key]) {
       const emoji = Object.entries(dateFields).find(([, value]) => value === key)?.[0];
-      fields.push(`${emoji} ${task[key]}`);
+      fields.push(field(key === "done" ? "completion" : key, emoji ?? "", task[key]));
     }
   }
   return fields.join(" ");
@@ -299,7 +359,12 @@ function nextOccurrence(task: Task, today: string): Task | null {
 }
 
 /** Returns null without changing text for an open task with an unsupported recurrence. */
-export function completeTask(text: string, line: number, today: string): string | null {
+export function completeTask(
+  text: string,
+  line: number,
+  today: string,
+  format: TaskFormat = "emoji",
+): string | null {
   const task = parseTasks(text).find((candidate) => candidate.line === line);
   if (!task || task.status === "other" || !validDate(today) || !canComplete(task)) return null;
   const lines = [...text.matchAll(/([^\r\n]*)(\r\n|\n|\r|$)/g)];
@@ -314,11 +379,10 @@ export function completeTask(text: string, line: number, today: string): string 
     (task.status === "open" ? "[x]" : "[ ]") +
     source.slice(checkbox + 3);
   if (task.status === "done") {
-    changed = changed.replace(/[\t ]?✅\uFE0F?[\t ]*\d{4}-\d{2}-\d{2}(?![\w-])/gu, (field) =>
-      validDate(field.trim().replace(/^✅\uFE0F?[\t ]*/, "")) ? "" : field,
-    );
+    changed = rewriteBody(changed, { done: null }, task.format ?? format);
   } else {
-    changed += ` ${serializeFields({ done: today })}`;
+    changed = rewriteBody(changed, { done: null }, task.format ?? format);
+    changed = rewriteBody(changed, { done: today }, task.format ?? format);
     const occurrence = nextOccurrence(task, today);
     if (occurrence) {
       // A final line has no ending to copy; use the nearest existing ending, or LF.
@@ -329,11 +393,207 @@ export function completeTask(text: string, line: number, today: string): string 
           .reverse()
           .find((item) => item[2])?.[2] ||
         "\n";
-      const body = [occurrence.description, serializeFields(occurrence)].filter(Boolean).join(" ");
-      changed = `${match[1]}${match[2]}[ ] ${body}${ending}${changed}`;
+      // Keep unmodelled content, then write the new occurrence in the first field's format.
+      const description = rewriteBody(
+        source,
+        {
+          priority: "none",
+          recurrence: null,
+          done: null,
+          created: null,
+          start: null,
+          scheduled: null,
+          due: null,
+        },
+        task.format ?? format,
+      );
+      const next = `${description} ${serializeFields(occurrence, task.format ?? format)}`;
+      changed = `${next}${ending}${changed}`;
     }
   }
   return text.slice(0, entry.index) + changed + text.slice(entry.index + source.length);
+}
+
+export type TaskChanges = {
+  description?: string;
+  due?: string | null;
+  scheduled?: string | null;
+  start?: string | null;
+  recurrence?: string | null;
+  priority?: Task["priority"];
+};
+
+/** Changes only supplied fields. Existing fields keep their syntax; newly added ones use the line's format. */
+function rewriteBody(
+  source: string,
+  changes: TaskChanges & { done?: string | null; created?: string | null },
+  format: TaskFormat,
+): string {
+  const match = source.match(taskPattern);
+  if (!match) return source;
+  const body = match[5] ?? "";
+  const bodyFrom = match[1].length + match[2].length + match[3].length;
+  const spacing = source.slice(bodyFrom, source.length - body.length);
+  const fields = readFields(body);
+  let changed = body;
+  const existing = new Set<FieldKey>();
+  for (const field of [...fields].reverse()) {
+    if (field.key === "cancelled") continue;
+    const value = changes[field.key];
+    if (value === undefined) continue;
+    // Collapse duplicates only for fields explicitly edited, keeping the last occurrence's syntax.
+    const replacement =
+      existing.has(field.key) || value === null || value === "none"
+        ? ""
+        : serializeFields({ [field.key]: value }, field.format);
+    existing.add(field.key);
+    const from =
+      !replacement && /[\t ]/.test(body[field.from - 1] ?? "") ? field.from - 1 : field.from;
+    changed = changed.slice(0, from) + replacement + changed.slice(field.to);
+  }
+  if (changes.description !== undefined) {
+    // Description replacement intentionally replaces prose, but carries all raw remaining fields.
+    const rawFields = readFields(changed).map(({ from, to }) => changed.slice(from, to));
+    changed = [changes.description, ...rawFields].filter(Boolean).join(" ");
+  }
+  const added: Partial<Task> = {};
+  for (const key of [
+    "priority",
+    "recurrence",
+    "created",
+    "start",
+    "scheduled",
+    "due",
+    "done",
+  ] as const) {
+    const value = changes[key];
+    if (!existing.has(key) && value !== undefined && value !== null)
+      Object.assign(added, { [key]: value });
+  }
+  const suffix = serializeFields(added, format);
+  if (suffix) changed += `${changed && !/[\t ]$/.test(changed) ? " " : ""}${suffix}`;
+  const separator = changed ? spacing || " " : body ? "" : spacing;
+  return source.slice(0, bodyFrom) + separator + changed;
+}
+
+/** Null means the line is not a task or a change is invalid; surrounding bytes are never rewritten. */
+export function updateTask(
+  text: string,
+  line: number,
+  changes: TaskChanges,
+  format: TaskFormat = "emoji",
+): string | null {
+  const task = parseTasks(text).find((candidate) => candidate.line === line);
+  if (!task || (changes.description !== undefined && /[\r\n]/.test(changes.description)))
+    return null;
+  for (const key of ["due", "scheduled", "start"] as const) {
+    if (changes[key] != null && !validDate(changes[key])) return null;
+  }
+  if (
+    changes.recurrence !== undefined &&
+    changes.recurrence !== null &&
+    (!changes.recurrence.trim() || /[\r\n[\]()]/.test(changes.recurrence))
+  )
+    return null;
+  const entry = [...text.matchAll(/([^\r\n]*)(\r\n|\n|\r|$)/g)][line];
+  if (!entry) return null;
+  const changed = rewriteBody(entry[1], changes, task.format ?? format);
+  return text.slice(0, entry.index) + changed + text.slice(entry.index + entry[1].length);
+}
+
+export type TaskGrouping = "date" | "note" | "folder" | "tag" | "priority";
+export type TaskOrder = "date" | "priority" | "position";
+type DateGroup = "overdue" | "today" | "upcoming" | "undated";
+export type TaskGroup<T> = { key: string; kind: TaskGrouping; tasks: T[] };
+
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const effectiveDate = (task: Task) => task.due ?? task.scheduled ?? task.start;
+
+function dateGroup(task: Task, today: string): DateGroup {
+  // A future start defers even an overdue task. Start alone does not make a task overdue.
+  const date = task.due ?? task.scheduled;
+  return task.start && task.start > today
+    ? "upcoming"
+    : !date
+      ? "undated"
+      : date < today
+        ? "overdue"
+        : date === today
+          ? "today"
+          : "upcoming";
+}
+
+function sortTasks<T extends Task & { path: string }>(tasks: T[], order: TaskOrder): T[] {
+  const date = (a: T, b: T) => compare(effectiveDate(a) ?? "\uffff", effectiveDate(b) ?? "\uffff");
+  const priority = (a: T, b: T) =>
+    priorityOrder.indexOf(a.priority) - priorityOrder.indexOf(b.priority);
+  return tasks.sort(
+    (a, b) =>
+      (order === "position"
+        ? 0
+        : order === "priority"
+          ? priority(a, b) || date(a, b)
+          : date(a, b) || priority(a, b)) ||
+      compare(a.path, b.path) ||
+      a.line - b.line,
+  );
+}
+
+/** Obsidian-style tags without '#', including Unicode and nested tags; excludes numeric-only tags. */
+export function inlineTags(description: string): string[] {
+  const tags: string[] = [];
+  // Inline code is literal text, not a tag. The paired run also handles embedded single backticks.
+  const prose = description.replace(/(`+)[\s\S]*?\1(?!`)/g, "");
+  for (const match of prose.matchAll(/(?:^|[\s([{])#([\p{L}\p{N}_/-]+)/gu)) {
+    if (/[^\p{N}/]/u.test(match[1])) tags.push(match[1]);
+  }
+  return [...new Set(tags)];
+}
+
+/** Only open tasks; tag keys omit '#', an empty tag key means untagged, and note keys are paths. */
+export function groupBy<T extends Task & { path: string; title: string; tags?: string[] }>(
+  tasks: T[],
+  grouping: TaskGrouping,
+  order: TaskOrder,
+  today: string,
+): TaskGroup<T>[] {
+  const groups = new Map<string, T[]>();
+  const titles = new Map<string, string>();
+  for (const task of tasks) {
+    if (task.status !== "open") continue;
+    titles.set(task.path, task.title);
+    let keys: string[];
+    if (grouping === "date") keys = [dateGroup(task, today)];
+    else if (grouping === "priority") keys = [task.priority];
+    else if (grouping === "note") keys = [task.path];
+    else if (grouping === "folder")
+      keys = [task.path.replace(/\\/g, "/").split("/").slice(0, -1).join("/")];
+    else
+      keys = [
+        ...new Set(
+          [...inlineTags(task.description), ...(task.tags ?? [])]
+            .map((tag) => tag.replace(/^#/, "").toLowerCase())
+            .filter(Boolean),
+        ),
+      ];
+    if (!keys.length) keys = [""];
+    for (const key of keys) {
+      const group = groups.get(key) ?? [];
+      group.push(task);
+      groups.set(key, group);
+    }
+  }
+  const dateOrder = ["overdue", "today", "upcoming", "undated"];
+  return [...groups]
+    .sort(([a], [b]) => {
+      if (grouping === "date") return dateOrder.indexOf(a) - dateOrder.indexOf(b);
+      if (grouping === "priority") return priorityOrder.indexOf(a) - priorityOrder.indexOf(b);
+      if (grouping === "tag" && (!a || !b)) return a ? -1 : b ? 1 : 0;
+      if (grouping === "note")
+        return compare(titles.get(a) ?? "", titles.get(b) ?? "") || compare(a, b);
+      return compare(a, b);
+    })
+    .map(([key, group]) => ({ key, kind: grouping, tasks: sortTasks(group, order) }));
 }
 
 export function groupTasks<T extends Task & { path: string }>(
@@ -341,32 +601,11 @@ export function groupTasks<T extends Task & { path: string }>(
   today: string,
 ): { overdue: T[]; today: T[]; upcoming: T[]; undated: T[] } {
   const groups = { overdue: [] as T[], today: [] as T[], upcoming: [] as T[], undated: [] as T[] };
-  const effectiveDate = (task: Task) => task.due ?? task.scheduled;
   for (const task of tasks) {
     if (task.status !== "open") continue;
-    const date = effectiveDate(task);
-    const group =
-      task.start && task.start > today
-        ? "upcoming"
-        : !date
-          ? "undated"
-          : date < today
-            ? "overdue"
-            : date === today
-              ? "today"
-              : "upcoming";
-    groups[group].push(task);
+    groups[dateGroup(task, today)].push(task);
   }
-  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  for (const group of Object.values(groups)) {
-    group.sort(
-      (a, b) =>
-        compare(effectiveDate(a) ?? a.start ?? "", effectiveDate(b) ?? b.start ?? "") ||
-        priorityOrder.indexOf(a.priority) - priorityOrder.indexOf(b.priority) ||
-        compare(a.path, b.path) ||
-        a.line - b.line,
-    );
-  }
+  for (const group of Object.values(groups)) sortTasks(group, "date");
   return groups;
 }
 
@@ -385,6 +624,7 @@ function quickDate(value: string, today: string): string | null {
 }
 
 function quickRecurrence(value: string): string | null {
+  if (parseRecurrence(value)) return value;
   const named: Record<string, string> = {
     daily: "day",
     weekly: "week",
@@ -401,22 +641,28 @@ function quickRecurrence(value: string): string | null {
   return `every ${amount === 1 ? "" : `${amount} `}${units[interval[2]]}${amount === 1 ? "" : "s"}`;
 }
 
-export function quickAdd(input: string, today: string): string | null {
-  if (!validDate(today)) return null;
+/** Multiword recurrence tokens are quoted: repeat:"every week on monday". */
+export function quickAdd(
+  input: string,
+  today: string,
+  format: TaskFormat = "emoji",
+): string | null {
+  if (!validDate(today) || /[\r\n]/.test(input)) return null;
   const task: Partial<Task> = {};
   const description = input
     .replace(
-      /(^|\s)(due|scheduled|start|repeat):[\t ]*(\S+)/gi,
+      /(^|\s)(due|scheduled|start|repeat|priority):[\t ]*("[^"\r\n]*"|[^\s"]+)(?=\s|$)/gi,
       (token, prefix: string, key: string, raw: string) => {
-        const value =
-          key.toLowerCase() === "repeat"
-            ? quickRecurrence(raw.toLowerCase())
-            : quickDate(raw.toLowerCase(), today);
+        const name = key.toLowerCase();
+        const content = raw.replace(/^"(.*)"$/, "$1").toLowerCase();
+        if (name === "priority") {
+          if (!priorityOrder.includes(content) || content === "none") return token;
+          task.priority = content as Task["priority"];
+          return prefix;
+        }
+        const value = name === "repeat" ? quickRecurrence(content) : quickDate(content, today);
         if (!value) return token;
-        const field =
-          key.toLowerCase() === "repeat"
-            ? "recurrence"
-            : (key.toLowerCase() as "due" | "scheduled" | "start");
+        const field = name === "repeat" ? "recurrence" : (name as "due" | "scheduled" | "start");
         task[field] = value;
         return prefix;
       },
@@ -424,5 +670,5 @@ export function quickAdd(input: string, today: string): string | null {
     .trim()
     .replace(/[\t ]{2,}/g, " ");
   if (!description) return null;
-  return `- [ ] ${[description, serializeFields(task)].filter(Boolean).join(" ")}`;
+  return `- [ ] ${[description, serializeFields(task, format)].filter(Boolean).join(" ")}`;
 }
