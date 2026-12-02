@@ -453,7 +453,11 @@ function rewriteBody(
   }
   if (changes.description !== undefined) {
     // Description replacement intentionally replaces prose, but carries all raw remaining fields.
-    const rawFields = readFields(changed).map(({ from, to }) => changed.slice(from, to));
+    // Fields kept as text (cancelled) come back inside an edited description: not added twice.
+    const description = changes.description;
+    const rawFields = readFields(changed)
+      .map(({ from, to }) => changed.slice(from, to))
+      .filter((field) => !description.includes(field));
     changed = [changes.description, ...rawFields].filter(Boolean).join(" ");
   }
   const added: Partial<Task> = {};

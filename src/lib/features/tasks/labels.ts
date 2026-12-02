@@ -15,7 +15,7 @@ export const priorities: Task["priority"][] = [
   "lowest",
 ];
 
-const locale = () => document.documentElement.lang || "en";
+const locale = () => globalThis.document?.documentElement.lang || "en";
 const DAY = 86_400_000;
 
 export const fieldLabel = (field: Field) => t(`tasks.field.${field}` as MessageKey);

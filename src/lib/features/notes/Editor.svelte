@@ -6,9 +6,10 @@ import { errorText, type MessageKey, t } from "../../i18n";
 import { notesOpen, notesPasteImage, notesSave, type OpenNote } from "../../ipc";
 import Button from "../../ui/Button.svelte";
 import UnlockVault from "../preferences/UnlockVault.svelte";
+import { taskAt } from "../tasks/editor-completion";
 import { taskPreferences } from "../tasks/preferences-store";
 import TaskDialog from "../tasks/TaskDialog.svelte";
-import { parseTasks, updateTask } from "../tasks/tasks";
+import { updateTask } from "../tasks/tasks";
 import { type AutosaveState, createAutosave } from "./autosave";
 import type { FolderGone } from "./folder-state";
 import { DateSession } from "./frontmatter-dates";
@@ -329,6 +330,7 @@ export async function finish(change?: (text: string) => string): Promise<OpenNot
 
 function replace(next: OpenNote, external = true) {
   revision++;
+  replaced++;
   saving.stop();
   saving = autosave(next.version);
   deleted = false;
@@ -404,27 +406,38 @@ onMount(() => {
 });
 
 let taskDialog = $state<TaskDialog>();
+// Counts text replaced from disk; revision also moves with every save.
+let replaced = 0;
 /**
  * "Task details" on the cursor's line: the dialog's changes replace that line only while it still
- * reads as it did, so typing elsewhere meanwhile is kept and a changed line is left alone.
+ * reads as it did and the note was not reloaded meanwhile, so typing elsewhere is kept and neither a
+ * changed line nor an identical one moved there by an outside change is touched.
  */
 async function editTask(view: EditorView) {
   if (view.state.readOnly || !taskDialog) return;
   const head = view.state.selection.main.head;
   const line = view.state.doc.lineAt(head);
-  const task = parseTasks(line.text)[0];
+  const task = taskAt(view.state, head);
   if (!task) return;
+  const opened = replaced;
   const at = view.coordsAtPos(head);
   const near = at ? new DOMRect(at.left, at.top, 0, at.bottom - at.top) : undefined;
   const changes = await taskDialog.edit(task, near);
   if (!changes || Object.keys(changes).length === 0 || view.state.readOnly) return;
-  if (line.number > view.state.doc.lines) return;
+  if (replaced !== opened || line.number > view.state.doc.lines) return;
   const target = view.state.doc.line(line.number);
   if (target.text !== line.text) return;
-  const next = updateTask(line.text, 0, changes, $taskPreferences?.format ?? "emoji");
+  // A nested task's indentation alone would read as code: the line is rewritten without it.
+  const indent = line.text.match(/^[\t ]*/)?.[0] ?? "";
+  const next = updateTask(
+    line.text.slice(indent.length),
+    0,
+    changes,
+    $taskPreferences?.format ?? "emoji",
+  );
   if (next === null) return;
   view.dispatch({
-    changes: { from: target.from, to: target.to, insert: next },
+    changes: { from: target.from, to: target.to, insert: indent + next },
     userEvent: "input",
   });
   view.focus();

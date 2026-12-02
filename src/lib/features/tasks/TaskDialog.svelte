@@ -82,7 +82,9 @@ function done(save: boolean) {
   const changes: TaskChanges | null =
     save && task
       ? {
-          ...(description.trim() !== task.description ? { description: description.trim() } : {}),
+          ...(description.trim() !== task.description.trim()
+            ? { description: description.trim() }
+            : {}),
           ...Object.fromEntries(
             dates
               .filter((field) => (parsed[field] ?? undefined) !== task[field])

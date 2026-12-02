@@ -232,6 +232,14 @@ describe("updateTask", () => {
     ).toBe("- [ ] New  text (due:: 2024-01-01) ⏫ [cancelled:: keep]");
   });
 
+  it("does not repeat a cancellation the edited description still carries", () => {
+    const source = "- [ ] Old [due:: 2026-12-05] [cancelled:: 2026-11-01]";
+    const [task] = parseTasks(source);
+    expect(
+      updateTask(source, 0, { description: task.description.trim().replace("Old", "New") }),
+    ).toBe("- [ ] New  [cancelled:: 2026-11-01] [due:: 2026-12-05]");
+  });
+
   it("keeps an unchanged line byte for byte", () => {
     const source = "- [X]\tWork  🔁️ every week  (due:: 2024-01-01) \t";
     expect(updateTask(source, 0, {})).toBe(source);
