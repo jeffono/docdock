@@ -28,6 +28,7 @@ import {
 } from "./source";
 import {
   matchSuggestions,
+  offered,
   quickAddToken,
   type Suggestion,
   taskSuggestions,
@@ -116,23 +117,9 @@ const items = $derived.by((): Item[] => {
   const search = typed.replace(/:/g, " ");
   const field = typed.split(":")[0] as Field;
   const own = new Set([...present].filter((value) => value !== field));
-  // Tomorrow and its weekday name are one date: the first wins.
-  const seen = new Set<string>();
-  return (
-    matchSuggestions(catalog, search, own)
-      .filter((suggestion) => {
-        const id = `${suggestion.field}:${suggestion.value}`;
-        return !seen.has(id) && !!seen.add(id);
-      })
-      // Dates read in calendar order within their field.
-      .sort((a, b) =>
-        a.field === b.field && ["due", "scheduled", "start"].includes(a.field)
-          ? a.value.localeCompare(b.value)
-          : 0,
-      )
-      .slice(0, 12)
-      .map((suggestion) => ({ kind: "value", suggestion }))
-  );
+  return offered(matchSuggestions(catalog, search, own))
+    .slice(0, 12)
+    .map((suggestion) => ({ kind: "value", suggestion }));
 });
 $effect(() => {
   void items;

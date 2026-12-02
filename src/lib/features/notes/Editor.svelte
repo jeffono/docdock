@@ -330,7 +330,7 @@ export async function finish(change?: (text: string) => string): Promise<OpenNot
 
 function replace(next: OpenNote, external = true) {
   revision++;
-  replaced++;
+  if (next.text !== raw) replaced++;
   saving.stop();
   saving = autosave(next.version);
   deleted = false;
@@ -406,7 +406,7 @@ onMount(() => {
 });
 
 let taskDialog = $state<TaskDialog>();
-// Counts text replaced from disk; revision also moves with every save.
+// Counts text changed from disk; revision also moves with every save and identical reload.
 let replaced = 0;
 /**
  * "Task details" on the cursor's line: the dialog's changes replace that line only while it still

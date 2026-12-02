@@ -80,6 +80,11 @@ describe("taskSuggestions", () => {
 });
 
 describe("matchSuggestions", () => {
+  it("ranks a value typed in full before longer values it starts", () => {
+    const all = taskSuggestions("2024-01-31");
+    expect(matchSuggestions(all, "priority high", new Set())[0].value).toBe("high");
+  });
+
   it("matches every catalog keyword and hides already present fields", () => {
     const all = taskSuggestions("2024-01-31");
     for (const suggestion of all) {

@@ -9,7 +9,7 @@ import { get } from "svelte/store";
 import { type Field, fieldLabel, fields, localized, presentFields, valueLabel } from "./labels";
 import { taskPreferences } from "./preferences-store";
 import { localDay } from "./source";
-import { fieldText, matchSuggestions, taskSuggestions } from "./suggestions";
+import { fieldText, matchSuggestions, offered, taskSuggestions } from "./suggestions";
 import { parseTasks, type Task } from "./tasks";
 
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -55,10 +55,8 @@ export function taskCompletion(context: CompletionContext): CompletionResult | n
   if (!task) return null;
   const today = localDay();
   const format = task.format ?? get(taskPreferences)?.format ?? "emoji";
-  const suggestions = matchSuggestions(
-    localized(taskSuggestions(today), today),
-    field ?? typed,
-    presentFields(task),
+  const suggestions = offered(
+    matchSuggestions(localized(taskSuggestions(today), today), field ?? typed, presentFields(task)),
   );
   if (!suggestions.length) return null;
   return {

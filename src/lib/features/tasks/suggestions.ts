@@ -89,7 +89,10 @@ export function taskSuggestions(today: string): Suggestion[] {
   return suggestions;
 }
 
-/** Stable substring matching; a prefix of any keyword ranks before other substring matches. */
+/**
+ * Stable substring matching; a keyword typed in full ranks first, so `priority:high` then Enter
+ * picks high rather than highest, and a prefix of any keyword ranks before other substring matches.
+ */
 export function matchSuggestions(
   all: Suggestion[],
   query: string,
@@ -101,11 +104,26 @@ export function matchSuggestions(
       !present.has(suggestion.field) &&
       suggestion.keywords.some((keyword) => fold(keyword).includes(search)),
   );
-  return matches.sort(
-    (a, b) =>
-      Number(b.keywords.some((keyword) => fold(keyword).startsWith(search))) -
-      Number(a.keywords.some((keyword) => fold(keyword).startsWith(search))),
-  );
+  const rank = ({ keywords }: Suggestion) =>
+    keywords.some((keyword) => fold(keyword) === search)
+      ? 2
+      : Number(keywords.some((keyword) => fold(keyword).startsWith(search)));
+  return matches.sort((a, b) => rank(b) - rank(a));
+}
+
+/** Matches as offered: one per value (tomorrow and its weekday name are one date), dates in order. */
+export function offered(matches: Suggestion[]): Suggestion[] {
+  const seen = new Set<string>();
+  return matches
+    .filter((suggestion) => {
+      const id = `${suggestion.field}:${suggestion.value}`;
+      return !seen.has(id) && !!seen.add(id);
+    })
+    .sort((a, b) =>
+      a.field === b.field && ["due", "scheduled", "start"].includes(a.field)
+        ? a.value.localeCompare(b.value)
+        : 0,
+    );
 }
 
 /** Simple repeats use compact aliases; other rules use a quoted value accepted by quickAdd. */

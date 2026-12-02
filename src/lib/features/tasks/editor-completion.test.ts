@@ -45,3 +45,11 @@ test("a field typed between brackets becomes the whole field, not one inside the
     /^- \[ \] Work \[due:: 2026-12-25\] \[scheduled:: \d{4}-\d{2}-\d{2}\]$/,
   );
 });
+
+test("each date is offered once, in calendar order", () => {
+  const values = (complete("- [ ] Work sc|") as CompletionResult).options.map(
+    ({ detail }) => detail,
+  );
+  expect(new Set(values).size).toBe(values.length);
+  expect([...values].sort()).toEqual(values);
+});
