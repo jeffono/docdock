@@ -471,6 +471,8 @@ const en = {
   "tasks.unavailable": "Open a notes folder in Notes to see its tasks.",
   "tasks.editing": "The note is being edited; finish there first.",
   "tasks.changed": "The note changed elsewhere; the list was updated, try again.",
+  "tasks.unsupported":
+    "This repeat rule is not supported here; complete the task in the note's other app or change the rule.",
   "scratchpad.label": "Scratchpad",
   "scratchpad.placeholder": "Draft a prompt or message…",
   "scratchpad.copyAll": "Copy all",
@@ -1113,6 +1115,8 @@ const ptBR: Record<MessageKey, string> = {
   "tasks.unavailable": "Abra uma pasta de notas em Notas para ver as tarefas dela.",
   "tasks.editing": "A nota está em edição; termine lá primeiro.",
   "tasks.changed": "A nota mudou em outro lugar; a lista foi atualizada, tente de novo.",
+  "tasks.unsupported":
+    "Esta regra de repetição não é suportada aqui; conclua a tarefa no outro app da nota ou mude a regra.",
   "scratchpad.label": "Scratchpad",
   "scratchpad.placeholder": "Escreva um rascunho ou mensagem…",
   "scratchpad.copyAll": "Copiar tudo",

@@ -116,7 +116,7 @@ import {
   type TaskSource,
   taskLine,
 } from "../tasks/source";
-import { completeTask } from "../tasks/tasks";
+import { canComplete, completeTask, parseTasks } from "../tasks/tasks";
 import Permission from "../web/Permission.svelte";
 import Reader from "../web/Reader.svelte";
 import Shield from "../web/Shield.svelte";
@@ -1057,12 +1057,17 @@ function toggleReadingTask(path: string, source: string, base: string, offset: n
   const note = contents[path];
   if (note?.text !== source || note.version !== base) return;
   // Completing follows the Tasks tab's rule: a done date, and a recurring task's next occurrence.
-  // Tasks it does not gather, such as those in a quote, only flip their marker.
+  // Tasks it does not gather, such as those in a quote, only flip their marker; a repeat rule it
+  // cannot read is left alone, so the next occurrence is never silently lost.
   const marker = taskMarkerOffset(source, offset);
-  const text =
-    marker === null
-      ? null
-      : (completeTask(source, lineAt(source, marker), localDay()) ?? toggleTask(source, offset));
+  if (marker === null) return;
+  const line = lineAt(source, marker);
+  const task = parseTasks(source).find((candidate) => candidate.line === line);
+  if (task && !canComplete(task)) {
+    warning = t("tasks.unsupported");
+    return;
+  }
+  const text = task ? completeTask(source, line, localDay()) : toggleTask(source, offset);
   if (text === null) return;
   const issued = issue();
   const current = generation;
@@ -1540,6 +1545,7 @@ function rewriteNote(
 
 /** Completes or reopens a listed task, only while its note still reads as it was listed. */
 export function toggleListedTask(task: ListedTask, today: string) {
+  if (!canComplete(task)) return Promise.resolve<TaskOutcome>("unsupported");
   return rewriteNote(task.path, (text) => {
     const line = taskLine(text, task);
     return line === null ? null : completeTask(text, line, today);

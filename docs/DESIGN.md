@@ -550,7 +550,9 @@ same files work in Obsidian, Markor or Zettel Notes on a phone through folder sy
   the note's title, which opens it in Notes.
 - **Completing:** checks at once. The note gets `✅` and today's date; a `🔁` task gets its next
   occurrence on the line above, its dates moved as Obsidian Tasks moves them. Reopening removes `✅`.
-  Note checkboxes in the expanded panel card follow the same rule; post-its only flip the mark.
+  Note checkboxes in the expanded panel card follow the same rule; post-its only flip the mark. A
+  repeat rule the app cannot read (it reads Obsidian's day, week, month and year rules, weekdays,
+  ordinal weekdays and `when done`) is not completed, with a notice, so no occurrence is lost.
 - **Refusals:** a note being edited in the panel or a post-it is not written ("The note is being
   edited; finish there first."); one changed since it was read is not either, and the list updates.
 - **Empty:** "No open tasks. Type one above and press Enter; it goes to Tasks.md."; without a ready

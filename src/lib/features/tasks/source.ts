@@ -8,8 +8,11 @@ export const TASKS_INBOX = "Tasks.md";
 /** A note the Tasks tab gathers from; `text` may lack the frontmatter, which holds no task. */
 export type TaskSource = { path: string; title: string; text: string };
 
-/** What became of a write: `editing` and `busy` wrote nothing, `conflict` found the note changed. */
-export type TaskOutcome = "saved" | "conflict" | "editing" | "busy";
+/**
+ * What became of a write: `editing`, `busy` and `unsupported` (a repeat rule the model cannot read)
+ * wrote nothing, `conflict` found the note changed.
+ */
+export type TaskOutcome = "saved" | "conflict" | "editing" | "busy" | "unsupported";
 
 /**
  * A task as listed: its note, its place among the note's tasks, its line and the text it was listed

@@ -81,6 +81,7 @@ export function searchFocused() {
 function report(outcome: TaskOutcome) {
   if (outcome === "editing") error = t("tasks.editing");
   else if (outcome === "conflict") error = t("tasks.changed");
+  else if (outcome === "unsupported") error = t("tasks.unsupported");
 }
 
 async function toggle(task: ListedTask) {
