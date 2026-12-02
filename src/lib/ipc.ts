@@ -358,6 +358,9 @@ export const notesRewriteLinks = (folder: string, changes: LinkChange[]) =>
   invoke<LinkOutcome[]>("notes_rewrite_links", { folder, changes });
 export const notesSave = (chosen: number, path: string, content: string, base: string) =>
   invoke<SaveResult>("notes_save", { chosen, path, content, base });
+/** As `notesRewrite`, but a note edited in the panel or a post-it fails with `noteEditing`. */
+export const notesRewriteUnedited = (chosen: number, path: string, content: string, base: string) =>
+  invoke<SaveResult>("notes_rewrite_unedited", { chosen, path, content, base });
 /** As `notesSave`, but a note that is gone answers `conflict` instead of being recreated. */
 export const notesRewrite = (chosen: number, path: string, content: string, base: string) =>
   invoke<SaveResult>("notes_rewrite", { chosen, path, content, base });

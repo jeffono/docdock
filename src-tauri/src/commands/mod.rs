@@ -413,6 +413,18 @@ pub fn notes_rewrite(
     let _issued = crate::notes::issued(chosen)?;
     crate::notes::rewrite_note(&app, &path, &content, &base)
 }
+/// As `notes_rewrite`, refused while the note is edited in the panel or a post-it (the Tasks tab).
+#[tauri::command(async)]
+pub fn notes_rewrite_unedited(
+    app: AppHandle,
+    chosen: u64,
+    path: String,
+    content: String,
+    base: String,
+) -> Result<crate::notes::Saved, Error> {
+    let _issued = crate::notes::issued(chosen)?;
+    crate::notes::rewrite_unedited(&app, &path, &content, &base)
+}
 /// `title` is the note's old and new title, for the link text of its pinned items.
 #[tauri::command(async)]
 pub fn notes_rename(

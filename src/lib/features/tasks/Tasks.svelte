@@ -105,14 +105,16 @@ async function toggle(task: ListedTask) {
 }
 
 async function add() {
-  const line = quickAdd(query, localDay());
+  const sent = query;
+  const line = quickAdd(sent, localDay());
   if (!line || adding) return;
   adding = true;
   error = "";
   try {
     const outcome = await onadd(line);
     report(outcome);
-    if (outcome === "saved") query = "";
+    // Text typed while it was saving is a new draft, kept.
+    if (outcome === "saved" && query === sent) query = "";
   } finally {
     adding = false;
   }

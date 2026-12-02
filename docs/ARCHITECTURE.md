@@ -748,11 +748,13 @@ so `Win+V` stays clean.
 `features/tasks/tasks.ts` is the pure Obsidian Tasks model: parsing task lines, completing and
 reopening (with the next occurrence of a recurring task), grouping and quick-add tokens.
 `source.ts` gathers tasks from `Notes.taskSources()`, which reads the search index (no extra disk
-reads; reactive through `indexVersion`), and finds a task again before a write by its position among
-its note's tasks and its line as listed, so a note changed meanwhile is never written at the wrong
-line. Writes go through `Notes` (`toggleListedTask`, `appendTask`) under its drain (`work`) and
-folder-choice count: the note is read now with `notesOpen` and rewritten only over that version
-(`notesRewrite`), and is refused while edited in the panel or a post-it. `Tasks.md` is created with
+reads; reactive through `indexVersion`). Before a write it finds a task again only while the note
+still holds the text the task was listed from, at the same position among its tasks and on the same
+line, so a note changed meanwhile, even with an identical task elsewhere, is never written. Writes
+go through `Notes` (`toggleListedTask`, `appendTask`) under its drain (`work`) and folder-choice
+count: the note is read now with `notesOpen` and rewritten only over that version with
+`notes_rewrite_unedited`, which checks and holds the edit lease under `SAVING` through the write
+(`floating::with_unedited`), so neither the panel nor a post-it can start editing in between. `Tasks.md` is created with
 `notesSave` and an empty base, which never replaces a file; one made meanwhile is then rewritten.
 The index follows through the folder's watch; until then the tab shows the toggle it asked for.
 

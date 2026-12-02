@@ -11,8 +11,17 @@ export type TaskSource = { path: string; title: string; text: string };
 /** What became of a write: `editing` and `busy` wrote nothing, `conflict` found the note changed. */
 export type TaskOutcome = "saved" | "conflict" | "editing" | "busy";
 
-/** A task as listed: its note, its place among the note's tasks and its line as read. */
-export type ListedTask = Task & { path: string; title: string; ordinal: number; raw: string };
+/**
+ * A task as listed: its note, its place among the note's tasks, its line and the text it was listed
+ * from (shared with its source, not copied).
+ */
+export type ListedTask = Task & {
+  path: string;
+  title: string;
+  ordinal: number;
+  raw: string;
+  listedFrom: string;
+};
 
 const lines = (text: string) => text.split(/\r\n|\r|\n/);
 
@@ -30,19 +39,25 @@ export function listTasks(sources: TaskSource[]): ListedTask[] {
         title: source.title,
         ordinal,
         raw: text[task.line],
+        listedFrom: source.text,
       });
   }
   return listed;
 }
 
 /**
- * The line of the task listed as the `ordinal`th of its note reading `raw`, in the note's text as
- * read now; null when that task is not there as it was listed, so nothing else is ever toggled.
+ * The line of `task` in its note's text as read now; null unless the note still holds the text the
+ * task was listed from, so a note changed meanwhile, even with an identical task elsewhere, is never
+ * written. The listed text may lack the frontmatter and uses LF line ends, as the index keeps it.
  */
-export function taskLine(text: string, ordinal: number, raw: string): number | null {
-  const task = parseTasks(text)[ordinal];
-  if (!task) return null;
-  return lines(text)[task.line] === raw ? task.line : null;
+export function taskLine(
+  text: string,
+  task: Pick<ListedTask, "ordinal" | "raw" | "listedFrom">,
+): number | null {
+  if (!text.replace(/\r\n?/g, "\n").endsWith(task.listedFrom)) return null;
+  const found = parseTasks(text)[task.ordinal];
+  if (!found) return null;
+  return lines(text)[found.line] === task.raw ? found.line : null;
 }
 
 /** `text` with `line` appended as its last line, keeping the note's line ending. */

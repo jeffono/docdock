@@ -48,6 +48,7 @@ import {
   notesRestore,
   notesRewrite,
   notesRewriteLinks,
+  notesRewriteUnedited,
   notesSave,
   notesSearchOtherSpaces,
   notesSendPending,
@@ -107,6 +108,7 @@ import UnlockVault from "../preferences/UnlockVault.svelte";
 import { loadVault } from "../preferences/vault-store";
 import {
   appendLine,
+  type ListedTask,
   lineAt,
   localDay,
   TASKS_INBOX,
@@ -1524,18 +1526,22 @@ function rewriteNote(
       const note = await notesOpen(path);
       const text = change(note.text);
       if (text === null) return "conflict";
-      const saved = await notesRewrite(issued.chosen, path, text, note.version);
+      // Rust checks and holds the edit lease through the write: an editor may start meanwhile.
+      const saved = await notesRewriteUnedited(issued.chosen, path, text, note.version);
       return saved.status === "saved" ? "saved" : "conflict";
+    } catch (e) {
+      if ((e as { code?: string }).code === "noteEditing") return "editing";
+      throw e;
     } finally {
       savingTasks.delete(path);
     }
   });
 }
 
-/** Completes or reopens the `ordinal`th task of `path`, if it still reads `raw` there. */
-export function toggleListedTask(path: string, ordinal: number, raw: string, today: string) {
-  return rewriteNote(path, (text) => {
-    const line = taskLine(text, ordinal, raw);
+/** Completes or reopens a listed task, only while its note still reads as it was listed. */
+export function toggleListedTask(task: ListedTask, today: string) {
+  return rewriteNote(task.path, (text) => {
+    const line = taskLine(text, task);
     return line === null ? null : completeTask(text, line, today);
   });
 }

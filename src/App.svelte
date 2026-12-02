@@ -600,7 +600,7 @@ function togglePin() {
     bind:this={tasks}
     active={!preferences && activeTab === "tasks"}
     sources={() => notes?.taskSources() ?? null}
-    ontoggle={(task, today) => notes.toggleListedTask(task.path, task.ordinal, task.raw, today)}
+    ontoggle={(task, today) => notes.toggleListedTask(task, today)}
     onadd={(line) => notes.appendTask(line)}
     onopen={(path) => void action(openTaskNote(path))}
   />

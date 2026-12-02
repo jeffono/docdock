@@ -2130,6 +2130,23 @@ pub fn rewrite_note(
 ) -> Result<Saved, Error> {
     write_note_in(&root(app)?, path, content, base, false)
 }
+/// As `rewrite_note`, refused with `NoteEditing` while the panel or a post-it edits the note. The
+/// lease is checked and held through the write, after `SAVING` as the lock order requires, so an
+/// editor cannot start between the check and the write.
+pub fn rewrite_unedited(
+    app: &AppHandle,
+    path: &str,
+    content: &str,
+    base: &str,
+) -> Result<Saved, Error> {
+    let root = root(app)?;
+    too_large(content.len() as u64)?;
+    let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    crate::floating::with_unedited(path, || {
+        write_note_locked(&root, path, content, base, false)
+    })
+    .unwrap_or(Err(Error::NoteEditing))
+}
 /// Renames the note `from` to `to`, in the same folder. See `relocate`.
 fn rename_note_in(
     root: &Path,

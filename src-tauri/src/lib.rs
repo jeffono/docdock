@@ -154,6 +154,7 @@ pub fn run() {
         commands::notes_rewrite_links,
         commands::notes_save,
         commands::notes_rewrite,
+        commands::notes_rewrite_unedited,
         commands::notes_backfill_dates,
         commands::notes_rename,
         commands::notes_move,
