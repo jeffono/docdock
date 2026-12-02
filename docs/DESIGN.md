@@ -117,8 +117,8 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
 
 ## Top bars
 
-- **Top bar:** subtle Notes, Scratchpad, Clipboard and Browser tabs (`Notes | Scratchpad | Clipboard |
-  Browser`; `"Scratchpad"` and `"Clipboard"` keep their English names in pt-BR), then, in Browser,
+- **Top bar:** subtle Notes, Tasks, Scratchpad, Clipboard and Browser tabs (`Notes | Tasks | Scratchpad |
+  Clipboard | Browser`; `"Scratchpad"` and `"Clipboard"` keep their English names in pt-BR), then, in Browser,
   back/forward and the Reader view toggle (an open book, pressed while reading), then the
   Preferences gear (Ctrl+,) and the panel pin (Ctrl+Shift+D), filled when active and 12% smaller
   than other icons. No app name or page title. Ctrl+Tab / Ctrl+Shift+Tab cycle tabs anywhere in
@@ -530,6 +530,31 @@ notes differ only in section and starting state.
 - **Spelling:** misspelled words have a wavy danger underline, waiting until the cursor leaves the
   word. A right click on one, outside links, offers up to six suggestions (or "No suggestions") and Add
   to dictionary; other text keeps the native menu.
+
+## Tasks
+
+Open Markdown tasks (`- [ ]`) of the active space's notes, in the Obsidian Tasks emoji format, so the
+same files work in Obsidian, Markor or Zettel Notes on a phone through folder sync. Archived notes and
+`_pinned.md` are left out; tasks in quotes and code blocks are not gathered.
+
+- **Bar:** one field adds and searches. Typing filters by the task's text and its note's title,
+  ignoring case and accents; Enter or "+" appends the text as `- [ ] text` to `Tasks.md` at the
+  space's root, created when absent, and clears the field. Tokens become fields: `due:`,
+  `scheduled:` and `start:` take `YYYY-MM-DD`, `today`, `tomorrow`, a weekday or `+3d`/`+2w`;
+  `repeat:` takes `daily`, `weekly`, `monthly`, `yearly`, `weekdays` or `2d`, `3w`, `6m`, `1y`.
+  Esc clears the field, then closes the panel.
+- **List:** sections Overdue, Today, Upcoming and No date, by due date, else scheduled; a task that
+  starts after today is Upcoming. Sorted by date, priority, note and position. Done today follows,
+  so a mistaken completion can be undone. Each row: checkbox, text, then in `--font-size-sm` muted a
+  repeat icon (tooltip with the rule), the date (Today, Tomorrow, Yesterday, else day and month) and
+  the note's title, which opens it in Notes.
+- **Completing:** checks at once. The note gets `✅` and today's date; a `🔁` task gets its next
+  occurrence on the line above, its dates moved as Obsidian Tasks moves them. Reopening removes `✅`.
+  Note checkboxes in the expanded panel card follow the same rule; post-its only flip the mark.
+- **Refusals:** a note being edited in the panel or a post-it is not written ("The note is being
+  edited; finish there first."); one changed since it was read is not either, and the list updates.
+- **Empty:** "No open tasks. Type one above and press Enter; it goes to Tasks.md."; without a ready
+  folder, "Open a notes folder in Notes to see its tasks."
 
 ## Scratchpad
 

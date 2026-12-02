@@ -15,7 +15,7 @@ src/                     UI (Svelte 5 + Vite)
   lib/panel-tabs.ts      Pure tab cycle and top-bar mouse-wheel switching rules
   lib/text-transforms.ts Pure text transforms, chaining and contextual suggestions
   lib/theme.svelte.ts    Theme setting applied as the root color scheme
-  lib/features/<name>/   Components, state and tests: notes, scratchpad, clipboard, web, tab (edge tab),
+  lib/features/<name>/   Components, state and tests: notes, tasks, scratchpad, clipboard, web, tab (edge tab),
                          preferences, image-preview, floating, tweak-panel (development builds only)
   lib/plugins/           Plugin contract v0 (manifests, messages) and the host of sandboxed frames
   sandbox/               Plugin frame code (Mermaid), built from `/sandbox/*.html` and never run in the UI
@@ -742,6 +742,19 @@ and cloud clipboard. **Clipboard History (`Win+V`)** (`clipboard.rs` + `platform
 `clipboard-changed` from `AddClipboardFormatListener` and `Clipboard::HistoryChanged` without
 requiring focus or persisting history to disk. Transformed copies write through `write_private_text`
 so `Win+V` stays clean.
+
+### Tasks
+
+`features/tasks/tasks.ts` is the pure Obsidian Tasks model: parsing task lines, completing and
+reopening (with the next occurrence of a recurring task), grouping and quick-add tokens.
+`source.ts` gathers tasks from `Notes.taskSources()`, which reads the search index (no extra disk
+reads; reactive through `indexVersion`), and finds a task again before a write by its position among
+its note's tasks and its line as listed, so a note changed meanwhile is never written at the wrong
+line. Writes go through `Notes` (`toggleListedTask`, `appendTask`) under its drain (`work`) and
+folder-choice count: the note is read now with `notesOpen` and rewritten only over that version
+(`notesRewrite`), and is refused while edited in the panel or a post-it. `Tasks.md` is created with
+`notesSave` and an empty base, which never replaces a file; one made meanwhile is then rewritten.
+The index follows through the folder's watch; until then the tab shows the toggle it asked for.
 
 ### Note content on disk
 

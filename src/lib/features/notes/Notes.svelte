@@ -105,6 +105,16 @@ import { normalizePath, openFloating } from "../floating/detach";
 import { imagePreview } from "../image-preview/preview";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { loadVault } from "../preferences/vault-store";
+import {
+  appendLine,
+  lineAt,
+  localDay,
+  TASKS_INBOX,
+  type TaskOutcome,
+  type TaskSource,
+  taskLine,
+} from "../tasks/source";
+import { completeTask } from "../tasks/tasks";
 import Permission from "../web/Permission.svelte";
 import Reader from "../web/Reader.svelte";
 import Shield from "../web/Shield.svelte";
@@ -186,7 +196,7 @@ import {
   withoutRemoved,
 } from "./listing";
 import MovePicker from "./MovePicker.svelte";
-import { repairTags, retitle, toggleTask } from "./markdown";
+import { repairTags, retitle, taskMarkerOffset, toggleTask } from "./markdown";
 import NoteMenu, { type NoteMenuAction } from "./NoteMenu.svelte";
 import NoteOrder from "./NoteOrder.svelte";
 import { orderHits } from "./order";
@@ -1044,7 +1054,13 @@ function toggleReadingTask(path: string, source: string, base: string, offset: n
     return;
   const note = contents[path];
   if (note?.text !== source || note.version !== base) return;
-  const text = toggleTask(source, offset);
+  // Completing follows the Tasks tab's rule: a done date, and a recurring task's next occurrence.
+  // Tasks it does not gather, such as those in a quote, only flip their marker.
+  const marker = taskMarkerOffset(source, offset);
+  const text =
+    marker === null
+      ? null
+      : (completeTask(source, lineAt(source, marker), localDay()) ?? toggleTask(source, offset));
   if (text === null) return;
   const issued = issue();
   const current = generation;
@@ -1461,6 +1477,76 @@ export async function promoteNote(
 export async function openPromoted(path: string) {
   await openInEditor(path);
   reveal(path);
+}
+
+/**
+ * The notes the Tasks tab gathers from: the index's read texts, without archived notes and the
+ * pinned list, or null while the folder cannot be read. Reads `indexVersion`, so a derivation
+ * calling it follows every sync.
+ */
+export function taskSources(): TaskSource[] | null {
+  void indexVersion;
+  if (!ready) return null;
+  const sources: TaskSource[] = [];
+  for (const entry of folderIndex.index.values())
+    if (!entry.unread && !isArchived(entry.path) && !isPinnedList(entry.path))
+      sources.push({ path: entry.path, title: entry.title, text: entry.body });
+  return sources;
+}
+
+/**
+ * Rewrites one note through `change`, applied to its text as read now, only over the version read
+ * and never while it is edited here or in a post-it. `missing` creates it when it does not exist.
+ * The index follows through the folder's watch.
+ */
+function rewriteNote(
+  path: string,
+  change: (text: string) => string | null,
+  missing?: () => string,
+): Promise<TaskOutcome> {
+  return work.run(async () => {
+    if (!ready || switching) return "busy";
+    if (editingInFloat(path)) return "editing";
+    if (editing && normalizePath(selected) === normalizePath(path)) return "editing";
+    if (savingTasks.has(path)) return "busy";
+    const issued = issue();
+    savingTasks.add(path);
+    try {
+      const listed = notes.some((note) => normalizePath(note.path) === normalizePath(path));
+      // Creating never replaces a file: one made meanwhile conflicts, and is then rewritten.
+      if (missing && !listed) {
+        const created = await notesSave(issued.chosen, path, missing(), "");
+        if (created.status === "saved") {
+          await relist();
+          return "saved";
+        }
+      }
+      const note = await notesOpen(path);
+      const text = change(note.text);
+      if (text === null) return "conflict";
+      const saved = await notesRewrite(issued.chosen, path, text, note.version);
+      return saved.status === "saved" ? "saved" : "conflict";
+    } finally {
+      savingTasks.delete(path);
+    }
+  });
+}
+
+/** Completes or reopens the `ordinal`th task of `path`, if it still reads `raw` there. */
+export function toggleListedTask(path: string, ordinal: number, raw: string, today: string) {
+  return rewriteNote(path, (text) => {
+    const line = taskLine(text, ordinal, raw);
+    return line === null ? null : completeTask(text, line, today);
+  });
+}
+
+/** Appends `line` to the tasks inbox, creating it when absent. */
+export function appendTask(line: string) {
+  return rewriteNote(
+    TASKS_INBOX,
+    (text) => appendLine(text, line),
+    () => `${line}\n`,
+  );
 }
 
 /**

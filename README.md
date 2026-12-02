@@ -6,6 +6,7 @@ DocDock is an autohiding Windows sidebar for keeping Markdown notes, images and 
 
 - Create, edit and search notes with automatic saving; paste images into notes.
 - Pin notes and web pages, browse pages in the panel, and save pages as notes.
+- Gather Markdown tasks from your notes, with due dates and repeats in the Obsidian Tasks format.
 - Organize notes in folders, move or rename them, and delete them to the Recycle Bin.
 - Choose the panel side, width and theme; navigate with keyboard shortcuts.
 

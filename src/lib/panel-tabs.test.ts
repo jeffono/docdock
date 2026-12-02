@@ -12,15 +12,17 @@ const wheel = (overrides: Partial<Parameters<typeof wheelTabDelta>[1]> = {}) => 
 });
 
 describe("panel tabs", () => {
-  it("cycles forward and backward across Notes, Scratchpad, Clipboard and Browser with wrap-around", () => {
-    expect(stepTab("notes", 1)).toBe("scratchpad");
+  it("cycles forward and backward across Notes, Tasks, Scratchpad, Clipboard and Browser with wrap-around", () => {
+    expect(stepTab("notes", 1)).toBe("tasks");
+    expect(stepTab("tasks", 1)).toBe("scratchpad");
     expect(stepTab("scratchpad", 1)).toBe("clipboard");
     expect(stepTab("clipboard", 1)).toBe("browser");
     expect(stepTab("browser", 1)).toBe("notes");
     expect(stepTab("notes", -1)).toBe("browser");
     expect(stepTab("browser", -1)).toBe("clipboard");
     expect(stepTab("clipboard", -1)).toBe("scratchpad");
-    expect(stepTab("scratchpad", -1)).toBe("notes");
+    expect(stepTab("scratchpad", -1)).toBe("tasks");
+    expect(stepTab("tasks", -1)).toBe("notes");
   });
 
   it("ignores wheel events when mode is off or unsupported modifiers are held", () => {
@@ -44,14 +46,14 @@ describe("panel tabs", () => {
     const stepper = createWheelStepper(50, 200);
     expect(stepper.step("notes", 20, 100)).toBeNull();
     expect(stepper.step("notes", 20, 120)).toBeNull();
-    expect(stepper.step("notes", 20, 140)).toBe("scratchpad");
+    expect(stepper.step("notes", 20, 140)).toBe("tasks");
   });
 
   it("resets partial accumulation on direction reversal or idle gap", () => {
     const stepper = createWheelStepper(50, 200);
     expect(stepper.step("scratchpad", 30, 200)).toBeNull();
     expect(stepper.step("scratchpad", -30, 210)).toBeNull();
-    expect(stepper.step("scratchpad", -30, 220)).toBe("notes");
+    expect(stepper.step("scratchpad", -30, 220)).toBe("tasks");
     expect(stepper.step("notes", 40, 300)).toBeNull();
     expect(stepper.step("notes", 20, 600)).toBeNull();
   });
@@ -61,7 +63,7 @@ describe("panel tabs", () => {
     ["notes", -60],
   ] as const)("stops at %s before entering Browser in the same gesture", (stop, delta) => {
     const stepper = createWheelStepper();
-    expect(stepper.step("scratchpad", delta, 0)).toBe(stop);
+    expect(stepper.step(stop === "notes" ? "tasks" : "scratchpad", delta, 0)).toBe(stop);
     expect(stepper.step(stop, delta, 249)).toBeNull();
   });
 
@@ -83,7 +85,8 @@ describe("panel tabs", () => {
   it("allows consecutive steps that do not enter Browser", () => {
     const stepper = createWheelStepper();
     expect(stepper.step("browser", 60, 0)).toBe("notes");
-    expect(stepper.step("notes", 60, 20)).toBe("scratchpad");
-    expect(stepper.step("scratchpad", 60, 40)).toBe("clipboard");
+    expect(stepper.step("notes", 60, 20)).toBe("tasks");
+    expect(stepper.step("tasks", 60, 40)).toBe("scratchpad");
+    expect(stepper.step("scratchpad", 60, 60)).toBe("clipboard");
   });
 });
