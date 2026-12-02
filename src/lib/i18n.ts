@@ -446,6 +446,11 @@ const en = {
   "web.tasks": "Tasks",
   "web.tasksShortcut": "Tasks (Ctrl+Tab)",
   "tasks.label": "Tasks",
+  "preferences.taskFormat": "Task format",
+  "preferences.taskFormat.emoji": "Emoji (📅 2026-12-05)",
+  "preferences.taskFormat.dataview": "Text ([due:: 2026-12-05])",
+  "preferences.taskFormatHint":
+    "Both are read. This is how DocDock writes new dates; a task keeps the format it already uses. In Obsidian, choose the same format in the Tasks plugin.",
   "tasks.field": "Add or search tasks",
   "tasks.placeholder": "Add a task: due:tomorrow repeat:weekly…",
   "tasks.add": "Add task (Enter)",
@@ -1089,6 +1094,11 @@ const ptBR: Record<MessageKey, string> = {
   "web.tasks": "Tarefas",
   "web.tasksShortcut": "Tarefas (Ctrl+Tab)",
   "tasks.label": "Tarefas",
+  "preferences.taskFormat": "Formato das tarefas",
+  "preferences.taskFormat.emoji": "Emoji (📅 2026-12-05)",
+  "preferences.taskFormat.dataview": "Texto ([due:: 2026-12-05])",
+  "preferences.taskFormatHint":
+    "Os dois são lidos. É como o DocDock grava datas novas; uma tarefa mantém o formato que já usa. No Obsidian, escolha o mesmo formato no plugin Tasks.",
   "tasks.field": "Adicionar ou buscar tarefas",
   "tasks.placeholder": "Adicione uma tarefa: due:tomorrow repeat:weekly…",
   "tasks.add": "Adicionar tarefa (Enter)",

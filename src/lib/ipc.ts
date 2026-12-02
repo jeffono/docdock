@@ -939,6 +939,15 @@ export type NotePreviewMode = (typeof notePreviewModes)[number];
 export const notesPreviewMode = () => invoke<NotePreviewMode>("notes_preview_mode");
 export const notesSetPreviewMode = (mode: NotePreviewMode) =>
   invoke<void>("notes_set_preview_mode", { mode });
+/** How the Tasks tab writes fields (both are read, decision 0020), groups and sorts. */
+export type TaskPreferences = {
+  format: "emoji" | "dataview";
+  grouping: "date" | "note" | "folder" | "tag" | "priority";
+  order: "date" | "priority" | "position";
+};
+export const tasksPreferences = () => invoke<TaskPreferences>("tasks_preferences");
+export const tasksSetPreferences = (preferences: TaskPreferences) =>
+  invoke<void>("tasks_set_preferences", { preferences });
 export const tabWheelModes = ["off", "modifier", "on"] as const;
 export type TabWheelMode = (typeof tabWheelModes)[number];
 export const panelTabWheel = () => invoke<TabWheelMode>("panel_tab_wheel");

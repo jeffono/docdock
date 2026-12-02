@@ -1287,6 +1287,17 @@ pub fn panel_tab_wheel(app: AppHandle) -> Result<crate::notes::TabWheelMode, Err
 pub fn panel_set_tab_wheel(app: AppHandle, mode: crate::notes::TabWheelMode) -> Result<(), Error> {
     crate::notes::set_tab_wheel(&app, mode)
 }
+#[tauri::command]
+pub fn tasks_preferences(app: AppHandle) -> Result<crate::notes::TaskPreferences, Error> {
+    crate::notes::task_preferences(&app)
+}
+#[tauri::command]
+pub fn tasks_set_preferences(
+    app: AppHandle,
+    preferences: crate::notes::TaskPreferences,
+) -> Result<(), Error> {
+    crate::notes::set_task_preferences(&app, preferences)
+}
 /// `async`: looking at an offline share can take seconds.
 #[tauri::command(async)]
 pub fn scratchpad_folder(app: AppHandle) -> Result<Option<crate::notes::ScratchpadFolder>, Error> {
