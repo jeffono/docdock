@@ -30,6 +30,20 @@ const priorities = {
 } as const;
 const priorityOrder = ["highest", "high", "medium", "none", "low", "lowest"];
 const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const months = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
 const dayMs = 86_400_000;
 const fieldPattern = /(?:📅|⏳|🛫|➕|✅|🔁|🔺|⏫|🔼|🔽|⏬)\uFE0F?/gu;
 const taskPattern = /^([\t ]*)((?:[-*+]|\d+[.)])[\t ]+)(\[([^\]\r\n])\])(?:[\t ]+(.*)|$)/u;
@@ -99,7 +113,6 @@ function parseLine(source: string, line: number): Task | null {
     } else if (emoji === "🔁") {
       end = fields[index + 1]?.index ?? body.length;
       const recurrence = body.slice(valueStart, end).trim();
-      if (!recurrence) continue;
       task.recurrence ??= recurrence;
     } else {
       if (task.priority === "none") task.priority = priorities[emoji as keyof typeof priorities];
@@ -114,6 +127,12 @@ export function parseTasks(text: string): Task[] {
   const tasks: Task[] = [];
   let frontmatter = false;
   let fence: { marker: string; length: number } | undefined;
+  const listIndents: number[] = [];
+  const columns = (value: string) =>
+    [...value].reduce(
+      (column, character) => column + (character === "\t" ? 4 - (column % 4) : 1),
+      0,
+    );
   text.split(/\r\n|\n|\r/).forEach((source, line) => {
     if (line === 0 && /^\uFEFF?---[\t ]*$/.test(source)) {
       frontmatter = true;
@@ -134,10 +153,20 @@ export function parseTasks(text: string): Task[] {
         fence = undefined;
       return;
     }
+    if (!source.trim()) return;
+    const indent = columns(source.match(/^[\t ]*/)?.[0] ?? "");
+    while (listIndents.length && indent < listIndents[listIndents.length - 1]) listIndents.pop();
+    // Approximate CommonMark containers using list content columns. Four extra columns
+    // start code; a parent's content indentation permits nested tasks, even after blanks.
+    // Blockquotes and other Markdown containers are intentionally not expanded here.
+    const parentIndent = listIndents[listIndents.length - 1] ?? 0;
+    if (indent >= parentIndent + 4) return;
     if (boundary) {
       fence = { marker: boundary[1][0], length: boundary[1].length };
       return;
     }
+    const list = source.match(/^([\t ]*(?:[-*+]|\d+[.)])[\t ]+)/);
+    if (list) listIndents.push(columns(list[1]));
     const task = parseLine(source, line);
     if (task) tasks.push(task);
   });
@@ -159,47 +188,97 @@ export function serializeFields(task: Partial<Task>): string {
   return fields.join(" ");
 }
 
-function nextDate(rule: string, reference: string): string | null {
+type Recurrence = (reference: string) => string;
+
+function parseRecurrence(value: string): Recurrence | null {
+  const rule = value
+    .toLowerCase()
+    .trim()
+    .replace(/ when done$/, "");
   const interval = rule.match(/^every (?:(\d+) )?(day|week|month|year)s?$/);
   if (interval) {
     const amount = Number(interval[1] ?? 1);
     if (!Number.isSafeInteger(amount) || amount < 1) return null;
     if (interval[2] === "day" || interval[2] === "week")
-      return addDays(reference, amount * (interval[2] === "week" ? 7 : 1));
-    return addMonths(reference, amount * (interval[2] === "year" ? 12 : 1));
+      return (reference) => addDays(reference, amount * (interval[2] === "week" ? 7 : 1));
+    return (reference) => addMonths(reference, amount * (interval[2] === "year" ? 12 : 1));
   }
-  const monthDay = rule.match(/^every month on the (last|\d{1,2}(?:st|nd|rd|th))$/);
-  if (monthDay) {
-    const day = monthDay[1] === "last" ? 31 : Number.parseInt(monthDay[1], 10);
-    if (day < 1 || day > 31) return null;
-    const first = `${reference.slice(0, 8)}01`;
-    const candidate = (month: string) => {
-      const end = addDays(addMonths(month, 1), -1);
-      return `${month.slice(0, 8)}${String(Math.min(day, Number(end.slice(8)))).padStart(2, "0")}`;
+  const monthly = rule.match(/^every (?:(\d+) )?months? on the (.+)$/);
+  const yearly = monthly ? null : rule.match(/^every ([a-z]+) on the (.+)$/);
+  if (monthly || yearly) {
+    const amount = monthly ? Number(monthly[1] ?? 1) : 12;
+    const monthIndex = yearly ? months.indexOf(yearly[1]) : -1;
+    if (!Number.isSafeInteger(amount) || amount < 1 || (yearly && monthIndex < 0)) return null;
+    const selector = monthly ? monthly[2] : yearly?.[2];
+    const monthDay = selector?.match(/^(last|\d{1,2}(?:st|nd|rd|th))$/);
+    const ordinalDay = selector?.match(/^(1st|2nd|3rd|4th|5th|last) ([a-z]+)$/);
+    const day = monthDay && monthDay[1] !== "last" ? Number.parseInt(monthDay[1], 10) : 0;
+    const weekday = ordinalDay ? weekdays.indexOf(ordinalDay[2]) : -1;
+    if ((!monthDay && !ordinalDay) || (monthDay && monthDay[1] !== "last" && (day < 1 || day > 31)))
+      return null;
+    if (ordinalDay && weekday < 0) return null;
+    return (reference) => {
+      let month = `${reference.slice(0, 8)}01`;
+      if (yearly) month = `${reference.slice(0, 4)}-${String(monthIndex + 1).padStart(2, "0")}-01`;
+      // A Gregorian calendar repeats every 4800 months; cap impossible selectors
+      // (for example every February on the 31st) and stop at the ISO year limit.
+      for (let count = 0; count < 4800 && month; count++, month = addMonths(month, amount)) {
+        const end = dateValue(month);
+        end.setUTCMonth(end.getUTCMonth() + 1, 0);
+        let selected = monthDay?.[1] === "last" ? end.getUTCDate() : day;
+        if (ordinalDay) {
+          selected =
+            ordinalDay[1] === "last"
+              ? end.getUTCDate() - ((end.getUTCDay() - weekday + 7) % 7)
+              : 1 +
+                ((weekday - dateValue(month).getUTCDay() + 7) % 7) +
+                (Number.parseInt(ordinalDay[1], 10) - 1) * 7;
+        }
+        if (selected > end.getUTCDate()) continue;
+        const candidate = `${month.slice(0, 8)}${String(selected).padStart(2, "0")}`;
+        if (candidate > reference) return candidate;
+      }
+      return "";
     };
-    const current = candidate(first);
-    return current > reference ? current : candidate(addMonths(first, 1));
   }
+  const weekly = rule.match(/^every (?:(\d+) )?weeks? on (.+)$/);
+  const amount = Number(weekly?.[1] ?? 1);
+  if (!Number.isSafeInteger(amount) || amount < 1) return null;
   const names =
     rule === "every weekday"
       ? weekdays.slice(1, 6)
-      : rule.startsWith("every ")
-        ? rule.slice(6).split(/\s*,\s*/)
-        : [];
+      : (weekly?.[2] ?? (rule.startsWith("every ") ? rule.slice(6) : "")).split(/\s*,\s*/);
   if (!names.length || names.some((name) => !weekdays.includes(name))) return null;
-  for (let offset = 1; offset <= 7; offset++) {
-    const next = addDays(reference, offset);
-    if (names.includes(weekdays[dateValue(next).getUTCDay()])) return next;
-  }
-  return null;
+  const days = names.map((name) => (weekdays.indexOf(name) + 6) % 7).sort((a, b) => a - b);
+  return (reference) => {
+    // rrule's default week starts on Monday. Keep remaining matches this week,
+    // then advance to the next interval week, anchored to the reference week.
+    const current = (dateValue(reference).getUTCDay() + 6) % 7;
+    const later = days.find((day) => day > current);
+    return addDays(
+      reference,
+      later === undefined ? amount * 7 - current + days[0] : later - current,
+    );
+  };
+}
+
+/** False only for an open task whose recurrence cannot be interpreted. Done tasks can always reopen. */
+export function canComplete(task: Task): boolean {
+  return (
+    task.status !== "open" ||
+    task.recurrence === undefined ||
+    parseRecurrence(task.recurrence) !== null
+  );
 }
 
 function nextOccurrence(task: Task, today: string): Task | null {
   if (!task.recurrence) return null;
   const rule = task.recurrence.toLowerCase().trim();
+  const recurrence = parseRecurrence(rule);
+  if (!recurrence) return null;
   const original = task.due ?? task.scheduled ?? task.start ?? today;
   const reference = rule.endsWith(" when done") ? today : original;
-  const next = nextDate(rule.replace(/ when done$/, ""), reference);
+  const next = recurrence(reference);
   if (!next || !validDate(next)) return null;
   const shift = (dateValue(next).getTime() - dateValue(original).getTime()) / dayMs;
   const occurrence = {
@@ -219,9 +298,10 @@ function nextOccurrence(task: Task, today: string): Task | null {
   return occurrence;
 }
 
+/** Returns null without changing text for an open task with an unsupported recurrence. */
 export function completeTask(text: string, line: number, today: string): string | null {
   const task = parseTasks(text).find((candidate) => candidate.line === line);
-  if (!task || task.status === "other" || !validDate(today)) return null;
+  if (!task || task.status === "other" || !validDate(today) || !canComplete(task)) return null;
   const lines = [...text.matchAll(/([^\r\n]*)(\r\n|\n|\r|$)/g)];
   const entry = lines[line];
   if (!entry) return null;
