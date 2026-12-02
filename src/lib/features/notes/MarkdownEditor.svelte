@@ -34,6 +34,7 @@ let {
   copy = clipboardWrite,
   tags = () => [],
   linkChoices,
+  taskDetails,
   onleave = () => {},
   onblur,
   onchange,
@@ -61,6 +62,8 @@ let {
   /** The folder's tags, offered while typing them in the frontmatter. */
   tags?: () => string[];
   linkChoices?: () => LinkChoice[];
+  /** Opens the task dialog for the cursor's line, from the "Task details" slash command. */
+  taskDetails?: (view: EditorView) => void;
   onleave?: () => void;
   onblur?: () => void;
   onchange?: (raw: string) => void;
@@ -249,6 +252,7 @@ function extensions() {
         leaveOnCtrlE: withCtrlE,
         placeholder: placeholderText,
         linkChoices,
+        taskDetails,
       },
     ),
   ];

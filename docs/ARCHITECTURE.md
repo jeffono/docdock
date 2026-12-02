@@ -745,8 +745,15 @@ so `Win+V` stays clean.
 
 ### Tasks
 
-`features/tasks/tasks.ts` is the pure Obsidian Tasks model: parsing task lines, completing and
-reopening (with the next occurrence of a recurring task), grouping and quick-add tokens.
+`features/tasks/tasks.ts` is the pure Obsidian Tasks model: parsing task lines in both formats
+([0020](decisions/0020-task-format.md)), completing and reopening (with the next occurrence of a
+recurring task), editing a line's fields, grouping, sorting and quick-add tokens. `suggestions.ts`
+is the catalog of field values shared by the Tasks field and the editor's auto-suggest
+(`editor-completion.ts`, a CodeMirror source on task lines); `labels.ts` turns fields and dates into
+interface text and reads dates typed in `TaskDialog.svelte`. The format, grouping and order are
+`settings.json` preferences (`tasks_preferences`). The panel's note editor provides the
+`taskDetails` facet, so only it offers the "Task details" slash command; the dialog's changes
+replace the cursor's line only while it still reads as it did.
 `source.ts` gathers tasks from `Notes.taskSources()`, which reads the search index (no extra disk
 reads; reactive through `indexVersion`). Before a write it finds a task again only while the note
 still holds the text the task was listed from, at the same position among its tasks and on the same

@@ -6,7 +6,7 @@ import { parseTasks, type Task } from "./tasks";
 export const TASKS_INBOX = "Tasks.md";
 
 /** A note the Tasks tab gathers from; `text` may lack the frontmatter, which holds no task. */
-export type TaskSource = { path: string; title: string; text: string };
+export type TaskSource = { path: string; title: string; text: string; tags?: string[] };
 
 /**
  * What became of a write: `editing`, `busy` and `unsupported` (a repeat rule the model cannot read)
@@ -21,6 +21,8 @@ export type TaskOutcome = "saved" | "conflict" | "editing" | "busy" | "unsupport
 export type ListedTask = Task & {
   path: string;
   title: string;
+  /** The note's frontmatter tags, for grouping. */
+  tags?: string[];
   ordinal: number;
   raw: string;
   listedFrom: string;
@@ -40,6 +42,7 @@ export function listTasks(sources: TaskSource[]): ListedTask[] {
         ...task,
         path: source.path,
         title: source.title,
+        tags: source.tags,
         ordinal,
         raw: text[task.line],
         listedFrom: source.text,

@@ -106,6 +106,7 @@ import { normalizePath, openFloating } from "../floating/detach";
 import { imagePreview } from "../image-preview/preview";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { loadVault } from "../preferences/vault-store";
+import { taskPreferences } from "../tasks/preferences-store";
 import {
   appendLine,
   type ListedTask,
@@ -116,7 +117,14 @@ import {
   type TaskSource,
   taskLine,
 } from "../tasks/source";
-import { canComplete, completeTask, parseTasks } from "../tasks/tasks";
+import {
+  canComplete,
+  completeTask,
+  parseTasks,
+  type TaskChanges,
+  type TaskFormat,
+  updateTask,
+} from "../tasks/tasks";
 import Permission from "../web/Permission.svelte";
 import Reader from "../web/Reader.svelte";
 import Shield from "../web/Shield.svelte";
@@ -1067,7 +1075,8 @@ function toggleReadingTask(path: string, source: string, base: string, offset: n
     warning = t("tasks.unsupported");
     return;
   }
-  const text = task ? completeTask(source, line, localDay()) : toggleTask(source, offset);
+  const format = $taskPreferences?.format ?? "emoji";
+  const text = task ? completeTask(source, line, localDay(), format) : toggleTask(source, offset);
   if (text === null) return;
   const issued = issue();
   const current = generation;
@@ -1497,7 +1506,7 @@ export function taskSources(): TaskSource[] | null {
   const sources: TaskSource[] = [];
   for (const entry of folderIndex.index.values())
     if (!entry.unread && !isArchived(entry.path) && !isPinnedList(entry.path))
-      sources.push({ path: entry.path, title: entry.title, text: entry.body });
+      sources.push({ path: entry.path, title: entry.title, text: entry.body, tags: entry.tags });
   return sources;
 }
 
@@ -1544,11 +1553,19 @@ function rewriteNote(
 }
 
 /** Completes or reopens a listed task, only while its note still reads as it was listed. */
-export function toggleListedTask(task: ListedTask, today: string) {
+export function toggleListedTask(task: ListedTask, today: string, format: TaskFormat) {
   if (!canComplete(task)) return Promise.resolve<TaskOutcome>("unsupported");
   return rewriteNote(task.path, (text) => {
     const line = taskLine(text, task);
-    return line === null ? null : completeTask(text, line, today);
+    return line === null ? null : completeTask(text, line, today, format);
+  });
+}
+
+/** Changes a listed task's text and fields, only while its note still reads as it was listed. */
+export function updateListedTask(task: ListedTask, changes: TaskChanges, format: TaskFormat) {
+  return rewriteNote(task.path, (text) => {
+    const line = taskLine(text, task);
+    return line === null ? null : updateTask(text, line, changes, format);
   });
 }
 

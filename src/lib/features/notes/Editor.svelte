@@ -6,6 +6,9 @@ import { errorText, type MessageKey, t } from "../../i18n";
 import { notesOpen, notesPasteImage, notesSave, type OpenNote } from "../../ipc";
 import Button from "../../ui/Button.svelte";
 import UnlockVault from "../preferences/UnlockVault.svelte";
+import { taskPreferences } from "../tasks/preferences-store";
+import TaskDialog from "../tasks/TaskDialog.svelte";
+import { parseTasks, updateTask } from "../tasks/tasks";
 import { type AutosaveState, createAutosave } from "./autosave";
 import type { FolderGone } from "./folder-state";
 import { DateSession } from "./frontmatter-dates";
@@ -399,6 +402,33 @@ onMount(() => {
     saving.stop();
   };
 });
+
+let taskDialog = $state<TaskDialog>();
+/**
+ * "Task details" on the cursor's line: the dialog's changes replace that line only while it still
+ * reads as it did, so typing elsewhere meanwhile is kept and a changed line is left alone.
+ */
+async function editTask(view: EditorView) {
+  if (view.state.readOnly || !taskDialog) return;
+  const head = view.state.selection.main.head;
+  const line = view.state.doc.lineAt(head);
+  const task = parseTasks(line.text)[0];
+  if (!task) return;
+  const at = view.coordsAtPos(head);
+  const near = at ? new DOMRect(at.left, at.top, 0, at.bottom - at.top) : undefined;
+  const changes = await taskDialog.edit(task, near);
+  if (!changes || Object.keys(changes).length === 0 || view.state.readOnly) return;
+  if (line.number > view.state.doc.lines) return;
+  const target = view.state.doc.line(line.number);
+  if (target.text !== line.text) return;
+  const next = updateTask(line.text, 0, changes, $taskPreferences?.format ?? "emoji");
+  if (next === null) return;
+  view.dispatch({
+    changes: { from: target.from, to: target.to, insert: next },
+    userEvent: "input",
+  });
+  view.focus();
+}
 </script>
 
 <div class="editor">
@@ -447,6 +477,7 @@ onMount(() => {
     {path}
     {tags}
     {linkChoices}
+    taskDetails={(view) => void editTask(view)}
     {onleave}
     onblur={() => queueMicrotask(() => void saving.flush())}
     onchange={(next) => {
@@ -466,6 +497,7 @@ onMount(() => {
     }}
     onready={prepareStart}
   />
+  <TaskDialog bind:this={taskDialog} />
 </div>
 
 <style>

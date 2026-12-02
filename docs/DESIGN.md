@@ -533,30 +533,54 @@ notes differ only in section and starting state.
 
 ## Tasks
 
-Open Markdown tasks (`- [ ]`) of the active space's notes, in the Obsidian Tasks emoji format, so the
-same files work in Obsidian, Markor or Zettel Notes on a phone through folder sync. Archived notes and
-`_pinned.md` are left out; tasks in quotes and code blocks are not gathered.
+Open Markdown tasks (`- [ ]`) of the active space's notes, in either Obsidian Tasks format (emoji or
+Dataview text fields, [0020](decisions/0020-task-format.md)), so the same files work in Obsidian,
+Markor or Zettel Notes on a phone through folder sync. Archived notes and `_pinned.md` are left out;
+tasks in quotes and code blocks are not gathered.
 
-- **Bar:** one field adds and searches. Typing filters by the task's text and its note's title,
-  ignoring case and accents; Enter or "+" appends the text as `- [ ] text` to `Tasks.md` at the
-  space's root, created when absent, and clears the field. Tokens become fields: `due:`,
-  `scheduled:` and `start:` take `YYYY-MM-DD`, `today`, `tomorrow`, a weekday or `+3d`/`+2w`;
-  `repeat:` takes `daily`, `weekly`, `monthly`, `yearly`, `weekdays` or `2d`, `3w`, `6m`, `1y`.
-  Esc clears the field, then closes the panel.
-- **List:** sections Overdue, Today, Upcoming and No date, by due date, else scheduled; a task that
-  starts after today is Upcoming. Sorted by date, priority, note and position. Done today follows,
-  so a mistaken completion can be undone. Each row: checkbox, text, then in `--font-size-sm` muted a
-  repeat icon (tooltip with the rule), the date (Today, Tomorrow, Yesterday, else day and month) and
-  the note's title, which opens it in Notes.
-- **Completing:** checks at once. The note gets `✅` and today's date; a `🔁` task gets its next
-  occurrence on the line above, its dates moved as Obsidian Tasks moves them. Reopening removes `✅`.
-  Note checkboxes in the expanded panel card follow the same rule; post-its only flip the mark. A
-  repeat rule the app cannot read (it reads Obsidian's day, week, month and year rules, weekdays,
-  ordinal weekdays and `when done`) is not completed, with a notice, so no occurrence is lost.
+- **Bar:** one field adds and searches, then a calendar button (field options) and "+". Typing
+  filters by the task's text and its note's title, ignoring case and accents; Enter or "+" appends
+  the text as `- [ ] text` to `Tasks.md` at the space's root, created when absent, and clears the
+  field. Tokens become fields: `due:`, `scheduled:` and `start:` take `YYYY-MM-DD`, `today`,
+  `tomorrow`, a weekday or `+3d`/`+2w`; `repeat:` takes `daily`, `weekly`, `monthly`, `yearly`,
+  `weekdays`, `2d`, `3w`, `6m`, `1y` or a quoted rule; `priority:` takes highest to lowest. Esc
+  clears the field, then closes the panel.
+- **Syntax help:** the focused empty field lists the field tokens; a word with `:` lists that
+  field's values (labels in the interface language, token at the right in Cascadia Mono), dates in
+  calendar order; Ctrl+Space lists matches for any word. Arrows select, Enter or Tab inserts, Esc
+  dismisses first. The calendar button opens a menu of the fields, each with its values and, for
+  dates, "Other date" that leaves `due:` to type. Below the field, quiet chips preview what will be
+  written (priority, repeat, dates).
+- **Group and sort:** a quiet "Group: Date · Sort: Date" button at the right opens a menu: group by
+  Date (Overdue, Today, Upcoming, No date; a task that starts after today is Upcoming), Note,
+  Folder, Tag (inline and frontmatter tags; a task shows under each) or Priority; sort by date,
+  priority or position in the note. Kept as preferences. Group headings collapse with their chevron
+  for the session and show a count; by Note, an arrow opens the note and rows omit its title. Done
+  today follows, so a mistaken completion can be undone.
+- **Rows:** checkbox, text, then in `--font-size-sm` muted the priority (when not normal), a repeat
+  icon (tooltip with the rule), the date (Today, Tomorrow, a weekday within a week, else day and
+  month) and the note's title, which opens it in Notes. On hover or focus a pencil opens "Edit task".
+- **Edit task:** an in-panel dialog with the text, Due, Scheduled and Start (typed as tomorrow, fri,
+  +3d or a date, in English or the interface language, shown back as a label; an unreadable date
+  disables Save), Repeat (text with a menu of common rules; an unreadable rule is flagged) and
+  Priority. Save writes only what changed, in the line's own format.
+- **In notes:** on a task line of the panel's note editor, typing the start of a field name (`du`,
+  `ven`, `rep`, `every`…) or Ctrl+Space suggests that field's values and inserts the field as written
+  in the note (`📅 2026-12-05` or `[due:: 2026-12-05]`); the slash command "Task details" opens the
+  same dialog for the cursor's task.
+- **Completing:** checks at once. The note gets the done date (`✅` or `[completion:: …]`); a
+  repeating task gets its next occurrence on the line above, its dates moved as Obsidian Tasks moves
+  them. Reopening removes the done date. Note checkboxes in the expanded panel card follow the same
+  rule; post-its only flip the mark. A repeat rule the app cannot read (it reads Obsidian's day,
+  week, month and year rules, weekdays, ordinal weekdays and `when done`) is not completed, with a
+  notice, so no occurrence is lost.
+- **Format:** Preferences offers Emoji or Text (Dataview); both are read. New fields follow it, while
+  a line that already holds fields keeps its own format.
 - **Refusals:** a note being edited in the panel or a post-it is not written ("The note is being
   edited; finish there first."); one changed since it was read is not either, and the list updates.
-- **Empty:** "No open tasks. Type one above and press Enter; it goes to Tasks.md."; without a ready
-  folder, "Open a notes folder in Notes to see its tasks."
+- **Empty:** "No open tasks. Type one above and press Enter; it goes to Tasks.md."; with a search
+  that matches nothing, "No tasks match. Press Enter to add this one."; without a ready folder,
+  "Open a notes folder in Notes to see its tasks."
 
 ## Scratchpad
 
