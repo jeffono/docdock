@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   canComplete,
   completeTask,
+  groupBy,
   groupTasks,
+  inlineTags,
   parseTasks,
   quickAdd,
   serializeFields,
+  updateTask,
 } from "./tasks";
 
 describe("parseTasks", () => {
@@ -93,6 +96,294 @@ describe("parseTasks", () => {
 
   it("reads duplicate fields from the end", () => {
     expect(parseTasks("- [ ] Work 📅 2024-01-01 📅 2024-02-01")[0].due).toBe("2024-02-01");
+  });
+});
+
+describe("Dataview fields", () => {
+  it("round-trips an empty task without leaving a separator behind", () => {
+    const done = completeTask("- [ ]", 0, "2024-01-01", "dataview");
+    expect(done).toBe("- [x] [completion:: 2024-01-01]");
+    expect(completeTask(done ?? "", 0, "2024-01-01")).toBe("- [ ]");
+  });
+
+  it("reads matching bracket kinds, all supported keys, and leaves cancellation as text", () => {
+    const [task] = parseTasks(
+      "- [ ] Work (priority:: highest) [repeat:: every week] (created:: 2024-01-01) [start:: 2024-01-02] (scheduled:: 2024-01-03) [due:: 2024-01-04] (completion:: 2024-01-05) [cancelled:: 2024-01-06]",
+    );
+    expect(task).toMatchObject({
+      format: "dataview",
+      priority: "highest",
+      recurrence: "every week",
+      created: "2024-01-01",
+      start: "2024-01-02",
+      scheduled: "2024-01-03",
+      due: "2024-01-04",
+      done: "2024-01-05",
+    });
+    expect(task.description.trim()).toBe("Work        [cancelled:: 2024-01-06]");
+  });
+
+  it("leaves malformed brackets and invalid fields as literal text", () => {
+    const source = "Work [due:: 2024-02-30] (start:: 2024-01-01] [priority:: urgent]";
+    expect(parseTasks(`- [ ] ${source}`)[0]).toMatchObject({
+      description: source,
+      format: undefined,
+      priority: "none",
+    });
+  });
+
+  it("uses the first valid field's format and the last duplicate value on mixed lines", () => {
+    const [task] = parseTasks(
+      "- [ ] Work [due:: 2024-01-01] 🔁 every week (scheduled:: 2024-01-02) 📅 2024-01-03",
+    );
+    expect(task).toMatchObject({
+      format: "dataview",
+      recurrence: "every week",
+      scheduled: "2024-01-02",
+      due: "2024-01-03",
+    });
+    expect(parseTasks("- [ ] Work ⏫ (due:: 2024-01-01)")[0].format).toBe("emoji");
+  });
+
+  it("completes and reopens a CRLF Dataview line without changing any other bytes", () => {
+    const source = "before\r\n  2) [ ] Do  this (due:: 2024-03-01)\r\nlast\n";
+    const done =
+      "before\r\n  2) [x] Do  this (due:: 2024-03-01) [completion:: 2024-02-29]\r\nlast\n";
+    expect(completeTask(source, 1, "2024-02-29")).toBe(done);
+    expect(completeTask(done, 1, "2024-03-01")).toBe(source);
+  });
+
+  it("removes completion dates in both syntaxes when reopening", () => {
+    expect(
+      completeTask(
+        "- [X] Work ✅ 2024-01-01 (completion:: 2024-01-02) [completion:: 2024-01-03]",
+        0,
+        "2024-01-04",
+      ),
+    ).toBe("- [ ] Work");
+  });
+
+  it("uses the selected format only on a line with no fields", () => {
+    expect(completeTask("- [ ] Work", 0, "2024-01-01", "dataview")).toBe(
+      "- [x] Work [completion:: 2024-01-01]",
+    );
+    expect(completeTask("- [ ] Work 📅 2024-01-01", 0, "2024-01-01", "dataview")).toBe(
+      "- [x] Work 📅 2024-01-01 ✅ 2024-01-01",
+    );
+  });
+
+  it("advances Dataview recurrence with date offsets and keeps surrounding bytes", () => {
+    const source =
+      "before\r\n  3. [ ] Work [repeat:: every month] (created:: 2024-01-01) [start:: 2024-01-29] (due:: 2024-01-31)\r\nlast";
+    const result = completeTask(source, 1, "2024-02-01");
+    expect(result).toBe(
+      "before\r\n  3. [ ] Work [repeat:: every month] [created:: 2024-02-01] [start:: 2024-02-27] [due:: 2024-02-29]\r\n  3. [x] Work [repeat:: every month] (created:: 2024-01-01) [start:: 2024-01-29] (due:: 2024-01-31) [completion:: 2024-02-01]\r\nlast",
+    );
+  });
+
+  it("preserves unmodelled fields and writes the next occurrence in the first field's format", () => {
+    const result = completeTask(
+      "- [ ] Work (repeat:: every day) 📅️ 2024-01-01 [cancelled:: 2023-01-01] [custom:: keep]",
+      0,
+      "2024-01-01",
+    );
+    expect(result?.split("\n")[0]).toBe(
+      "- [ ] Work [cancelled:: 2023-01-01] [custom:: keep] [repeat:: every day] [due:: 2024-01-02]",
+    );
+  });
+
+  it("serializes every supported field in canonical order with single spaces", () => {
+    const fields = {
+      priority: "low" as const,
+      recurrence: "every week",
+      created: "2024-01-01",
+      start: "2024-01-02",
+      scheduled: "2024-01-03",
+      due: "2024-01-04",
+      done: "2024-01-05",
+    };
+    const serialized = serializeFields(fields, "dataview");
+    expect(serialized).toBe(
+      "[priority:: low] [repeat:: every week] [created:: 2024-01-01] [start:: 2024-01-02] [scheduled:: 2024-01-03] [due:: 2024-01-04] [completion:: 2024-01-05]",
+    );
+    expect(parseTasks(`- [ ] Work ${serialized}`)[0]).toMatchObject(fields);
+  });
+});
+
+describe("updateTask", () => {
+  it("changes only supplied fields on one line, preserving marker, indent and surrounding bytes", () => {
+    const source = "before\r\n  + [-]\tDo  this (due:: 2024-01-01) ⏫ [custom:: keep]\nlast\r\n";
+    expect(updateTask(source, 1, { due: "2024-02-01", start: "2024-01-31" })).toBe(
+      "before\r\n  + [-]\tDo  this [due:: 2024-02-01] ⏫ [custom:: keep] [start:: 2024-01-31]\nlast\r\n",
+    );
+  });
+
+  it("removes every duplicate of an explicitly removed field, leaving other fields untouched", () => {
+    expect(
+      updateTask("- [ ] Work 📅 2024-01-01 (due:: 2024-01-02) 🔁 every day ⏫", 0, { due: null }),
+    ).toBe("- [ ] Work 🔁 every day ⏫");
+  });
+
+  it("changes description without dropping untouched fields or cancellation text", () => {
+    expect(
+      updateTask("- [ ] Old (due:: 2024-01-01) ⏫ [cancelled:: keep]", 0, {
+        description: "New  text",
+      }),
+    ).toBe("- [ ] New  text (due:: 2024-01-01) ⏫ [cancelled:: keep]");
+  });
+
+  it("keeps an unchanged line byte for byte", () => {
+    const source = "- [X]\tWork  🔁️ every week  (due:: 2024-01-01) \t";
+    expect(updateTask(source, 0, {})).toBe(source);
+  });
+
+  it("uses the selected syntax for a line without fields", () => {
+    expect(updateTask("1) [ ] Work", 0, { due: "2024-01-01", priority: "high" }, "dataview")).toBe(
+      "1) [ ] Work [priority:: high] [due:: 2024-01-01]",
+    );
+  });
+
+  it("removes priority with none and recurrence with null", () => {
+    expect(
+      updateTask("- [ ] Work ⏫ 🔁 every day 📅 2024-01-01", 0, {
+        priority: "none",
+        recurrence: null,
+      }),
+    ).toBe("- [ ] Work 📅 2024-01-01");
+  });
+
+  it.each([
+    { due: "2024-02-30" },
+    { description: "one\ntwo" },
+    { recurrence: "every day\n- [ ] injected" },
+  ])("refuses invalid line changes: %j", (changes) => {
+    expect(updateTask("- [ ] Work", 0, changes)).toBeNull();
+  });
+
+  it("refuses a task inside a fenced code block", () => {
+    expect(updateTask("```\n- [ ] Work\n```", 1, { description: "New" })).toBeNull();
+  });
+});
+
+describe("groupBy", () => {
+  const task = parseTasks("- [ ] Work")[0];
+  const listed = (
+    description: string,
+    path: string,
+    title: string,
+    rest: Partial<typeof task> & { tags?: string[] } = {},
+  ) => ({ ...task, description, path, title, ...rest });
+
+  it("keeps date buckets compatible and excludes closed tasks", () => {
+    const tasks = [
+      listed("Past", "a", "A", { due: "2024-01-01" }),
+      listed("Today", "b", "B", { scheduled: "2024-01-02" }),
+      listed("Deferred", "c", "C", { due: "2024-01-01", start: "2024-01-03" }),
+      listed("Undated", "d", "D"),
+      listed("Done", "e", "E", { status: "done" }),
+    ];
+    const result = groupBy(tasks, "date", "date", "2024-01-02");
+    expect(
+      result.map(({ kind, key, tasks }) => [kind, key, tasks.map((task) => task.description)]),
+    ).toEqual([
+      ["date", "overdue", ["Past"]],
+      ["date", "today", ["Today"]],
+      ["date", "upcoming", ["Deferred"]],
+      ["date", "undated", ["Undated"]],
+    ]);
+  });
+
+  it("keys notes by path and orders equal titles by path", () => {
+    const tasks = [
+      listed("One", "z.md", "Same"),
+      listed("Two", "a.md", "Same"),
+      listed("Three", "b.md", "Before"),
+    ];
+    expect(groupBy(tasks, "note", "date", "2024-01-01").map(({ key }) => key)).toEqual([
+      "b.md",
+      "a.md",
+      "z.md",
+    ]);
+  });
+
+  it("places the root folder first and normalizes Windows separators", () => {
+    const tasks = [
+      listed("One", "z/a.md", "A"),
+      listed("Two", "a\\b.md", "B"),
+      listed("Three", "root.md", "Root"),
+    ];
+    expect(groupBy(tasks, "folder", "position", "2024-01-01").map(({ key }) => key)).toEqual([
+      "",
+      "a",
+      "z",
+    ]);
+  });
+
+  it("unites inline and note tags without duplicates, and puts untagged last", () => {
+    const tagged = listed("Work #Zoo #work/deep #zoo", "b", "B", { tags: ["#ZOO", "Alpha"] });
+    const untagged = listed("No tag", "a", "A");
+    const groups = groupBy([tagged, untagged], "tag", "date", "2024-01-01");
+    expect(groups.map(({ key }) => key)).toEqual(["alpha", "work/deep", "zoo", ""]);
+    expect(groups.map(({ tasks }) => tasks)).toEqual([[tagged], [tagged], [tagged], [untagged]]);
+  });
+
+  it("orders priority buckets with none between medium and low", () => {
+    const tasks = (["lowest", "low", "none", "medium", "high", "highest"] as const).map(
+      (priority) => listed(priority, priority, priority, { priority }),
+    );
+    expect(groupBy(tasks, "priority", "position", "2024-01-01").map(({ key }) => key)).toEqual([
+      "highest",
+      "high",
+      "medium",
+      "none",
+      "low",
+      "lowest",
+    ]);
+  });
+
+  it("sorts effective dates before undated tasks and breaks ties by priority, path and line", () => {
+    const tasks = [
+      listed("Undated", "a", "A"),
+      listed("Start", "z", "Z", { start: "2024-01-01" }),
+      listed("High", "z", "Z", { scheduled: "2024-01-01", priority: "high" }),
+      listed("Line2", "a", "A", { due: "2024-01-01", line: 2 }),
+      listed("Line1", "a", "A", { due: "2024-01-01", line: 1 }),
+    ];
+    const snapshot = [...tasks];
+    expect(
+      groupBy(tasks, "folder", "date", "2024-01-01")[0].tasks.map((task) => task.description),
+    ).toEqual(["High", "Line1", "Line2", "Start", "Undated"]);
+    expect(tasks).toEqual(snapshot);
+  });
+
+  it("sorts priority before date when requested, including position tie breaks", () => {
+    const tasks = [
+      listed("Soon", "z", "Z", { due: "2024-01-01" }),
+      listed("Later", "a", "A", { due: "2024-01-02", priority: "high" }),
+      listed("Earlier", "b", "B", { start: "2024-01-01", priority: "high" }),
+    ];
+    expect(
+      groupBy(tasks, "folder", "priority", "2024-01-01")[0].tasks.map((task) => task.description),
+    ).toEqual(["Earlier", "Later", "Soon"]);
+  });
+
+  it("sorts position without considering dates or priorities", () => {
+    const tasks = [
+      listed("Z", "z", "Z", { priority: "highest" }),
+      listed("A2", "a", "A", { line: 2 }),
+      listed("A1", "a", "A", { line: 1 }),
+    ];
+    expect(
+      groupBy(tasks, "folder", "position", "2024-01-01")[0].tasks.map((task) => task.description),
+    ).toEqual(["A1", "A2", "Z"]);
+  });
+
+  it("reads Unicode and nested tags while excluding inline code and numeric tags", () => {
+    expect(inlineTags("#ação #work/deep `#literal` ``code ` #hidden`` #123 [#tag] x#no")).toEqual([
+      "ação",
+      "work/deep",
+      "tag",
+    ]);
   });
 });
 
