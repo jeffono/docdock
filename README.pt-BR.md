@@ -6,6 +6,7 @@ O DocDock é um painel lateral para Windows que se oculta automaticamente e mant
 
 - Crie, edite e pesquise notas com salvamento automático; cole imagens nas notas.
 - Fixe notas e páginas da web, navegue no painel e salve páginas como notas.
+- Reúna as tarefas em Markdown das suas notas, com prazos e repetições no formato do Obsidian Tasks.
 - Organize notas em pastas, mova ou renomeie e exclua para a Lixeira.
 - Escolha o lado, a largura e o tema do painel; navegue com atalhos de teclado.
 

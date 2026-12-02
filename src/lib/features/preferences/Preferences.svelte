@@ -75,6 +75,11 @@ import {
 import { primaryChange } from "../notes/spaces";
 import { loadSpaces, spaces } from "../notes/spaces-store";
 import { loadSpelling, setSpelling, spellingOn } from "../notes/spelling-store";
+import {
+  loadTaskPreferences,
+  setTaskPreferences,
+  taskPreferences,
+} from "../tasks/preferences-store";
 import { blockingRevision } from "../web/blocking-store";
 import ActivationShortcut from "./ActivationShortcut.svelte";
 import SearchProvider from "./SearchProvider.svelte";
@@ -281,6 +286,10 @@ function resetNotePreview() {
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="note-preview"]'))
     input.checked = input.value === $notePreviewMode;
 }
+function resetTaskFormat() {
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="task-format"]'))
+    input.checked = input.value === $taskPreferences?.format;
+}
 function resetTabWheel() {
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="tab-wheel"]'))
     input.checked = input.value === $tabWheelMode;
@@ -363,6 +372,9 @@ onMount(() => {
     error = errorText(e);
   });
   void loadNotePreviewMode().catch((e) => {
+    error = errorText(e);
+  });
+  void loadTaskPreferences().catch((e) => {
     error = errorText(e);
   });
   void loadTabWheelMode().catch((e) => {
@@ -485,6 +497,13 @@ onMount(() => {
           <label><input type="radio" name="note-preview" value={mode} checked={$notePreviewMode === mode} onchange={() => action(() => setNotePreviewMode(mode).catch((e) => { resetNotePreview(); throw e; }))} />{t(`preferences.notePreview.${mode}`)}</label>
         {/each}
         <p class="hint">{t("preferences.notePreviewHint")}</p>
+      </fieldset>
+      <fieldset disabled={busy || $taskPreferences === null}>
+        <legend>{t("preferences.taskFormat")}</legend>
+        {#each ["emoji", "dataview"] as const as format}
+          <label><input type="radio" name="task-format" value={format} checked={$taskPreferences?.format === format} onchange={() => action(() => setTaskPreferences($taskPreferences!, { format }).catch((e) => { resetTaskFormat(); throw e; }))} />{t(`preferences.taskFormat.${format}`)}</label>
+        {/each}
+        <p class="hint">{t("preferences.taskFormatHint")}</p>
       </fieldset>
       <div class="setting">
         <label><input type="checkbox" checked={$noteSearchSuggestions === true} disabled={busy || $noteSearchSuggestions === null} aria-describedby="note-search-suggestions-hint" onchange={(event) => { const enabled = event.currentTarget.checked; event.currentTarget.checked = $noteSearchSuggestions === true; void action(() => setNoteSearchSuggestions(enabled)); }} />{t("preferences.noteSearchSuggestions")}</label>

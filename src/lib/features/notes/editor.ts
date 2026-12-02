@@ -21,6 +21,7 @@ import { searchPanelOpen } from "@codemirror/search";
 import { type ChangeSet, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from "@codemirror/view";
 import { panelColumns } from "../../ui/place";
+import { taskCompletion, taskDetails } from "../tasks/editor-completion";
 import { codeHighlighter, codeLanguage } from "./code-colors";
 import { formattingKeymap, inList } from "./formatting";
 import { formattingBar } from "./formatting-bar";
@@ -63,6 +64,8 @@ export type EditorOptions = {
   leaveOnCtrlE?: boolean;
   placeholder?: string;
   linkChoices?: () => LinkChoice[];
+  /** Opens the task dialog for the cursor's line (the "Task details" slash command). */
+  taskDetails?: (view: EditorView) => void;
 };
 
 export function editorExtensions(
@@ -76,9 +79,10 @@ export function editorExtensions(
   const leaveOnCtrlE = options.leaveOnCtrlE ?? true;
   return [
     frontmatterEnabled.of(frontmatter),
+    ...(options.taskDetails ? [taskDetails.of(options.taskDetails)] : []),
     autocompletion({
       override: [
-        ...(frontmatter ? [propertyCompletion(tags)] : []),
+        ...(frontmatter ? [propertyCompletion(tags), taskCompletion] : []),
         slashCompletion,
         ...(options.linkChoices ? [noteCompletion(options.linkChoices)] : []),
       ],

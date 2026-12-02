@@ -15,7 +15,7 @@ src/                     UI (Svelte 5 + Vite)
   lib/panel-tabs.ts      Pure tab cycle and top-bar mouse-wheel switching rules
   lib/text-transforms.ts Pure text transforms, chaining and contextual suggestions
   lib/theme.svelte.ts    Theme setting applied as the root color scheme
-  lib/features/<name>/   Components, state and tests: notes, scratchpad, clipboard, web, tab (edge tab),
+  lib/features/<name>/   Components, state and tests: notes, tasks, scratchpad, clipboard, web, tab (edge tab),
                          preferences, image-preview, floating, tweak-panel (development builds only)
   lib/plugins/           Plugin contract v0 (manifests, messages) and the host of sandboxed frames
   sandbox/               Plugin frame code (Mermaid), built from `/sandbox/*.html` and never run in the UI
@@ -742,6 +742,28 @@ and cloud clipboard. **Clipboard History (`Win+V`)** (`clipboard.rs` + `platform
 `clipboard-changed` from `AddClipboardFormatListener` and `Clipboard::HistoryChanged` without
 requiring focus or persisting history to disk. Transformed copies write through `write_private_text`
 so `Win+V` stays clean.
+
+### Tasks
+
+`features/tasks/tasks.ts` is the pure Obsidian Tasks model: parsing task lines in both formats
+([0020](decisions/0020-task-format.md)), completing and reopening (with the next occurrence of a
+recurring task), editing a line's fields, grouping, sorting and quick-add tokens. `suggestions.ts`
+is the catalog of field values shared by the Tasks field and the editor's auto-suggest
+(`editor-completion.ts`, a CodeMirror source on task lines); `labels.ts` turns fields and dates into
+interface text and reads dates typed in `TaskDialog.svelte`. The format, grouping and order are
+`settings.json` preferences (`tasks_preferences`). The panel's note editor provides the
+`taskDetails` facet, so only it offers the "Task details" slash command; the dialog's changes
+replace the cursor's line only while it still reads as it did.
+`source.ts` gathers tasks from `Notes.taskSources()`, which reads the search index (no extra disk
+reads; reactive through `indexVersion`). Before a write it finds a task again only while the note
+still holds the text the task was listed from, at the same position among its tasks and on the same
+line, so a note changed meanwhile, even with an identical task elsewhere, is never written. Writes
+go through `Notes` (`toggleListedTask`, `appendTask`) under its drain (`work`) and folder-choice
+count: the note is read now with `notesOpen` and rewritten only over that version with
+`notes_rewrite_unedited`, which checks and holds the edit lease under `SAVING` through the write
+(`floating::with_unedited`), so neither the panel nor a post-it can start editing in between. `Tasks.md` is created with
+`notesSave` and an empty base, which never replaces a file; one made meanwhile is then rewritten.
+The index follows through the folder's watch; until then the tab shows the toggle it asked for.
 
 ### Note content on disk
 

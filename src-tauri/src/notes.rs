@@ -76,6 +76,13 @@ struct Settings {
     /// Top-bar mouse-wheel tab switching: off, modifier (Shift+wheel, default) or on.
     #[serde(default, deserialize_with = "lenient")]
     tab_wheel: TabWheelMode,
+    /// How the Tasks tab writes task fields, groups and sorts (decision 0020).
+    #[serde(default, deserialize_with = "lenient")]
+    task_format: TaskFormat,
+    #[serde(default, deserialize_with = "lenient")]
+    task_grouping: TaskGrouping,
+    #[serde(default, deserialize_with = "lenient")]
+    task_order: TaskOrder,
     /// Spell checking is on unless turned off.
     #[serde(default, deserialize_with = "lenient")]
     spelling_off: bool,
@@ -145,6 +152,9 @@ impl Default for Settings {
             note_search_suggestions: Default::default(),
             note_preview: Default::default(),
             tab_wheel: Default::default(),
+            task_format: Default::default(),
+            task_grouping: Default::default(),
+            task_order: Default::default(),
             spelling_off: Default::default(),
             group_by_folder: Default::default(),
             spaces: Default::default(),
@@ -430,6 +440,53 @@ pub fn tab_wheel(app: &AppHandle) -> Result<TabWheelMode, Error> {
 }
 pub fn set_tab_wheel(app: &AppHandle, mode: TabWheelMode) -> Result<(), Error> {
     update(app, |settings| settings.tab_wheel = mode)
+}
+/// The format task fields are written in; both are always read (decision 0020).
+#[derive(Default, Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskFormat {
+    #[default]
+    Emoji,
+    Dataview,
+}
+#[derive(Default, Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskGrouping {
+    #[default]
+    Date,
+    Note,
+    Folder,
+    Tag,
+    Priority,
+}
+#[derive(Default, Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskOrder {
+    #[default]
+    Date,
+    Priority,
+    Position,
+}
+#[derive(Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
+pub struct TaskPreferences {
+    pub format: TaskFormat,
+    pub grouping: TaskGrouping,
+    pub order: TaskOrder,
+}
+pub fn task_preferences(app: &AppHandle) -> Result<TaskPreferences, Error> {
+    let settings = load(&config(app)?);
+    Ok(TaskPreferences {
+        format: settings.task_format,
+        grouping: settings.task_grouping,
+        order: settings.task_order,
+    })
+}
+pub fn set_task_preferences(app: &AppHandle, preferences: TaskPreferences) -> Result<(), Error> {
+    update(app, |settings| {
+        settings.task_format = preferences.format;
+        settings.task_grouping = preferences.grouping;
+        settings.task_order = preferences.order;
+    })
 }
 pub fn spelling(app: &AppHandle) -> Result<bool, Error> {
     Ok(!load(&config(app)?).spelling_off)
@@ -2129,6 +2186,23 @@ pub fn rewrite_note(
     base: &str,
 ) -> Result<Saved, Error> {
     write_note_in(&root(app)?, path, content, base, false)
+}
+/// As `rewrite_note`, refused with `NoteEditing` while the panel or a post-it edits the note. The
+/// lease is checked and held through the write, after `SAVING` as the lock order requires, so an
+/// editor cannot start between the check and the write.
+pub fn rewrite_unedited(
+    app: &AppHandle,
+    path: &str,
+    content: &str,
+    base: &str,
+) -> Result<Saved, Error> {
+    let root = root(app)?;
+    too_large(content.len() as u64)?;
+    let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    crate::floating::with_unedited(path, || {
+        write_note_locked(&root, path, content, base, false)
+    })
+    .unwrap_or(Err(Error::NoteEditing))
 }
 /// Renames the note `from` to `to`, in the same folder. See `relocate`.
 fn rename_note_in(
@@ -8293,6 +8367,18 @@ otes",
             root,
             &root.join(".docdock").join("sub").join("scratchpad.md")
         ));
+    }
+
+    #[test]
+    fn task_preferences_default_to_emoji_by_date_and_read_leniently() {
+        let parsed: Settings = serde_json::from_str(
+            r#"{"task_format":"dataview","task_grouping":"bogus","task_order":"position"}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.task_format, TaskFormat::Dataview);
+        assert_eq!(parsed.task_grouping, TaskGrouping::Date);
+        assert_eq!(parsed.task_order, TaskOrder::Position);
+        assert_eq!(Settings::default().task_format, TaskFormat::Emoji);
     }
 
     #[test]

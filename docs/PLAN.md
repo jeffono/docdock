@@ -10,15 +10,13 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Later
 
-- M27 — Tasks (advanced, M for local; L–XL if adding native sync): split into two layers, since
-  Microsoft To Do retires on 2027-06-30 with no personal-account replacement. First, local Markdown
-  tasks (Obsidian Tasks-compatible dates and recurrence), gathered, filtered, toggled and
-  quick-added inside DocDock (already usable on Android via folder sync with Markor, Zettel Notes or
-  Obsidian Mobile). Second, if native mobile reminders are still needed, add open-standard
-  bidirectional sync — CalDAV (`VTODO`) or serverless DecSync + Tasks.org (F-Droid) over Syncthing —
-  rather than a proprietary cloud API (likely as a plugin, see [0019](decisions/0019-plugins.md)).
-
 Reassess later, without a stage:
+
+- Task sync with phone reminders (advanced, L–XL; former second half of M27): if native mobile
+  reminders are still needed after local tasks, add open-standard bidirectional sync — CalDAV
+  (`VTODO`) or serverless DecSync + Tasks.org (F-Droid) over Syncthing — rather than a proprietary
+  cloud API, likely as a plugin ([0019](decisions/0019-plugins.md)). Post-it checkboxes still flip
+  only the marker (Rust), without `✅` or recurrence.
 
 - Optionally float the Scratchpad (standard, M), with its own window kind and save command, and an
   edit lease shared between the tab and the floating window.

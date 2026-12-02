@@ -8,6 +8,7 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import type { TransactionSpec } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 import { type MessageKey, t } from "../../i18n";
+import { taskAt, taskDetails } from "../tasks/editor-completion";
 import type { EditorCommand } from "./command";
 import { noteBodyStart } from "./count";
 import { formattingShortcuts } from "./formatting";
@@ -63,6 +64,17 @@ const slashCommands: SlashCommand[] = [
     run: addPropertyShortcut.run,
   },
   { id: "todays-date", label: "slash.today", run: insertDate },
+  {
+    id: "task-details",
+    label: "tasks.slashEdit",
+    detail: "tasks.slashEditDetail",
+    // The editor's host opens its dialog once the command's query is removed.
+    run: (view) => {
+      const open = view.state.facet(taskDetails);
+      if (open) queueMicrotask(() => open(view));
+      return false;
+    },
+  },
   ...textTransforms.map(
     ({ id, label, run }) =>
       ({
@@ -108,6 +120,7 @@ export function slashCompletion(context: CompletionContext): CompletionResult | 
 
   const options = slashCommands.flatMap(({ id, label, detail, level, run }) => {
     if (!allowFrontmatter && id === "add-property") return [];
+    if (id === "task-details" && (!state.facet(taskDetails) || !taskAt(state, pos))) return [];
     if (frontmatter && !inFrontmatter.has(id)) return [];
     const display = t(label, { level });
     if (!normalize(display).includes(query) && !id.includes(query)) return [];

@@ -358,6 +358,9 @@ export const notesRewriteLinks = (folder: string, changes: LinkChange[]) =>
   invoke<LinkOutcome[]>("notes_rewrite_links", { folder, changes });
 export const notesSave = (chosen: number, path: string, content: string, base: string) =>
   invoke<SaveResult>("notes_save", { chosen, path, content, base });
+/** As `notesRewrite`, but a note edited in the panel or a post-it fails with `noteEditing`. */
+export const notesRewriteUnedited = (chosen: number, path: string, content: string, base: string) =>
+  invoke<SaveResult>("notes_rewrite_unedited", { chosen, path, content, base });
 /** As `notesSave`, but a note that is gone answers `conflict` instead of being recreated. */
 export const notesRewrite = (chosen: number, path: string, content: string, base: string) =>
   invoke<SaveResult>("notes_rewrite", { chosen, path, content, base });
@@ -936,6 +939,15 @@ export type NotePreviewMode = (typeof notePreviewModes)[number];
 export const notesPreviewMode = () => invoke<NotePreviewMode>("notes_preview_mode");
 export const notesSetPreviewMode = (mode: NotePreviewMode) =>
   invoke<void>("notes_set_preview_mode", { mode });
+/** How the Tasks tab writes fields (both are read, decision 0020), groups and sorts. */
+export type TaskPreferences = {
+  format: "emoji" | "dataview";
+  grouping: "date" | "note" | "folder" | "tag" | "priority";
+  order: "date" | "priority" | "position";
+};
+export const tasksPreferences = () => invoke<TaskPreferences>("tasks_preferences");
+export const tasksSetPreferences = (preferences: TaskPreferences) =>
+  invoke<void>("tasks_set_preferences", { preferences });
 export const tabWheelModes = ["off", "modifier", "on"] as const;
 export type TabWheelMode = (typeof tabWheelModes)[number];
 export const panelTabWheel = () => invoke<TabWheelMode>("panel_tab_wheel");

@@ -413,6 +413,18 @@ pub fn notes_rewrite(
     let _issued = crate::notes::issued(chosen)?;
     crate::notes::rewrite_note(&app, &path, &content, &base)
 }
+/// As `notes_rewrite`, refused while the note is edited in the panel or a post-it (the Tasks tab).
+#[tauri::command(async)]
+pub fn notes_rewrite_unedited(
+    app: AppHandle,
+    chosen: u64,
+    path: String,
+    content: String,
+    base: String,
+) -> Result<crate::notes::Saved, Error> {
+    let _issued = crate::notes::issued(chosen)?;
+    crate::notes::rewrite_unedited(&app, &path, &content, &base)
+}
 /// `title` is the note's old and new title, for the link text of its pinned items.
 #[tauri::command(async)]
 pub fn notes_rename(
@@ -1274,6 +1286,17 @@ pub fn panel_tab_wheel(app: AppHandle) -> Result<crate::notes::TabWheelMode, Err
 #[tauri::command]
 pub fn panel_set_tab_wheel(app: AppHandle, mode: crate::notes::TabWheelMode) -> Result<(), Error> {
     crate::notes::set_tab_wheel(&app, mode)
+}
+#[tauri::command]
+pub fn tasks_preferences(app: AppHandle) -> Result<crate::notes::TaskPreferences, Error> {
+    crate::notes::task_preferences(&app)
+}
+#[tauri::command]
+pub fn tasks_set_preferences(
+    app: AppHandle,
+    preferences: crate::notes::TaskPreferences,
+) -> Result<(), Error> {
+    crate::notes::set_task_preferences(&app, preferences)
 }
 /// `async`: looking at an offline share can take seconds.
 #[tauri::command(async)]

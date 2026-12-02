@@ -6,6 +6,10 @@ import { errorText, type MessageKey, t } from "../../i18n";
 import { notesOpen, notesPasteImage, notesSave, type OpenNote } from "../../ipc";
 import Button from "../../ui/Button.svelte";
 import UnlockVault from "../preferences/UnlockVault.svelte";
+import { taskAt } from "../tasks/editor-completion";
+import { taskPreferences } from "../tasks/preferences-store";
+import TaskDialog from "../tasks/TaskDialog.svelte";
+import { updateTask } from "../tasks/tasks";
 import { type AutosaveState, createAutosave } from "./autosave";
 import type { FolderGone } from "./folder-state";
 import { DateSession } from "./frontmatter-dates";
@@ -326,6 +330,7 @@ export async function finish(change?: (text: string) => string): Promise<OpenNot
 
 function replace(next: OpenNote, external = true) {
   revision++;
+  if (next.text !== raw) replaced++;
   saving.stop();
   saving = autosave(next.version);
   deleted = false;
@@ -399,6 +404,44 @@ onMount(() => {
     saving.stop();
   };
 });
+
+let taskDialog = $state<TaskDialog>();
+// Counts text changed from disk; revision also moves with every save and identical reload.
+let replaced = 0;
+/**
+ * "Task details" on the cursor's line: the dialog's changes replace that line only while it still
+ * reads as it did and the note was not reloaded meanwhile, so typing elsewhere is kept and neither a
+ * changed line nor an identical one moved there by an outside change is touched.
+ */
+async function editTask(view: EditorView) {
+  if (view.state.readOnly || !taskDialog) return;
+  const head = view.state.selection.main.head;
+  const line = view.state.doc.lineAt(head);
+  const task = taskAt(view.state, head);
+  if (!task) return;
+  const opened = replaced;
+  const at = view.coordsAtPos(head);
+  const near = at ? new DOMRect(at.left, at.top, 0, at.bottom - at.top) : undefined;
+  const changes = await taskDialog.edit(task, near);
+  if (!changes || Object.keys(changes).length === 0 || view.state.readOnly) return;
+  if (replaced !== opened || line.number > view.state.doc.lines) return;
+  const target = view.state.doc.line(line.number);
+  if (target.text !== line.text) return;
+  // A nested task's indentation alone would read as code: the line is rewritten without it.
+  const indent = line.text.match(/^[\t ]*/)?.[0] ?? "";
+  const next = updateTask(
+    line.text.slice(indent.length),
+    0,
+    changes,
+    $taskPreferences?.format ?? "emoji",
+  );
+  if (next === null) return;
+  view.dispatch({
+    changes: { from: target.from, to: target.to, insert: indent + next },
+    userEvent: "input",
+  });
+  view.focus();
+}
 </script>
 
 <div class="editor">
@@ -447,6 +490,7 @@ onMount(() => {
     {path}
     {tags}
     {linkChoices}
+    taskDetails={(view) => void editTask(view)}
     {onleave}
     onblur={() => queueMicrotask(() => void saving.flush())}
     onchange={(next) => {
@@ -466,6 +510,7 @@ onMount(() => {
     }}
     onready={prepareStart}
   />
+  <TaskDialog bind:this={taskDialog} />
 </div>
 
 <style>

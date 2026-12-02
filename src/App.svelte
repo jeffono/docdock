@@ -13,6 +13,7 @@ import Preferences from "./lib/features/preferences/Preferences.svelte";
 import { loadTabWheelMode, tabWheelMode } from "./lib/features/preferences/tab-wheel-store";
 import Scratchpad from "./lib/features/scratchpad/Scratchpad.svelte";
 import EdgeTab from "./lib/features/tab/EdgeTab.svelte";
+import Tasks from "./lib/features/tasks/Tasks.svelte";
 import { errorText, t } from "./lib/i18n";
 import {
   exitReady,
@@ -48,9 +49,11 @@ import { createWheelStepper, type PanelTab, stepTab, wheelTabDelta } from "./lib
 import IconButton from "./lib/ui/IconButton.svelte";
 import Notice from "./lib/ui/Notice.svelte";
 
-let notes: Notes;
+// Reactive, so the Tasks tab follows its sources once Notes mounts.
+let notes: Notes = $state(undefined as unknown as Notes);
 let scratchpad: Scratchpad;
 let clipboard: Clipboard;
+let tasks: Tasks;
 let shortcutSheet: ShortcutSheet;
 let headerBar: HTMLElement;
 /** The edge tab, drawn beside the panel once Rust gives its shape. */
@@ -248,6 +251,9 @@ onMount(() => {
     } else if (activeTab === "clipboard") {
       if (toggle && clipboard.searchFocused()) void action(panelClose());
       else clipboard.focusSearch();
+    } else if (activeTab === "tasks") {
+      if (toggle && tasks.searchFocused()) void action(panelClose());
+      else tasks.focusSearch();
     }
   });
   const shortcut = (event: KeyboardEvent) => {
@@ -362,6 +368,7 @@ async function switchTab(next: PanelTab, { shouldFocus = true }: { shouldFocus?:
           if (target === "browser") notes.focusSearch();
           else if (target === "scratchpad") scratchpad.focus();
           else if (target === "clipboard") clipboard.focusSearch();
+          else if (target === "tasks") tasks.focusSearch();
         } else if (target === "scratchpad") {
           scratchpad.measure();
         }
@@ -373,6 +380,13 @@ async function switchTab(next: PanelTab, { shouldFocus = true }: { shouldFocus?:
     targetTab = null;
     switching = false;
   }
+}
+
+/** Shows a task's note in Notes, opened for editing as a promoted note is. */
+async function openTaskNote(path: string) {
+  if (!(await switchTab("notes", { shouldFocus: false }))) return;
+  await tick();
+  await notes.openPromoted(path);
 }
 
 async function togglePreferences() {
@@ -542,6 +556,7 @@ function togglePin() {
   <header bind:this={headerBar}>
     <nav aria-label={t("app.mode")}>
       <button class:active={activeTab === "notes" && !preferences} aria-pressed={activeTab === "notes" && !preferences} title={t("web.notesShortcut")} onclick={() => action(switchTab("notes"))}>{t("web.notes")}</button>
+      <button class:active={activeTab === "tasks" && !preferences} aria-pressed={activeTab === "tasks" && !preferences} title={t("web.tasksShortcut")} onclick={() => action(switchTab("tasks"))}>{t("web.tasks")}</button>
       <button class:active={activeTab === "scratchpad" && !preferences} aria-pressed={activeTab === "scratchpad" && !preferences} title={t("web.scratchpadShortcut")} onclick={() => action(switchTab("scratchpad"))}>{t("web.scratchpad")}</button>
       <button class:active={activeTab === "clipboard" && !preferences} aria-pressed={activeTab === "clipboard" && !preferences} title={t("web.clipboardShortcut")} onclick={() => action(switchTab("clipboard"))}>{t("web.clipboard")}</button>
       <button class:active={activeTab === "browser" && !preferences} aria-pressed={activeTab === "browser" && !preferences} title={t("web.browserShortcut")} onclick={() => action(switchTab("browser"))}>{t("web.browser")}</button>
@@ -581,11 +596,20 @@ function togglePin() {
     onsendscratchpad={sendToScratchpad}
     oncreatenote={createNoteFromClipboard}
   />
+  <Tasks
+    bind:this={tasks}
+    active={!preferences && activeTab === "tasks"}
+    sources={() => notes?.taskSources() ?? null}
+    ontoggle={(task, today, format) => notes.toggleListedTask(task, today, format)}
+    onupdate={(task, changes, format) => notes.updateListedTask(task, changes, format)}
+    onadd={(line) => notes.appendTask(line)}
+    onopen={(path) => void action(openTaskNote(path))}
+  />
   <Notes
     bind:this={notes}
     bind:article
     browser={activeTab === "browser"}
-    inactive={preferences || activeTab === "scratchpad" || activeTab === "clipboard"}
+    inactive={preferences || activeTab === "tasks" || activeTab === "scratchpad" || activeTab === "clipboard"}
     pageUrl={page?.url ?? ""}
     shortcutOpen={() => shortcutSheet?.isOpen() ?? false}
     beforeChoose={async () => {
