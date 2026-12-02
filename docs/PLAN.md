@@ -8,23 +8,6 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Next
 
-- M27 — Local tasks (advanced, L): Obsidian Tasks-compatible Markdown tasks gathered in a Tasks tab,
-  since Microsoft To Do retires on 2027-06-30 with no personal-account replacement; the same files
-  stay usable on Android through folder sync with Markor, Zettel Notes or Obsidian Mobile. Done: the
-  tab (active space, from the Notes index), emoji model with recurrence, completion from the tab and
-  panel cards, quick-add to `Tasks.md`, review fixes. Second round, decided with the user after
-  testing:
-  - Format (standard): read both Obsidian Tasks formats, write the one chosen in Preferences
-    ([0020](decisions/0020-task-format.md)).
-  - Grouping (standard): "Group by" Date, Note, Folder, Tag or Priority and "Sort by" date,
-    priority or position in the note, kept as preferences; collapsible groups. No manual reordering.
-  - Syntax help in the field (standard): an options button with every keyword (due, scheduled,
-    start, repeat, priority) and its values, suggestions while typing, and a preview of what was
-    understood.
-  - Syntax help in notes (advanced): editor auto-suggest on task lines, and an "Edit task" dialog
-    from the tab and the editor.
-  - Docs, screenshot for approval, manual script, review by another provider.
-
 ## Later
 
 Reassess later, without a stage:
