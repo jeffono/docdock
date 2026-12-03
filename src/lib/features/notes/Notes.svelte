@@ -4313,7 +4313,8 @@ function barKey(event: KeyboardEvent) {
       return;
     }
   }
-  if (clearsSearch(event, inputQuery, $escapeClearsSearch)) {
+  // The address always holds the page URL: Esc keeps reverting it or closing the panel.
+  if (clearsSearch(event, inputQuery, !browser && $escapeClearsSearch)) {
     event.preventDefault();
     event.stopPropagation();
     clearQuery();
