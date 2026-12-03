@@ -40,8 +40,8 @@ A neutral, compact system utility. Only the user changes the identity.
 
 - Spacing only from the `--space-*` scale, in 4 px increments.
 - Controls use `--size-control`, bars use `--size-bar`, icons `--size-icon` and corners `--radius-sm`.
-- `--color-line` lines separate areas; no shadows, except a hovered floating window's (see
-  "Floating images").
+- `--color-line` lines separate areas; shadows only for a hovered floating window (see
+  "Floating images") and field suggestion boxes floating over content.
 - One content column for the whole panel: bars, section labels and cards start `--space-4` +
   `--space-2` from the panel's left edge (the chevron gutter) and end `--space-3` from the right edge.
   Nothing else uses its own margin.
@@ -59,6 +59,17 @@ Use `src/lib/ui/` before creating anything. Create a component only if nothing e
 | `ConfirmDialog` | In-panel question before a costly action, focus on Cancel                                     |
 | `Notice`        | Amber-tinted message with an icon and actions; `attention` for Undo, `success` for green      |
 | `Icon`          | Lucide stroke, text color, width 2                                                            |
+
+Field suggestion dropdowns use the shared classes in `src/lib/ui/suggestions.css`: an absolute
+popover below its field wrapper or containing bar, above the content without moving it. Bar popovers
+follow `--panel-inset-left` and `--panel-inset-right`; a dialog field uses its own content width.
+The box uses `--color-line`, `--radius-sm`, a soft shadow in `--color-float-shadow` and a 96% surface
+background (`--color-suggestion-bg`) with `--space-2` backdrop blur. Only the background is translucent;
+text and the selected row stay opaque. Rows have `--space-2` horizontal padding, and long lists scroll
+inside the box. This covers Tasks quick-add, Notes filter completion, Browser address/history and the
+Move picker. The Move picker keeps its floating list inside the viewport along with its dialog.
+Clipboard search filters its history without a suggestion dropdown. Web actions in the Notes results
+remain a list section, as specified below; editor completions stay anchored to their caret.
 
 Menus, dialogs and popups are drawn in the panel's WebView: no native popup takes the panel's focus.
 The CSP forbids inline styles, so no component depends on a `style` attribute.
@@ -159,7 +170,7 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
   actions follow the notes as a last "Search the web" section, with note row geometry.
 - **Browser mode:** the bar shows the page URL; typing offers Open/Search, matching local addresses,
   then engine suggestions. With suggestions closed, ↓ opens the five most recent local addresses
-  without asking the engine. Suggestions float below the bar on one solid surface, with icons for
+  without asking the engine. Suggestions float below the bar in the shared suggestion box, with icons for
   search, history and Open; the page is cut out behind them without moving. Esc restores the URL and
   dismisses suggestions before the next Esc closes the panel. Untrusted suggestions appear as text.
 

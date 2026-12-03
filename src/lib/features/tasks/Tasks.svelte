@@ -6,6 +6,7 @@ import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import Menu from "../../ui/Menu.svelte";
 import TextField from "../../ui/TextField.svelte";
+import "../../ui/suggestions.css";
 import {
   dayLabel,
   type Field,
@@ -466,7 +467,7 @@ function when(task: ListedTask): { label: string; title: string } | null {
 {/snippet}
 
 <section class="tasks-tab" hidden={!active} aria-label={t("tasks.label")}>
-  <div class="tools">
+  <div class="tools suggestion-anchor">
     <div class="field">
       <TextField
         bind:ref={input}
@@ -494,20 +495,21 @@ function when(task: ListedTask): { label: string; title: string } | null {
     </div>
     <span class="options" bind:this={optionsButton}><IconButton quiet icon="calendar" label={t("tasks.options")} disabled={!shown} onclick={() => void showOptions(null)} /></span>
     <IconButton quiet icon="plus" label={t("tasks.add")} disabled={!shown || adding || !quickAdd(query, today)} onclick={() => void add()} />
+    {#if items.length}
+      <div class="suggestion-surface suggestion-popover" id="task-suggestions" role="listbox" aria-label={t("tasks.suggestions")}>
+        {#each items as item, index (item.kind === "field" ? item.field : item.suggestion.id)}
+          <button id={`task-suggestion-${index}`} role="option" aria-selected={selection === index} class="suggestion" class:selected={selection === index} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => accept(item)}
+            {@attach (element) => { if (selection === index) element.scrollIntoView({ block: "nearest" }); }}>
+            {#if item.kind === "field"}
+              <span class="token">{item.field}:</span><small>{fieldLabel(item.field)}</small>
+            {:else}
+              <span>{fieldLabel(item.suggestion.field)} · {valueLabel(item.suggestion, today)}</span><small class="token">{quickAddToken(item.suggestion)}</small>
+            {/if}
+          </button>
+        {/each}
+      </div>
+    {/if}
   </div>
-  {#if items.length}
-    <div class="suggestions" id="task-suggestions" role="listbox" aria-label={t("tasks.suggestions")}>
-      {#each items as item, index (item.kind === "field" ? item.field : item.suggestion.id)}
-        <button id={`task-suggestion-${index}`} role="option" aria-selected={selection === index} class="suggestion" class:selected={selection === index} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => accept(item)}>
-          {#if item.kind === "field"}
-            <span class="token">{item.field}:</span><small>{fieldLabel(item.field)}</small>
-          {:else}
-            <span>{fieldLabel(item.suggestion.field)} · {valueLabel(item.suggestion, today)}</span><small class="token">{quickAddToken(item.suggestion)}</small>
-          {/if}
-        </button>
-      {/each}
-    </div>
-  {/if}
   <div class="status">
     {#if preview && query.trim()}
       <p class="preview" aria-live="polite">
@@ -827,23 +829,16 @@ function when(task: ListedTask): { label: string; title: string } | null {
     anchor-name: --task-options;
   }
 
-  .suggestions {
-    flex: none;
-    max-height: 40vh;
-    overflow-y: auto;
-    border-bottom: 1px solid var(--color-line);
-    background: var(--color-surface);
-  }
-
   .suggestion {
     display: flex;
     gap: var(--space-2);
     align-items: center;
     width: 100%;
     min-height: var(--size-control);
-    padding: var(--space-1) var(--panel-inset-right) var(--space-1) var(--panel-inset-left);
+    padding: var(--space-1) var(--space-2);
     border: 0;
-    background: var(--color-surface);
+    border-radius: var(--radius-sm);
+    background: transparent;
     color: var(--color-fg);
     font: inherit;
     font-size: var(--font-size-sm);

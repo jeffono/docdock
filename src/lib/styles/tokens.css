@@ -5,6 +5,8 @@
 
   --color-bg: light-dark(#f7f8fa, #17191d);
   --color-surface: light-dark(#ffffff, #1f2228);
+  /* Field suggestions keep their text opaque over a subtly translucent surface. */
+  --color-suggestion-bg: light-dark(rgb(255 255 255 / 0.96), rgb(31 34 40 / 0.96));
   --color-fg: light-dark(#1b1e23, #e8eaed);
   --color-muted: light-dark(#5d6470, #9aa1ac);
   --color-line: light-dark(#dfe2e7, #2c3038);
@@ -22,8 +24,8 @@
   --color-success-line: light-dark(#aedcb9, #285233);
   /* Behind a dialog that asks before a costly action. */
   --color-scrim: light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.45));
-  /* A hovered floating window's image: a hairline that traces it, then a soft shadow. The only
-     shadow, because a floating window has no frame to show where it ends. */
+  /* A hovered floating window's image: a hairline that traces it, then a soft shadow.
+     Field suggestion surfaces also use the shadow to separate them from the content below. */
   --color-float-ring: light-dark(rgb(0 0 0 / 0.28), rgb(255 255 255 / 0.32));
   --color-float-shadow: light-dark(rgb(0 0 0 / 0.22), rgb(0 0 0 / 0.6));
 
