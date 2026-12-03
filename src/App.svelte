@@ -654,13 +654,6 @@ function togglePin() {
     {#if overflow.before}<button class="tab-scroll before" aria-label={t("web.previousTabs")} title={t("web.previousTabs")} onclick={() => scrollTabs(-1)}><span></span></button>{/if}
     {#if overflow.after}<button class="tab-scroll after" aria-label={t("web.nextTabs")} title={t("web.nextTabs")} onclick={() => scrollTabs(1)}><span></span></button>{/if}
     </div>
-    {#if activeTab === "browser" && !preferences}
-      <div class="header-actions">
-        <IconButton quiet icon="arrowLeft" label={t("web.back")} disabled={!page?.canGoBack} onclick={() => action(history(true))} />
-        <IconButton quiet icon="arrowRight" label={t("web.forward")} disabled={!page?.canGoForward} onclick={() => action(history(false))} />
-        <IconButton quiet icon="reader" label={t("web.reader")} pressed={article !== null} disabled={!page?.url || extracting} onclick={() => action(toggleReader())} />
-      </div>
-    {/if}
     <div class="header-actions trailing">
       <IconButton quiet icon="settings" label={t("preferences.shortcutTooltip")} pressed={preferences} onclick={() => action(togglePreferences())} />
       <IconButton quiet icon="pin" label={t(pinned ? "app.unpinShortcut" : "app.pinShortcut")} pressed={pinned} onclick={togglePin} />
@@ -704,6 +697,12 @@ function togglePin() {
     browser={activeTab === "browser"}
     inactive={preferences || activeTab === "tasks" || activeTab === "scratchpad" || activeTab === "clipboard"}
     pageUrl={page?.url ?? ""}
+    canGoBack={page?.canGoBack ?? false}
+    canGoForward={page?.canGoForward ?? false}
+    readerDisabled={!page?.url || extracting}
+    onback={() => void action(history(true))}
+    onforward={() => void action(history(false))}
+    onreader={() => void action(toggleReader())}
     shortcutOpen={() => shortcutSheet?.isOpen() ?? false}
     beforeChoose={async () => {
       const ok = await scratchpad.prepareFolderSwitch();

@@ -47,6 +47,11 @@ async function toggle() {
   .shield {
     display: flex;
     flex: none;
-    margin-left: calc((var(--size-icon) - var(--size-control)) / 2);
+    margin-right: calc(-1 * var(--space-1));
+    margin-left: calc(var(--space-1) / -2);
+  }
+
+  .shield :global(button) {
+    width: calc(var(--size-icon) + var(--space-1));
   }
 </style>
