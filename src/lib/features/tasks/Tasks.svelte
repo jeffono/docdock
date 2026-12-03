@@ -18,7 +18,7 @@ import {
   priorityLabel,
   valueLabel,
 } from "./labels";
-import { navigateTasks, reconcileTaskSelection, type TaskRow } from "./navigation";
+import { jumpGroup, navigateTasks, reconcileTaskSelection, type TaskRow } from "./navigation";
 import { loadTaskPreferences, setTaskPreferences, taskPreferences } from "./preferences-store";
 import {
   filterTasks,
@@ -379,6 +379,15 @@ function listKey(event: KeyboardEvent) {
   )
     return;
   if (event.ctrlKey) {
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") && rows.length) {
+      event.preventDefault();
+      event.stopPropagation();
+      const index = jumpGroup(rows, currentIndex, event.key === "ArrowUp" ? -1 : 1, collapsed);
+      selected = rows[index];
+      selectedIndex = index;
+      void tick().then(() => activeRow()?.scrollIntoView({ block: "nearest" }));
+      return;
+    }
     if (event.key === "Enter" && current && "task" in current) {
       event.preventDefault();
       event.stopPropagation();

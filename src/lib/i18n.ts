@@ -128,6 +128,7 @@ const en = {
   "preferences.engineInvalid":
     "Enter an HTTP or HTTPS URL with %s for the search terms. DuckDuckGo is used until the URL is valid.",
   "preferences.panelKeys": "Panel and note list",
+  "shortcut.tasks.group": "Previous / next group (list focus only)",
   "shortcut.tasks.list": "Enter task list / return to quick-add (also ↑ at the top)",
   "shortcut.tasks.move": "Select task or group / first or last row",
   "shortcut.tasks.page": "Move selection one page",
@@ -835,6 +836,7 @@ const ptBR: Record<MessageKey, string> = {
   "preferences.engineInvalid":
     "Insira uma URL HTTP ou HTTPS com %s no lugar dos termos de busca. O DuckDuckGo será usado até que a URL seja válida.",
   "preferences.panelKeys": "Painel e lista de notas",
+  "shortcut.tasks.group": "Grupo anterior / seguinte (com foco na lista)",
   "shortcut.tasks.list": "Entrar na lista / voltar ao campo (também ↑ no início)",
   "shortcut.tasks.move": "Selecionar tarefa ou grupo / primeira ou última linha",
   "shortcut.tasks.page": "Mover seleção uma página",

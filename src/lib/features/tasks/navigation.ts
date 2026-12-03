@@ -42,6 +42,30 @@ export function navigateTasks(
   }
 }
 
+/**
+ * Ctrl+↑/↓, as in Notes: the start of the previous/next group — its first task, or its header when
+ * collapsed. An expanded header sits just before its own group, so ↓ enters it.
+ */
+export function jumpGroup(
+  rows: readonly TaskRow[],
+  index: number,
+  delta: -1 | 1,
+  collapsed: ReadonlySet<string>,
+): number {
+  if (!rows.length) return -1;
+  const at = Math.max(0, Math.min(index, rows.length - 1));
+  const headers = rows.flatMap((row, i) => (row.kind === "group" ? [i] : []));
+  const group = headers.findIndex((i) => rows[i].group === rows[at].group);
+  const onOpenHeader = rows[at].kind === "group" && !collapsed.has(rows[at].group);
+  const target = Math.max(
+    0,
+    Math.min(headers.length - 1, delta > 0 ? (onOpenHeader ? group : group + 1) : group - 1),
+  );
+  const header = headers[target];
+  const first = rows[header + 1];
+  return first?.kind === "task" && first.group === rows[header].group ? header + 1 : header;
+}
+
 /** Keep identity across edits/reordering; hidden tasks fall back to their header, removed rows nearby. */
 export function reconcileTaskSelection(
   rows: readonly TaskRow[],

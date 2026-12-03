@@ -35,6 +35,7 @@ export const taskShortcuts: [string, MessageKey][] = [
   ["↓ / Esc", "shortcut.tasks.list"],
   ["↑ / ↓ / Home / End", "shortcut.tasks.move"],
   ["PgUp / PgDn", "shortcut.tasks.page"],
+  ["Ctrl+↑ / Ctrl+↓", "shortcut.tasks.group"],
   ["← / →", "shortcut.tasks.groups"],
   ["Space", "shortcut.tasks.complete"],
   ["Enter", "shortcut.tasks.edit"],

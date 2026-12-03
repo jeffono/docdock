@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { navigateTasks, reconcileTaskSelection, type TaskRow } from "./navigation";
+import { jumpGroup, navigateTasks, reconcileTaskSelection, type TaskRow } from "./navigation";
 
 const rows: TaskRow[] = [
   { id: "a", group: "a", kind: "group" },
@@ -79,5 +79,18 @@ describe("task selection after refresh", () => {
   });
   it("clears selection when no rows remain", () => {
     expect(reconcileTaskSelection([], rows[1], 1)).toBe(-1);
+  });
+});
+
+describe("Ctrl+arrow group jumps", () => {
+  it("lands on the first task of the next or previous group, clamped at the ends", () => {
+    expect(jumpGroup(rows, 2, 1, new Set())).toBe(4);
+    expect(jumpGroup(rows, 4, -1, new Set())).toBe(1);
+    expect(jumpGroup(rows, 4, 1, new Set())).toBe(4);
+  });
+  it("enters an open header's own group and stops on a collapsed header", () => {
+    expect(jumpGroup(rows, 0, 1, new Set())).toBe(1);
+    const folded: TaskRow[] = [...rows.slice(0, 3), rows[3]];
+    expect(jumpGroup(folded, 1, 1, new Set(["b"]))).toBe(3);
   });
 });
