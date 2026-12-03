@@ -559,7 +559,16 @@ tasks in quotes and code blocks are not gathered.
   today follows, so a mistaken completion can be undone.
 - **Rows:** checkbox, text, then in `--font-size-sm` muted the priority (when not normal), a repeat
   icon (tooltip with the rule), the date (Today, Tomorrow, a weekday within a week, else day and
-  month) and the note's title, which opens it in Notes. On hover or focus a pencil opens "Edit task".
+  month) and the note's title, which opens it in Notes. Lines separate groups only, never tasks
+  within a group. On hover or selection a pencil opens "Edit task".
+- **Keyboard:** one tree selection covers group headers and visible tasks, with accent focus and
+  automatic scrolling. From quick-add, ↓ enters the list (while choosing a field value or using
+  Ctrl+Space, arrows navigate suggestions instead); Esc or ↑ at the first row returns to quick-add.
+  ↑/↓ move one row, Home/End go to the first/last, PgUp/PgDn move a visible page. ← collapses a
+  header or selects the task's header; → expands a header, then enters it. Space completes/reopens
+  a task; Enter edits it. Either toggles a selected header. Ctrl+Enter opens the task's note.
+  Selection follows a task when its group changes and falls back to a header or nearby row when
+  removed or hidden. The dialog returns focus to the list after Save or Cancel.
 - **Edit task:** an in-panel dialog with the text, Due, Scheduled and Start (typed as tomorrow, fri,
   +3d or a date, in English or the interface language, shown back as a label; an unreadable date
   disables Save), Repeat (text with a menu of common rules; an unreadable rule is flagged) and
