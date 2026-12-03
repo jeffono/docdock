@@ -118,8 +118,7 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
 ## Top bars
 
 - **Top bar:** subtle Notes, Tasks, Scratchpad, Clipboard and Browser tabs (`Notes | Tasks | Scratchpad |
-  Clipboard | Browser`; `"Scratchpad"` and `"Clipboard"` keep their English names in pt-BR), then, in Browser,
-  back/forward and the Reader view toggle (an open book, pressed while reading), then the
+  Clipboard | Browser`; `"Scratchpad"` and `"Clipboard"` keep their English names in pt-BR), then the
   Preferences gear (Ctrl+,) and the panel pin (Ctrl+Shift+D), filled when active and 12% smaller
   than other icons. No app name or page title. Ctrl+Tab / Ctrl+Shift+Tab cycle tabs anywhere in
   the panel, including editors and the web page. When enabled in Preferences, rolling the mouse
@@ -136,7 +135,7 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
   spaces, a quiet switcher left of the field shows the active space's name (cut with an ellipsis)
   and a chevron; it opens a menu of the spaces in their order, the active one checked, each with its
   Alt+1…9 shortcut. Choosing one leaves the editor through its save guard, as choosing a folder does. Until the switch ends, the list stays as it was but takes no input, and the switch waits for what is under way (a delete, a move, a held drag is cancelled); nothing new opens meanwhile. A space visited earlier in the session shows its list, folders and pinned items at once, then updates the notes changed meanwhile; the first visit after startup lists it from disk. In Browser a quiet shield sits
-  left of the address field, its icon at the bar's content edge.
+  left of the address field, its icon at the bar's content edge, with compact horizontal spacing.
 - **Shield:** shield means content blocking on, shield-off allowed. One click toggles the whole
   registrable site and reloads the page, without a popover. The tooltip names the site and state.
   Hidden without an HTTP(S) page, disabled while saving.
@@ -820,6 +819,11 @@ writing history to disk.
 
 - **Start:** Browser starts with a short hint and the field focused; switching tabs keeps the page and
   history.
+- **Address controls:** the reader toggle sits inside the address field at its right end, with a
+  compact lines-of-text icon, accented and pressed while reading. The clear button sits immediately
+  before it, with space reserved for both controls. Back and Forward sit together without an extra gap
+  between them, between the address field and the "+" action; their disabled states and keyboard
+  shortcuts stay the same.
 - **Context menu:** the page keeps only editing items and back/forward/reload, then, after a
   separator, "Capture visible area" and "Capture full page", also on a link, image or selection. They
   are disabled without the notes folder, while the page is unavailable or loading, in the reader view,

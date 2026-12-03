@@ -262,6 +262,12 @@ import { loadSpaces, spaces } from "./spaces-store";
 let {
   browser = false,
   pageUrl = "",
+  canGoBack = false,
+  canGoForward = false,
+  readerDisabled = true,
+  onback,
+  onforward,
+  onreader,
   inactive = false,
   article = $bindable(null),
   beforeChoose,
@@ -271,6 +277,12 @@ let {
 }: {
   browser?: boolean;
   pageUrl?: string;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  readerDisabled?: boolean;
+  onback: () => void;
+  onforward: () => void;
+  onreader: () => void;
   inactive?: boolean;
   /** The reader view's article, shown instead of the page while set. */
   article?: PageArticle | null;
@@ -4743,7 +4755,7 @@ onMount(() => {
 <section hidden={inactive} inert={switching} aria-label={t("notes.label")}>
     <div class="tools" bind:this={tools} onkeydowncapture={barKey} oninput={typed} role="presentation">
       {#if browser}<Shield url={pageUrl} onerror={(message) => { error = message; }} />{:else}<SpaceSwitcher bind:this={switcher} onswitch={(id) => void switchSpace(id)} />{/if}
-      <div class="search-field" class:has-filter={!browser && ready}>
+      <div class="search-field" class:has-filter={!browser && ready} class:has-reader={browser}>
         <TextField
           value={inputQuery}
           oninput={(event) => {
@@ -4768,6 +4780,11 @@ onMount(() => {
           placeholder={t("notes.searchPlaceholder")}
         />
         <ClearSearchButton visible={inputQuery.length > 0} onclick={clearQuery} />
+        {#if browser}
+          <div class="reader-toggle">
+            <IconButton quiet icon="text" label={t("web.reader")} pressed={article !== null} accent={article !== null} disabled={readerDisabled} onclick={onreader} />
+          </div>
+        {/if}
         {#if !browser && ready}
           <button
             type="button"
@@ -4801,6 +4818,12 @@ onMount(() => {
       </div>
       {#if dragIn}
         <div class="new-note-drop" class:active={dropZone === "new"}><Icon name="plus" />{t("drop.newNote")}</div>
+      {/if}
+      {#if browser}
+        <div class="browser-history">
+          <IconButton quiet icon="arrowLeft" label={t("web.back")} disabled={!canGoBack} onclick={onback} />
+          <IconButton quiet icon="arrowRight" label={t("web.forward")} disabled={!canGoForward} onclick={onforward} />
+        </div>
       {/if}
       <IconButton quiet icon="plus" label={t(browser ? "web.saveNote" : "notes.create")} disabled={!ready || (browser && (!pageUrl || pageUnavailable || savingPage || capturing))} onclick={() => browser ? savePage() : create(creationText(query))} />
       <!-- In the bar, the put-away notice takes no height of its own and never moves the list. -->
@@ -5324,12 +5347,31 @@ onMount(() => {
     padding-right: calc(var(--size-control) + var(--space-1));
   }
 
-  .search-field.has-filter :global(.clear) {
+  .search-field.has-filter :global(.clear),
+  .search-field.has-reader :global(.clear) {
     right: var(--size-control);
   }
 
-  .search-field.has-filter :global(input) {
+  .search-field.has-filter :global(input),
+  .search-field.has-reader :global(input) {
     padding-right: calc(var(--size-control) * 2 + var(--space-1));
+  }
+
+  .reader-toggle {
+    position: absolute;
+    right: var(--space-1);
+    display: flex;
+    --size-icon: var(--font-size-sm);
+  }
+
+  .reader-toggle :global(button) {
+    width: calc(var(--size-control) - var(--space-1));
+    height: calc(var(--size-control) - var(--space-1));
+  }
+
+  .browser-history {
+    display: flex;
+    gap: 0;
   }
 
   .filter-button {
