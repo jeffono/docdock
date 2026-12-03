@@ -17,6 +17,7 @@ import {
   priorityLabel,
   valueLabel,
 } from "./labels";
+import { navigateTasks, reconcileTaskSelection, type TaskRow } from "./navigation";
 import { loadTaskPreferences, setTaskPreferences, taskPreferences } from "./preferences-store";
 import {
   filterTasks,
@@ -89,6 +90,12 @@ let viewMenu: Menu;
 let viewButton = $state<HTMLButtonElement>();
 let viewOpen = $state(false);
 let dialog: TaskDialog;
+let list: HTMLDivElement;
+let selected = $state<TaskRow | null>(null);
+let selectedIndex = $state(0);
+const treeId = $props.id();
+const taskId = (group: string, task: ListedTask) =>
+  JSON.stringify([group, task.path, task.ordinal]);
 
 const preferences = $derived($taskPreferences ?? defaults);
 const key = (task: ListedTask) => `${task.path}\n${task.ordinal}\n${task.raw}`;
@@ -100,6 +107,40 @@ const doneToday = $derived(
   matching.filter((task) => task.status === "done" && task.done === today),
 );
 const empty = $derived(groups.length === 0 && doneToday.length === 0);
+const viewGroups = $derived([
+  ...groups.map((group) => ({
+    id: `${group.kind}:${group.key}`,
+    label: groupLabel(group),
+    tasks: group.tasks,
+  })),
+  ...(doneToday.length ? [{ id: "done", label: t("tasks.doneToday"), tasks: doneToday }] : []),
+]);
+const rows = $derived(
+  viewGroups.flatMap((group) => [
+    { id: group.id, group: group.id, kind: "group" as const },
+    ...(collapsed.has(group.id)
+      ? []
+      : group.tasks.map((task) => ({
+          id: taskId(group.id, task),
+          group: group.id,
+          kind: "task" as const,
+          taskId: JSON.stringify([task.path, task.ordinal]),
+          task,
+        }))),
+  ]),
+);
+const currentIndex = $derived(reconcileTaskSelection(rows, selected, selectedIndex));
+const current = $derived(rows[currentIndex]);
+$effect(() => {
+  selected = current ?? null;
+  selectedIndex = currentIndex;
+});
+$effect(() => {
+  void current;
+  if (list && document.activeElement === list) {
+    void tick().then(() => activeRow()?.scrollIntoView({ block: "nearest" }));
+  }
+});
 const catalog = $derived(localized(taskSuggestions(today), today));
 const preview = $derived(previewQuickAdd(query, today));
 
@@ -232,6 +273,22 @@ function track() {
 
 function onkeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
+  if (
+    event.key === "ArrowDown" &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    rows.length &&
+    !(items.length && (asked || token.text.includes(":")))
+  ) {
+    if (rows.length) {
+      event.preventDefault();
+      list?.focus();
+      activeRow()?.scrollIntoView({ block: "nearest" });
+    }
+    return;
+  }
   if (event.ctrlKey && event.key === " ") {
     event.preventDefault();
     asked = true;
@@ -301,6 +358,71 @@ function toggleGroup(id: string) {
   collapsed = next;
 }
 
+function activeRow() {
+  const row = document.getElementById(`${treeId}-row-${currentIndex}`);
+  return current?.kind === "group" ? (row?.querySelector("h2") ?? null) : row;
+}
+
+function choose(id: string) {
+  const index = rows.findIndex((row) => row.id === id);
+  if (index < 0) return;
+  selected = rows[index];
+  selectedIndex = index;
+}
+
+function listKey(event: KeyboardEvent) {
+  if (
+    event.isComposing ||
+    event.defaultPrevented ||
+    dialog?.isOpen() ||
+    event.altKey ||
+    event.metaKey ||
+    event.shiftKey
+  )
+    return;
+  if (event.ctrlKey) {
+    if (event.key === "Enter" && current && "task" in current) {
+      event.preventDefault();
+      event.stopPropagation();
+      onopen(current.task.path);
+    }
+    return;
+  }
+  // Pointer actions select their row; navigation brings focus back to the tree.
+  const elements = [...list.querySelectorAll<HTMLElement>("[data-task-row]")];
+  const inPage = elements.filter((row) => {
+    const bounds = row.getBoundingClientRect();
+    const viewport = list.getBoundingClientRect();
+    return bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+  }).length;
+  const move = navigateTasks(rows, currentIndex, event.key, collapsed, inPage - 1);
+  if (move) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (move.index < 0) {
+      input?.focus();
+      return;
+    }
+    if (move.collapse !== undefined && current && collapsed.has(current.group) !== move.collapse)
+      toggleGroup(current.group);
+    selected = rows[move.index];
+    selectedIndex = move.index;
+    list.focus({ preventScroll: true });
+    void tick().then(() => activeRow()?.scrollIntoView({ block: "nearest" }));
+    return;
+  }
+  if ((event.key === "Enter" || event.key === " ") && current) {
+    event.preventDefault();
+    event.stopPropagation();
+    list.focus({ preventScroll: true });
+    if (current.kind === "group") toggleGroup(current.group);
+    else if ("task" in current) {
+      if (event.key === " ") void toggle(current.task);
+      else void edit(current.task, activeRow());
+    }
+  }
+}
+
 /** The date a task is listed by, and what it is. */
 function when(task: ListedTask): { label: string; title: string } | null {
   if (task.due)
@@ -316,11 +438,16 @@ function when(task: ListedTask): { label: string; title: string } | null {
 }
 </script>
 
-{#snippet row(task: ListedTask)}
+{#snippet row(task: ListedTask, group: string)}
   {@const checked = toggled.get(key(task)) ?? task.status === "done"}
   {@const date = when(task)}
-  <li class:checked>
+  <li class:checked class:selected={current?.id === taskId(group, task)}
+    role="treeitem" aria-selected={current?.id === taskId(group, task)} aria-checked={checked}
+    aria-label={task.description} id={`${treeId}-row-${rows.findIndex((row) => row.id === taskId(group, task))}`}
+    data-task-row={rows.findIndex((row) => row.id === taskId(group, task))}>
+
     <input
+      tabindex="-1"
       type="checkbox"
       {checked}
       disabled={toggled.has(key(task))}
@@ -328,12 +455,12 @@ function when(task: ListedTask): { label: string; title: string } | null {
       onchange={(event) => { event.currentTarget.checked = checked; void toggle(task); }}
     />
     <span class="text">{task.description}</span>
-    <span class="actions"><IconButton quiet icon="pencil" label={t("tasks.edit", { task: task.description })} onclick={() => void edit(task, document.activeElement?.closest("li") ?? null)} /></span>
+    <span class="actions"><IconButton tabindex={-1} quiet icon="pencil" label={t("tasks.edit", { task: task.description })} onclick={() => void edit(task, document.activeElement?.closest("li") ?? null)} /></span>
     <span class="meta">
       {#if task.priority !== "none"}<span class="priority">{priorityLabel(task.priority)}</span>{/if}
       {#if task.recurrence}<span class="repeat" title={t("tasks.repeats", { rule: task.recurrence })}><Icon name="repeat" /></span>{/if}
       {#if date}<span class="date" title={date.title}>{date.label}</span>{/if}
-      {#if preferences.grouping !== "note"}<button type="button" class="note" title={t("tasks.open", { note: task.title })} onclick={() => onopen(task.path)}>{task.title}</button>{/if}
+      {#if preferences.grouping !== "note"}<button type="button" class="note" tabindex="-1" title={t("tasks.open", { note: task.title })} onclick={() => onopen(task.path)}>{task.title}</button>{/if}
     </span>
   </li>
 {/snippet}
@@ -397,25 +524,40 @@ function when(task: ListedTask): { label: string; title: string } | null {
     </button>
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <div class="list" role="region" aria-label={t("tasks.list")}>
+  <div class="list" bind:this={list} role="tree" tabindex={rows.length ? 0 : -1} aria-label={t("tasks.list")}
+    aria-activedescendant={current ? `${treeId}-row-${currentIndex}` : undefined} onkeydown={listKey}
+    onfocus={(event) => { if (event.target === list) activeRow()?.scrollIntoView({ block: "nearest" }); }}
+    onclick={(event) => {
+      const target = event.target instanceof Element ? event.target.closest("[data-task-row]") : null;
+      if (target instanceof HTMLElement) {
+        const index = Number(target.dataset.taskRow);
+        if (rows[index]) choose(rows[index].id);
+      }
+    }}>
+
     {#if !shown}
       <p class="empty">{t("tasks.unavailable")}</p>
     {:else if empty}
       <p class="empty">{t(query.trim() && all.length ? "tasks.noMatches" : "tasks.empty")}</p>
     {:else}
-      {#each [...groups.map((group) => ({ id: `${group.kind}:${group.key}`, label: groupLabel(group), tasks: group.tasks })), ...(doneToday.length ? [{ id: "done", label: t("tasks.doneToday"), tasks: doneToday }] : [])] as group (group.id)}
+      {#each viewGroups as group (group.id)}
         {@const closed = collapsed.has(group.id)}
-        <h2>
-          <button class="group" aria-expanded={!closed} title={t(closed ? "tasks.expand" : "tasks.collapse", { group: group.label })} onclick={() => toggleGroup(group.id)}>
+        <div class="task-group" role="treeitem" aria-expanded={!closed}
+          aria-selected={current?.id === group.id} aria-label={group.label}
+          id={`${treeId}-row-${rows.findIndex((row) => row.id === group.id)}`}>
+        <h2 class:selected={current?.id === group.id} data-task-row={rows.findIndex((row) => row.id === group.id)}>
+
+          <button tabindex="-1" class="group" aria-expanded={!closed} title={t(closed ? "tasks.expand" : "tasks.collapse", { group: group.label })} onclick={() => toggleGroup(group.id)}>
             <Icon name={closed ? "chevronRight" : "chevronDown"} /><span>{group.label}</span><small>{group.tasks.length}</small>
           </button>
-          {#if preferences.grouping === "note" && group.id.startsWith("note:")}<button type="button" class="note" title={t("tasks.open", { note: group.label })} onclick={() => onopen(group.tasks[0].path)}><Icon name="arrowRight" /></button>{/if}
+          {#if preferences.grouping === "note" && group.id.startsWith("note:")}<button type="button" class="note" tabindex="-1" title={t("tasks.open", { note: group.label })} onclick={() => onopen(group.tasks[0].path)}><Icon name="arrowRight" /></button>{/if}
         </h2>
         {#if !closed}
-          <ul>
-            {#each group.tasks as task (key(task))}{@render row(task)}{/each}
+          <ul role="group">
+            {#each group.tasks as task (key(task))}{@render row(task, group.id)}{/each}
           </ul>
         {/if}
+        </div>
       {/each}
     {/if}
   </div>
@@ -539,8 +681,16 @@ function when(task: ListedTask): { label: string; title: string } | null {
     grid-template-columns: auto 1fr;
     column-gap: var(--space-2);
     padding: var(--space-1) var(--panel-inset-right) var(--space-1) var(--panel-inset-left);
-    border-bottom: 1px solid var(--color-line);
     line-height: var(--line-height-tight);
+  }
+
+  .task-group + .task-group { border-top: 1px solid var(--color-line); }
+
+  .list:focus-visible { outline: none; }
+  li.selected, h2.selected { background: var(--color-selected); color: var(--color-accent); }
+  .list:focus-visible li.selected, .list:focus-visible h2.selected {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
   }
 
   li:hover {
@@ -662,6 +812,7 @@ function when(task: ListedTask): { label: string; title: string } | null {
     opacity: 0;
   }
 
+  li.selected .actions,
   li:hover .actions,
   .actions:focus-within {
     opacity: 1;

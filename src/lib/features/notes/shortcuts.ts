@@ -30,6 +30,17 @@ export const panelShortcuts: [string, MessageKey][] = [
   ["Esc", "shortcut.escape"],
 ];
 
+export const taskShortcuts: [string, MessageKey][] = [
+  ["↓ / Esc", "shortcut.tasks.list"],
+  ["↑ / ↓ / Home / End", "shortcut.tasks.move"],
+  ["PgUp / PgDn", "shortcut.tasks.page"],
+  ["← / →", "shortcut.tasks.groups"],
+  ["Space", "shortcut.tasks.complete"],
+  ["Enter", "shortcut.tasks.edit"],
+  ["Ctrl+Enter", "shortcut.tasks.note"],
+  ["Ctrl+Space", "shortcut.tasks.suggest"],
+];
+
 export const editorShortcuts: { key: string; description: MessageKey; level?: number }[] = [
   ...formattingShortcuts.map(({ key, description, level }) => ({
     key: (key ?? "").replaceAll("-", "+").replace(/\b[a-z]\b/g, (key) => key.toUpperCase()),

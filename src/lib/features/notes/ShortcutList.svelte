@@ -1,11 +1,13 @@
 <script lang="ts">
 import { t } from "../../i18n";
 import { activation } from "../preferences/activation.svelte";
-import { editorShortcuts, panelShortcuts } from "./shortcuts";
+import { editorShortcuts, panelShortcuts, taskShortcuts } from "./shortcuts";
 </script>
 
 <h3>{t("preferences.panelKeys")}</h3>
 <dl><div><dt>{activation.shortcut ?? t("preferences.activationNone")}</dt><dd>{t("shortcut.global")}</dd></div>{#each panelShortcuts as [key, description]}<div><dt>{key}</dt><dd>{t(description)}</dd></div>{/each}<div><dt>{t("link.gestures")}</dt><dd>{t("link.openBrowser")}</dd></div></dl>
+<h3>{t("tasks.label")}</h3>
+<dl>{#each taskShortcuts as [key, description]}<div><dt>{key}</dt><dd>{t(description)}</dd></div>{/each}</dl>
 <h3>{t("preferences.editorKeys")}</h3>
 <dl>{#each editorShortcuts as { key, description, level }}<div><dt>{key}</dt><dd>{t(description, { level })}</dd></div>{/each}</dl>
 
