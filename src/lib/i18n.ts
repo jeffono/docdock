@@ -139,6 +139,8 @@ const en = {
     "{failed} is unavailable, probably taken by another app; {shortcut} opens the panel instead. Change it in Preferences > Shortcuts.",
   "notice.activationNone":
     "{failed} is unavailable, probably taken by another app, and no shortcut opens the panel. Choose another in Preferences > Shortcuts.",
+  "shortcut.search": "Search shortcuts",
+  "shortcut.noMatches": "No shortcuts match your search.",
   "shortcut.global": "Open panel and focus search; press again in search to close",
   "shortcut.mode": "Switch Notes / Scratchpad / Clipboard / Browser",
   "shortcut.preferences": "Open / close Preferences",
@@ -827,6 +829,8 @@ const ptBR: Record<MessageKey, string> = {
     "{failed} está indisponível, provavelmente em uso por outro app; {shortcut} abre o painel no lugar. Altere em Preferências > Atalhos.",
   "notice.activationNone":
     "{failed} está indisponível, provavelmente em uso por outro app, e nenhum atalho abre o painel. Escolha outro em Preferências > Atalhos.",
+  "shortcut.search": "Buscar atalhos",
+  "shortcut.noMatches": "Nenhum atalho corresponde à busca.",
   "shortcut.global": "Abrir painel e focar busca; pressionar na busca para fechar",
   "shortcut.mode": "Alternar Notas / Scratchpad / Clipboard / Navegador",
   "shortcut.preferences": "Abrir / fechar Preferências",

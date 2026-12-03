@@ -880,7 +880,9 @@ tab label.
   dismissible notice under the top bar names both. Below, the same key list as the Ctrl+/ sheet.
 - **Shortcut sheet:** Ctrl+/ anywhere in Notes opens a quiet, scrollable dialog with surface and line
   tokens, no shadow or dimming. Focus stays inside; Esc, Ctrl+/ or close restores the previous focus,
-  including the editor cursor.
+  including the editor cursor. Opening focuses the search field and clears its previous query. The
+  sheet and Preferences key list filter keys and translated descriptions as typed, ignoring case
+  and accents. Sections without matches disappear; no matches shows a muted message.
 - **Trash:** a muted paragraph says items the Recycle Bin cannot take stay 30 days inside the notes
   folder (encrypted in a vault) and synced with it. Rows newest first: the name and, muted below, its
   folder ("Notes folder" for the root) and relative deletion date (full date on hover), with Restore,

@@ -5,6 +5,7 @@ import ShortcutList from "./ShortcutList.svelte";
 
 const id = $props.id();
 let dialog: HTMLDialogElement;
+let list: ShortcutList;
 let previous: HTMLElement | null = null;
 
 export function isOpen() {
@@ -32,13 +33,14 @@ export function shortcut(event: KeyboardEvent) {
     previous =
       event.composedPath().find((node): node is HTMLElement => node instanceof HTMLElement) ?? null;
     dialog.showModal();
+    list.focusSearch();
   }
 }
 </script>
 
 <dialog bind:this={dialog} aria-labelledby={id} aria-modal="true" oncancel={(event) => { event.preventDefault(); close(); }}>
   <header><h2 {id}>{t("preferences.shortcuts")}</h2><IconButton icon="x" quiet label={t("search.close")} onclick={close} /></header>
-  <div class="content"><ShortcutList /></div>
+  <div class="content"><ShortcutList bind:this={list} /></div>
 </dialog>
 
 <style>
