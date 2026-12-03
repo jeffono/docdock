@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, tick, untrack } from "svelte";
+import "../../ui/suggestions.css";
 import { cubicOut } from "svelte/easing";
 import { dateTime, errorText, t } from "../../i18n";
 import {
@@ -4772,7 +4773,7 @@ onMount(() => {
 {/snippet}
 
 <section hidden={inactive} inert={switching} aria-label={t("notes.label")}>
-    <div class="tools" bind:this={tools} onkeydowncapture={barKey} oninput={typed} role="presentation">
+    <div class="tools suggestion-anchor" bind:this={tools} onkeydowncapture={barKey} oninput={typed} role="presentation">
       {#if browser}<Shield url={pageUrl} onerror={(message) => { error = message; }} />{:else}<SpaceSwitcher bind:this={switcher} onswitch={(id) => void switchSpace(id)} />{/if}
       <div class="search-field" class:has-filter={!browser && ready} class:has-reader={browser}>
         <TextField
@@ -4849,44 +4850,44 @@ onMount(() => {
       {#if !browser && ready && listing.skipped.length > 0 && !skippedOpen}
         <span class="skipped-toggle"><IconButton quiet icon="alert" label={t("skipped.show")} onclick={() => showSkipped(true)} /></span>
       {/if}
+    {#if completionItems.length}
+      {@const kind = completionContext?.kind ?? "tag"}
+      <div
+        class="suggestion-surface suggestion-popover"
+        id="query-completion"
+        role="listbox"
+        aria-label={t(
+          kind === "date"
+            ? "notes.dateCompletion"
+            : kind === "tag"
+              ? "notes.tagCompletion"
+              : "filter.completion",
+        )}
+      >
+        {#each completionItems as value, index (kind + ":" + value)}
+          <button id={"query-" + kind + "-" + index} role="option" aria-selected={completionSelection === index} class="suggestion" class:selected={completionSelection === index} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => acceptCompletion(value)}
+            {@attach (element) => { if (completionSelection === index) element.scrollIntoView({ block: "nearest" }); }}>
+            {#if kind === "date"}
+              <span>{dateLabel(value)}</span>
+            {:else if kind === "is" || kind === "has"}
+              <span>{completionToken(kind, value)}</span>
+              <small class="hint">{t(kind === "is" ? "filter.links" : "filter.galleries")}</small>
+            {:else}
+              <span>{completionToken("tag", value)}</span>
+            {/if}
+          </button>
+        {/each}
+      </div>
+    {/if}
+    {#if browser && addressEditing && shownWebItems.length}
+      <div class="suggestion-surface suggestion-popover" bind:this={suggestionsElement}>
+        {#each shownWebItems as entry (entry.key)}
+          {@render webSuggestion(entry, false, true)}
+        {/each}
+      </div>
+    {/if}
     </div>
-  {#if completionItems.length}
-    {@const kind = completionContext?.kind ?? "tag"}
-    <div
-      class="web-suggestions"
-      id="query-completion"
-      role="listbox"
-      aria-label={t(
-        kind === "date"
-          ? "notes.dateCompletion"
-          : kind === "tag"
-            ? "notes.tagCompletion"
-            : "filter.completion",
-      )}
-    >
-      {#each completionItems as value, index (kind + ":" + value)}
-        <button id={"query-" + kind + "-" + index} role="option" aria-selected={completionSelection === index} class="suggestion" class:selected={completionSelection === index} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => acceptCompletion(value)}
-          {@attach (element) => { if (completionSelection === index) element.scrollIntoView({ block: "nearest" }); }}>
-          {#if kind === "date"}
-            <span>{dateLabel(value)}</span>
-          {:else if kind === "is" || kind === "has"}
-            <span>{completionToken(kind, value)}</span>
-            <small class="hint">{t(kind === "is" ? "filter.links" : "filter.galleries")}</small>
-          {:else}
-            <span>{completionToken("tag", value)}</span>
-          {/if}
-        </button>
-      {/each}
-    </div>
-  {/if}
   <Permission shown={browser} bind:element={permissionElement} onerror={(message) => { error = message; }} />
-  {#if browser && addressEditing && shownWebItems.length}
-    <div class="web-suggestions" bind:this={suggestionsElement}>
-      {#each shownWebItems as entry (entry.key)}
-        {@render webSuggestion(entry, false, true)}
-      {/each}
-    </div>
-  {/if}
   <p class="announce" aria-live="polite">{announced}</p>
   {#if browser && error}<p class="error" role="alert" bind:this={webErrorElement}>{error}</p>{/if}
   {#if browser && !pageUrl}<div class="empty"><p>{t("web.empty")}</p></div>{/if}
@@ -5149,17 +5150,6 @@ onMount(() => {
     .folder-label, .folder-label::before { transition: none; }
   }
 
-  .web-suggestions {
-    position: absolute;
-    z-index: 1;
-    top: var(--size-bar);
-    left: var(--space-1);
-    right: var(--space-1);
-    background: var(--color-surface);
-    border-bottom: 1px solid var(--color-line);
-    max-height: 40vh;
-    overflow-y: auto;
-  }
   .content {
     display: contents;
   }
@@ -5267,6 +5257,11 @@ onMount(() => {
     font: inherit;
     font-size: var(--font-size-sm);
     text-align: left;
+  }
+  :global(.suggestion-popover) .suggestion {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: transparent;
   }
   .suggestion.selected { background: var(--color-selected); }
   /* Web actions after the notes read as one more list section, with note row geometry. */
