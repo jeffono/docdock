@@ -274,20 +274,17 @@ function track() {
 
 function onkeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
+  const plain = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
+  // ↓ walks the suggestions first and enters the task list past the last one.
   if (
+    plain &&
     event.key === "ArrowDown" &&
-    !event.ctrlKey &&
-    !event.altKey &&
-    !event.metaKey &&
-    !event.shiftKey &&
     rows.length &&
-    !(items.length && (asked || token.text.includes(":")))
+    (!items.length || selection === items.length - 1)
   ) {
-    if (rows.length) {
-      event.preventDefault();
-      list?.focus();
-      activeRow()?.scrollIntoView({ block: "nearest" });
-    }
+    event.preventDefault();
+    list?.focus();
+    activeRow()?.scrollIntoView({ block: "nearest" });
     return;
   }
   if (event.ctrlKey && event.key === " ") {
@@ -296,7 +293,7 @@ function onkeydown(event: KeyboardEvent) {
     dismissed = false;
     return;
   }
-  if (items.length && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+  if (items.length && plain) {
     if (["ArrowDown", "ArrowUp"].includes(event.key)) {
       event.preventDefault();
       selection = (selection + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
@@ -687,6 +684,8 @@ function when(task: ListedTask): { label: string; title: string } | null {
     line-height: var(--line-height-tight);
   }
 
+  /* Keeps a selected row off the separator between groups. */
+  .task-group { padding-block: var(--space-1); }
   .task-group + .task-group { border-top: 1px solid var(--color-line); }
 
   li, h2 {
