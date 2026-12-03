@@ -12,6 +12,7 @@ import {
   parseQuery,
   queryCompletion,
   setDateFilter,
+  taggedCreation,
   tagToken,
   toggleFilterToken,
 } from "./query";
@@ -173,4 +174,13 @@ test("filter helpers toggle, replace dates, detect active filters and clear clea
 test("removing a filter preserves internal whitespace in remaining quoted tags", () => {
   expect(toggleFilterToken('#"a  b" is:link', "is", "link")).toBe('#"a  b"');
   expect(setDateFilter('#"a  b"   date:today   budget', null)).toBe('#"a  b" budget');
+});
+
+// Catches the unified dropdown offering a tagless filter (an empty untitled note) or a plain query.
+test("only filter queries with tags offer creating a tagged note", () => {
+  expect(taggedCreation("recipe #idea #idea")).toEqual({ text: "recipe", tags: ["idea"] });
+  expect(taggedCreation("#idea")).toEqual({ text: "", tags: ["idea"] });
+  expect(taggedCreation("date:2025")).toBeNull();
+  expect(taggedCreation("#")).toBeNull();
+  expect(taggedCreation("plain words")).toBeNull();
 });

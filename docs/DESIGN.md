@@ -187,7 +187,10 @@ notes differ only in section and starting state.
   `_archived/` (see "Archiving"), except pinned ones. A "Create “…”" suggestion,
   floating under the bar with its Ctrl+↵ hint and never moving the list, appears when no visible
   title matches exactly; the first match is selected, so Enter expands it and Ctrl+Enter or ↑ reaches
-  Create. Moving the selection into the list puts the suggestion away until ↑ returns to it.
+  Create. Moving the selection into the list puts the suggestion away until ↑ returns to it. A
+  filter query with tags never adds that list item (Enter on an empty filter creates nothing) but
+  offers "Create note with #tag" as the last entry of the same dropdown, after tag, date and filter
+  completions, reachable with the arrows.
 - **Dates:** cards display the effective modification date, with its full local date and time on
   hover. Ordering and date groups use frontmatter dates with filesystem fallback as specified in
   [0015](decisions/0015-frontmatter-timestamps.md). Reading never changes dates. Leaving a changed

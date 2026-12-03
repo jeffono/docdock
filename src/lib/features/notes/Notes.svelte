@@ -243,6 +243,7 @@ import {
   noteSuggestionQuery,
   queryCompletion,
   setDateFilter,
+  taggedCreation,
   toggleFilterToken,
 } from "./query";
 import { datePresets } from "./query-date";
@@ -1021,13 +1022,35 @@ const active = $derived(
     : barDefault(inputQuery, browser, ready ? defaultKey(model, query) : "", shownWebItems),
 );
 
+/**
+ * What Ctrl+Enter would create. A filter query never offers the list's Create row (Enter on an empty
+ * filter must not make a note), but with tags it still offers creating a note carrying them.
+ */
+const creation = $derived.by((): { text: string; label: string } | null => {
+  if (browser || !ready || intent !== null) return null;
+  if (model.create !== null)
+    return { text: model.create, label: t("list.create", { text: model.create }) };
+  const tagged = taggedCreation(query);
+  if (!tagged) return null;
+  const { text } = tagged;
+  const shown = tagged.tags.map((tag) => completionToken("tag", tag)).join(" ");
+  return {
+    text,
+    label: text
+      ? t("list.createTitledTagged", { text, tags: shown })
+      : t("list.createTagged", { tags: shown }),
+  };
+});
+/** The Create item closes the completion list, one past its last value. */
+const completionCount = $derived(
+  completionItems.length + (creation && completionItems.length ? 1 : 0),
+);
 const createOffered = $derived(
-  !browser &&
-    ready &&
-    intent === null &&
-    model.create !== null &&
-    completionItems.length === 0 &&
-    (active === "create" || !keys.includes(selection)),
+  creation !== null &&
+    (completionItems.length > 0 || active === "create" || !keys.includes(selection)),
+);
+const createSelected = $derived(
+  completionItems.length ? completionSelection === completionItems.length : active === "create",
 );
 
 const selectedGroup = $derived(listRows.find((row) => "group" in row && row.group.key === active));
@@ -4312,12 +4335,14 @@ function barKey(event: KeyboardEvent) {
       event.preventDefault();
       event.stopPropagation();
       if (event.key === "Escape") completionDismissed = true;
+      else if ((event.key === "Enter" || event.key === "Tab") && createSelected && creation)
+        void create(creation.text);
       else if (event.key === "Enter" || event.key === "Tab")
         void acceptCompletion(completionItems[completionSelection] ?? completionItems[0]);
       else
         completionSelection =
-          (completionSelection + (event.key === "ArrowDown" ? 1 : -1) + completionItems.length) %
-          completionItems.length;
+          (completionSelection + (event.key === "ArrowDown" ? 1 : -1) + completionCount) %
+          completionCount;
       return;
     }
   }
@@ -4804,7 +4829,7 @@ onMount(() => {
           aria-expanded={browser ? undefined : completionItems.length > 0}
           aria-autocomplete={browser ? undefined : "list"}
           role={browser ? undefined : "combobox"}
-          aria-activedescendant={completionItems.length ? "query-" + completionContext?.kind + "-" + completionSelection : undefined}
+          aria-activedescendant={completionItems.length ? (createSelected ? "query-create" : "query-" + completionContext?.kind + "-" + completionSelection) : undefined}
           aria-label={t(browser ? "web.address" : "notes.search")}
           placeholder={t("notes.searchPlaceholder")}
         />
@@ -4859,30 +4884,21 @@ onMount(() => {
       {#if !browser && ready && listing.skipped.length > 0 && !skippedOpen}
         <span class="skipped-toggle"><IconButton quiet icon="alert" label={t("skipped.show")} onclick={() => showSkipped(true)} /></span>
       {/if}
-    <!-- Offered while the query's default is chosen; navigating the list puts it away so it never hides
-      the selected row. -->
-    {#if createOffered}
-      {@const text = model.create ?? ""}
-      <div class="suggestion-surface suggestion-popover">
-        <button tabindex="-1" aria-current={active === "create" || undefined} class="suggestion create" class:selected={active === "create"} onpointerdown={(event) => event.preventDefault()} onclick={() => create(text)}>
-          <span class="create-label">{t("list.create", { text })}</span>
-          <small class="hint create-key" aria-hidden="true">Ctrl+<Icon name="cornerDownLeft" /></small>
-        </button>
-      </div>
-    {/if}
-    {#if completionItems.length}
+    <!-- Create is offered while the query's default is chosen, and always after completion values;
+      navigating the list puts it away so it never hides the selected row. -->
+    {#if completionItems.length || createOffered}
       {@const kind = completionContext?.kind ?? "tag"}
       <div
         class="suggestion-surface suggestion-popover"
         id="query-completion"
-        role="listbox"
-        aria-label={t(
+        role={completionItems.length ? "listbox" : undefined}
+        aria-label={completionItems.length ? t(
           kind === "date"
             ? "notes.dateCompletion"
             : kind === "tag"
               ? "notes.tagCompletion"
               : "filter.completion",
-        )}
+        ) : undefined}
       >
         {#each completionItems as value, index (kind + ":" + value)}
           <button id={"query-" + kind + "-" + index} role="option" aria-selected={completionSelection === index} class="suggestion" class:selected={completionSelection === index} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => acceptCompletion(value)}
@@ -4897,6 +4913,14 @@ onMount(() => {
             {/if}
           </button>
         {/each}
+        {#if creation && createOffered}
+          {@const made = creation}
+          <button id="query-create" role={completionItems.length ? "option" : undefined} aria-selected={completionItems.length ? createSelected : undefined} aria-current={!completionItems.length && createSelected ? true : undefined} class="suggestion create" class:selected={createSelected} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => create(made.text)}
+            {@attach (element) => { if (completionItems.length && createSelected) element.scrollIntoView({ block: "nearest" }); }}>
+            <span class="create-label">{made.label}</span>
+            <small class="hint create-key" aria-hidden="true">Ctrl+<Icon name="cornerDownLeft" /></small>
+          </button>
+        {/if}
       </div>
     {/if}
     {#if browser && addressEditing && shownWebItems.length}
