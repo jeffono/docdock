@@ -28,6 +28,7 @@ import {
   onPanelPinned,
   onPanelSearch,
   onPanelTabShape,
+  onSelectTab,
   onToggleMode,
   onWebState,
   onWebVisible,
@@ -49,6 +50,7 @@ import {
   createWheelStepper,
   isTabDrag,
   type PanelTab,
+  panelTabs,
   shortcutTab,
   stepTab,
   tabOverflow,
@@ -289,6 +291,11 @@ onMount(() => {
     }
   });
   const toggle = onToggleMode((step) => stepCurrentTab(step, true));
+  const select = onSelectTab((index) => {
+    const next = panelTabs[index];
+    if (next && !document.querySelector("dialog[open]"))
+      void action(switchTab(next, { shouldFocus: true }));
+  });
   // A post-it asked to act on its note, as its card menu does, or to edit it; the panel already
   // took focus unless the action needs none. One from a folder no longer chosen leaves the panel
   // as it is.
@@ -408,6 +415,7 @@ onMount(() => {
       state,
       visible,
       toggle,
+      select,
       hidden,
       search,
       noteAction,

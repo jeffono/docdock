@@ -53,6 +53,8 @@ enum Decision {
     Content,
     /// An app shortcut typed while the page has focus; the page never sees it.
     CycleMode { back: bool },
+    /// Ctrl+1…5 typed while the page has focus: the tab at that position (0-based).
+    SelectTab(u8),
 }
 
 fn decide(owner: Owner, keys: Keys) -> Decision {
@@ -64,6 +66,14 @@ fn decide(owner: Owner, keys: Keys) -> Decision {
     } = keys;
     if owner == Owner::Page && key == VK_TAB && ctrl && !alt {
         return Decision::CycleMode { back: shift };
+    }
+    if owner == Owner::Page && ctrl && !shift && !alt {
+        for (index, digit) in (b'1'..=b'5').enumerate() {
+            let numpad = VIRTUAL_KEY(VK_NUMPAD0.0 + 1 + index as u16);
+            if key == VIRTUAL_KEY(u16::from(digit)) || key == numpad {
+                return Decision::SelectTab(index as u8);
+            }
+        }
     }
     let digit_zero = VIRTUAL_KEY(u16::from(b'0'));
     let letter = |c: u8| key == VIRTUAL_KEY(u16::from(c));
@@ -301,6 +311,11 @@ pub fn filter(
                     let _ = app.emit_to("main", "panel-toggle-mode", if back { -1i8 } else { 1i8 });
                     Ok(())
                 }
+                Decision::SelectTab(index) => {
+                    args.SetHandled(true)?;
+                    let _ = app.emit_to("main", "panel-select-tab", index);
+                    Ok(())
+                }
             }
         }));
         let menu = ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
@@ -495,5 +510,24 @@ mod tests {
         );
         let alt_tab = Keys { alt: true, ..tab };
         assert_eq!(decide(Owner::Page, alt_tab), Decision::Content);
+    }
+
+    // Catches Ctrl+1…5 switching tabs everywhere except while a web page has focus.
+    #[test]
+    fn ctrl_digit_on_the_page_selects_a_tab() {
+        assert_eq!(decide(Owner::Page, ctrl(b'1')), Decision::SelectTab(0));
+        assert_eq!(decide(Owner::Page, ctrl(b'5')), Decision::SelectTab(4));
+        let numpad = Keys {
+            key: VIRTUAL_KEY(VK_NUMPAD0.0 + 2),
+            ..ctrl(0)
+        };
+        assert_eq!(decide(Owner::Page, numpad), Decision::SelectTab(1));
+        // AltGr arrives as Ctrl+Alt and types characters on many layouts.
+        let alt_gr = Keys {
+            alt: true,
+            ..ctrl(b'2')
+        };
+        assert_eq!(decide(Owner::Page, alt_gr), Decision::Content);
+        assert_eq!(decide(Owner::Page, ctrl(b'6')), Decision::Content);
     }
 }

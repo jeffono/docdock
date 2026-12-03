@@ -218,6 +218,10 @@ export const onWebVisible = (handler: (visible: boolean) => void) =>
 export const onToggleMode = (handler: (step: 1 | -1) => void) =>
   listen<number>("panel-toggle-mode", (event) => handler(event.payload < 0 ? -1 : 1));
 
+/** Ctrl+1…5 typed while a web page has focus: the 0-based position of the tab to show. */
+export const onSelectTab = (handler: (index: number) => void) =>
+  listen<number>("panel-select-tab", (event) => handler(event.payload));
+
 /**
  * `unavailable`: its drive, share or a folder above it is gone, as for a locked vault. `missing`: the
  * folder above it is there but the folder is not. Neither is ever created. `unrecognized`: a folder is
