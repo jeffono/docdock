@@ -102,7 +102,11 @@ import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import Menu from "../../ui/Menu.svelte";
 import Notice from "../../ui/Notice.svelte";
-import { clearsSearch } from "../../ui/search-clear";
+import {
+  clearsSearch,
+  clearsSearchOutsideField,
+  searchClearInEditable,
+} from "../../ui/search-clear";
 import TextField from "../../ui/TextField.svelte";
 import { normalizePath, openFloating } from "../floating/detach";
 import { imagePreview } from "../image-preview/preview";
@@ -4314,7 +4318,10 @@ function barKey(event: KeyboardEvent) {
     }
   }
   // The address always holds the page URL: Esc keeps reverting it or closing the panel.
-  if (clearsSearch(event, inputQuery, !browser && $escapeClearsSearch)) {
+  if (
+    !document.querySelector("dialog[open], [popover]:popover-open") &&
+    clearsSearch(event, inputQuery, !browser && $escapeClearsSearch)
+  ) {
     event.preventDefault();
     event.stopPropagation();
     clearQuery();
@@ -4361,6 +4368,18 @@ function shortcut(event: KeyboardEvent) {
   }
   const input = bar();
   const inBar = input !== undefined && input !== null && event.target === input;
+  if (
+    clearsSearchOutsideField(event, {
+      browser,
+      overlayOpen: !!document.querySelector("dialog[open], [popover]:popover-open"),
+      editable: searchClearInEditable(event),
+    })
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    clearQuery();
+    return;
+  }
   const field = !inBar && inField(event);
   const ctrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
   const key = event.key.toLowerCase();

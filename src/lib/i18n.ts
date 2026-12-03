@@ -174,7 +174,8 @@ const en = {
   "shortcut.space": "Switch to the space at that position",
   "search.clear": "Clear search (Ctrl+Backspace)",
   "preferences.escapeClearsSearch": "Esc also clears the search",
-  "shortcut.clearSearch": "Clear the Notes address/search or Clipboard search field",
+  "shortcut.clearSearch":
+    "Clear and focus Notes or Clipboard search (Browser: in the address field)",
   "shortcut.escape":
     "Clear search first when enabled; return from Preferences; leave editing, return to search or close panel",
   "shortcut.bold": "Toggle bold",
