@@ -70,6 +70,8 @@ struct Settings {
     record_frontmatter_dates: bool,
     #[serde(default, deserialize_with = "lenient")]
     note_search_suggestions: bool,
+    #[serde(default, deserialize_with = "lenient")]
+    escape_clears_search: bool,
     /// Side preview for unpinned closed notes: off, hover (default) or alt+hover.
     #[serde(default, deserialize_with = "lenient")]
     note_preview: NotePreviewMode,
@@ -150,6 +152,7 @@ impl Default for Settings {
             relative_dates: Default::default(),
             record_frontmatter_dates: true,
             note_search_suggestions: Default::default(),
+            escape_clears_search: false,
             note_preview: Default::default(),
             tab_wheel: Default::default(),
             task_format: Default::default(),
@@ -395,6 +398,12 @@ pub fn relative_dates(app: &AppHandle) -> Result<bool, Error> {
 }
 pub fn set_relative_dates(app: &AppHandle, enabled: bool) -> Result<(), Error> {
     update(app, |settings| settings.relative_dates = enabled)
+}
+pub fn search_escape_clears(app: &AppHandle) -> Result<bool, Error> {
+    Ok(load(&config(app)?).escape_clears_search)
+}
+pub fn set_search_escape_clears(app: &AppHandle, enabled: bool) -> Result<(), Error> {
+    update(app, |settings| settings.escape_clears_search = enabled)
 }
 pub fn note_search_suggestions(app: &AppHandle) -> Result<bool, Error> {
     Ok(load(&config(app)?).note_search_suggestions)
@@ -4911,6 +4920,7 @@ mod tests {
             ("relative_dates", flags),
             ("record_frontmatter_dates", flags),
             ("note_search_suggestions", flags),
+            ("escape_clears_search", flags),
             (
                 "note_preview",
                 &["null", "42", "{}", "true", r#""future-preview""#],
@@ -8379,6 +8389,25 @@ otes",
         assert_eq!(parsed.task_grouping, TaskGrouping::Date);
         assert_eq!(parsed.task_order, TaskOrder::Position);
         assert_eq!(Settings::default().task_format, TaskFormat::Emoji);
+    }
+
+    #[test]
+    fn escape_clears_search_defaults_off() {
+        let defaults: Settings = serde_json::from_str(r#"{}"#).unwrap();
+        assert!(!defaults.escape_clears_search);
+    }
+
+    #[test]
+    fn escape_clears_search_round_trip_preserves_other_settings() {
+        let mut settings: Settings =
+            serde_json::from_str(r#"{"spelling_off":true,"note_search_suggestions":true}"#)
+                .unwrap();
+        settings.escape_clears_search = true;
+        let saved = serde_json::to_string(&settings).unwrap();
+        let loaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(loaded.escape_clears_search);
+        assert!(loaded.note_search_suggestions);
+        assert!(loaded.spelling_off);
     }
 
     #[test]

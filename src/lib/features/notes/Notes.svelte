@@ -96,14 +96,17 @@ import {
   webSuggestions,
 } from "../../ipc";
 import Button from "../../ui/Button.svelte";
+import ClearSearchButton from "../../ui/ClearSearchButton.svelte";
 import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
 import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import Menu from "../../ui/Menu.svelte";
 import Notice from "../../ui/Notice.svelte";
+import { clearsSearch } from "../../ui/search-clear";
 import TextField from "../../ui/TextField.svelte";
 import { normalizePath, openFloating } from "../floating/detach";
 import { imagePreview } from "../image-preview/preview";
+import { escapeClearsSearch, loadEscapeClearsSearch } from "../preferences/search-clear-store";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { loadVault } from "../preferences/vault-store";
 import { taskPreferences } from "../tasks/preferences-store";
@@ -4007,6 +4010,23 @@ export function focusSearch() {
   });
 }
 
+/** Clearing follows typing through the editor save guard. */
+function clearQuery() {
+  if (browser) {
+    addressEditing = true;
+    address = "";
+  } else query = "";
+  noteSearchTyped = false;
+  completionCaret = null;
+  completionDismissed = true;
+  completionSelection = 0;
+  showingHistory = false;
+  selection = "";
+  preview.dismiss();
+  void leaveEditor();
+  bar()?.focus({ preventScroll: true });
+}
+
 /** Typing searches: the edited card is left the guarded way and stays expanded, reading. */
 function typed(event: Event) {
   updateCompletion(event);
@@ -4293,6 +4313,12 @@ function barKey(event: KeyboardEvent) {
       return;
     }
   }
+  if (clearsSearch(event, inputQuery, $escapeClearsSearch)) {
+    event.preventDefault();
+    event.stopPropagation();
+    clearQuery();
+    return;
+  }
   listKey(event, true);
 }
 
@@ -4453,6 +4479,7 @@ function shortcut(event: KeyboardEvent) {
 }
 
 onMount(() => {
+  void loadEscapeClearsSearch().catch(() => {});
   void loadNoteSearchSuggestions().catch(() => {});
   void loadNotePreviewMode().catch(() => {});
   // Refresh after midnight and after a suspended machine resumes, without remounting cards.
@@ -4739,6 +4766,7 @@ onMount(() => {
           aria-label={t(browser ? "web.address" : "notes.search")}
           placeholder={t("notes.searchPlaceholder")}
         />
+        <ClearSearchButton visible={inputQuery.length > 0} onclick={clearQuery} />
         {#if !browser && ready}
           <button
             type="button"
@@ -5291,8 +5319,16 @@ onMount(() => {
     align-items: center;
   }
 
-  .search-field.has-filter :global(input) {
+  .search-field :global(input) {
     padding-right: calc(var(--size-control) + var(--space-1));
+  }
+
+  .search-field.has-filter :global(.clear) {
+    right: var(--size-control);
+  }
+
+  .search-field.has-filter :global(input) {
+    padding-right: calc(var(--size-control) * 2 + var(--space-1));
   }
 
   .filter-button {

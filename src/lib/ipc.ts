@@ -948,6 +948,10 @@ export type TaskPreferences = {
 export const tasksPreferences = () => invoke<TaskPreferences>("tasks_preferences");
 export const tasksSetPreferences = (preferences: TaskPreferences) =>
   invoke<void>("tasks_set_preferences", { preferences });
+export const searchEscapeClears = () => invoke<boolean>("search_escape_clears");
+export const searchSetEscapeClears = (enabled: boolean) =>
+  invoke<void>("search_set_escape_clears", { enabled });
+
 export const tabWheelModes = ["off", "modifier", "on"] as const;
 export type TabWheelMode = (typeof tabWheelModes)[number];
 export const panelTabWheel = () => invoke<TabWheelMode>("panel_tab_wheel");

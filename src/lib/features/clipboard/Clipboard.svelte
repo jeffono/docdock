@@ -27,13 +27,16 @@ import {
   toggleTransform,
 } from "../../text-transforms";
 import Button from "../../ui/Button.svelte";
+import ClearSearchButton from "../../ui/ClearSearchButton.svelte";
 import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import Notice from "../../ui/Notice.svelte";
+import { clearsSearch } from "../../ui/search-clear";
 import TextField from "../../ui/TextField.svelte";
 import { countText } from "../notes/count";
 import NoteStats from "../notes/NoteStats.svelte";
 import { transformLabels } from "../notes/transforms";
+import { escapeClearsSearch, loadEscapeClearsSearch } from "../preferences/search-clear-store";
 import { filterClipboardEntries, previewSnippet } from "./filter";
 import { newestNewId } from "./selection";
 
@@ -237,6 +240,7 @@ $effect(() => {
 });
 
 onMount(() => {
+  void loadEscapeClearsSearch().catch(() => {});
   const changed = onClipboardChanged(() => {
     if (active) void refresh();
   });
@@ -381,11 +385,16 @@ function selectRelative(delta: number) {
 
 function onSearchKeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
+  if (clearsSearch(event, query, $escapeClearsSearch)) {
+    event.preventDefault();
+    event.stopPropagation();
+    clearQuery();
+    return;
+  }
   if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
-    if (query) query = "";
-    else void panelClose();
+    void panelClose();
     return;
   }
   if (event.key === "ArrowDown" && itemsView.length) {
@@ -439,9 +448,8 @@ function onSectionKeydown(event: KeyboardEvent) {
     }
   } else if (event.key === "Escape") {
     event.preventDefault();
-    if (query) {
-      query = "";
-      focusSearch();
+    if ($escapeClearsSearch === true && query) {
+      clearQuery();
     } else {
       void panelClose();
     }
@@ -527,11 +535,7 @@ export function reload() {
         bind:value={query}
         onkeydown={onSearchKeydown}
       />
-      {#if query}
-        <div class="clear">
-          <IconButton quiet icon="x" label={t("clipboard.clearSearch")} onclick={clearQuery} />
-        </div>
-      {/if}
+      <ClearSearchButton visible={query.length > 0} onclick={clearQuery} />
     </div>
     {#if snapshot?.items.length}
       <small class="count" role="status">
@@ -761,12 +765,6 @@ export function reload() {
 
   .search-field :global(input) {
     padding-right: calc(var(--size-control) + var(--space-1));
-  }
-
-  .clear {
-    position: absolute;
-    right: 1px;
-    display: flex;
   }
 
   .count {
