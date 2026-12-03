@@ -668,7 +668,8 @@ writing history to disk.
   shows a compact button with a file icon and its Markdown label or filename. Activating it opens
   the associated Windows app. Tab reaches the player and the PDF button in the expanded note.
   The side preview shows labels for non-image attachments.
-- **Side preview:** hovering a grid thumbnail for 300 ms, or focusing it and pressing Space, shows
+- **Side preview:** hovering a grid thumbnail (including its floating-window badge) for 300 ms,
+  or focusing it and pressing Space, shows
   the image larger in a window beside the panel's inner edge, past the edge tab, vertically centered
   on the thumbnail and 24 logical px from the work area's other edges. It takes at most 72% of the
   room's width and 76% of its height (never under 120 px), at most the image's natural size and
@@ -688,7 +689,8 @@ writing history to disk.
 - **Floating images:** a local image, single or a grid thumbnail (not one inside a link), has a
   `pictureInPicture` badge in its top right corner, `--space-1` from the edges, with
   `--color-surface`, a 1 px `--color-line` border and `--radius-sm`, scrolling with the image and
-  never moving the note. It shows, outlined, on hover or when the thumbnail has focus, and opens
+  never moving the note. Its icon is `--size-icon` minus `--space-1`, inside a `--size-control`
+  target. It shows, outlined, on hover or when the thumbnail has focus, and opens
   the image as a floating window ("Open as floating window"). While a floating window shows the
   image, the badge stays, its small window filled, and closes that window ("Close floating
   window"); the image's menu (right click, Shift+F10 or Menu, named "Image actions") has the same

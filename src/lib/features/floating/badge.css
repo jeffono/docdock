@@ -45,8 +45,8 @@
 }
 
 .note-content .float-badge svg {
-  width: var(--size-icon);
-  height: var(--size-icon);
+  width: calc(var(--size-icon) - var(--space-1));
+  height: calc(var(--size-icon) - var(--space-1));
   fill: none;
   stroke: currentColor;
   stroke-width: 2;

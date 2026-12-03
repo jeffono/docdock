@@ -8,6 +8,7 @@ import {
   onImagePreviewClosed,
   onPanelAlt,
 } from "../../ipc";
+import { badgeImage } from "../floating/detach";
 import {
   type DelayKind,
   HOVER_DELAY,
@@ -177,7 +178,8 @@ export function imagePreview(selectedNote?: () => HTMLElement | null) {
     /** Rust hid it already, as when the panel hides. */
     closed: () => send({ kind: "closed" }),
     pointerover(event: PointerEvent) {
-      const thumb = thumbOf(event.target);
+      // The badge is beside its thumbnail in a float-anchor, not inside the thumbnail.
+      const thumb = thumbOf(event.target) ?? thumbOf(badgeImage(event.target));
       if (thumb) {
         send({ kind: "hover", thumb });
         return;
