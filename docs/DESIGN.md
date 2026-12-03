@@ -145,6 +145,9 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
 
 - **Clearing:** Notes search, the Browser address and Clipboard search show a quiet × at the field's
   end while nonempty. Clicking it or Ctrl+Backspace clears the whole field and keeps focus there.
+  In Notes and Clipboard, Ctrl+Backspace also clears and focuses search from elsewhere in the tab,
+  except in editable elements (including editors in shadow roots) or while a dialog or menu is open.
+  In Browser it works only in the address field.
   General's "Esc also clears the search" is off by default. When on, Esc clears a nonempty field
   before its usual next action; an open query completion still closes first. When off, Esc goes
   straight to that action. Menus and editors keep their own Esc behavior.
@@ -420,7 +423,7 @@ notes differ only in section and starting state.
 | Ctrl+Enter                | Create a note with the exact typed text                                                                     |
 | Ctrl+D                    | Toggle pin on the selected card from search or the list; in the editor, see below                           |
 | Ctrl+Shift+D              | Toggle the panel pin                                                                                        |
-| Ctrl+Backspace            | Clear the Notes address/search or Clipboard search field                                                    |
+| Ctrl+Backspace            | Clear and focus Notes or Clipboard search (Browser: in the address field)                                   |
 | Ctrl+,                    | Open / close Preferences                                                                                    |
 | Ctrl+/                    | Open / close the shortcut sheet                                                                             |
 | Ctrl+E                    | Toggle editing on the selected card                                                                         |
@@ -901,8 +904,9 @@ tab label.
   says why in the danger color. If the saved one fails at startup, the default is used and a
   dismissible notice under the top bar names both. Below, the same key list as the Ctrl+/ sheet.
 - **Shortcut sheet:** Ctrl+/ anywhere in Notes opens a quiet, scrollable dialog with surface and line
-  tokens, no shadow or dimming. Focus stays inside; Esc, Ctrl+/ or close restores the previous focus,
-  including the editor cursor. Opening focuses the search field and clears its previous query. The
+  tokens, anchored at the top of the panel within the existing horizontal frame, with no shadow.
+  Its height is limited to the panel, with internal scrolling and a `--color-scrim` backdrop. Focus
+  stays inside; Esc, Ctrl+/ or close restores the previous focus, including the editor cursor. Opening focuses the search field and clears its previous query. The
   sheet and Preferences key list filter keys and translated descriptions as typed, ignoring case
   and accents. Sections without matches disappear; no matches shows a muted message.
 - **Trash:** a muted paragraph says items the Recycle Bin cannot take stay 30 days inside the notes

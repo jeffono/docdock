@@ -31,7 +31,11 @@ import ClearSearchButton from "../../ui/ClearSearchButton.svelte";
 import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import Notice from "../../ui/Notice.svelte";
-import { clearsSearch } from "../../ui/search-clear";
+import {
+  clearsSearch,
+  clearsSearchOutsideField,
+  searchClearInEditable,
+} from "../../ui/search-clear";
 import TextField from "../../ui/TextField.svelte";
 import { countText } from "../notes/count";
 import NoteStats from "../notes/NoteStats.svelte";
@@ -385,7 +389,10 @@ function selectRelative(delta: number) {
 
 function onSearchKeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
-  if (clearsSearch(event, query, $escapeClearsSearch)) {
+  if (
+    !document.querySelector("dialog[open], [popover]:popover-open") &&
+    clearsSearch(event, query, $escapeClearsSearch)
+  ) {
     event.preventDefault();
     event.stopPropagation();
     clearQuery();
@@ -410,7 +417,7 @@ function onSearchKeydown(event: KeyboardEvent) {
 }
 
 function onSectionKeydown(event: KeyboardEvent) {
-  if (!active || event.isComposing) return;
+  if (!active || event.defaultPrevented || event.isComposing) return;
   if (
     event.ctrlKey &&
     !event.shiftKey &&
@@ -421,6 +428,18 @@ function onSectionKeydown(event: KeyboardEvent) {
     event.preventDefault();
     event.stopPropagation();
     focusSearch();
+    return;
+  }
+  if (
+    clearsSearchOutsideField(event, {
+      browser: false,
+      overlayOpen: !!document.querySelector("dialog[open], [popover]:popover-open"),
+      editable: searchClearInEditable(event),
+    })
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    clearQuery();
     return;
   }
   const inInput =
