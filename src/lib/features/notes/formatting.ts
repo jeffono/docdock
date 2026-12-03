@@ -1,6 +1,6 @@
 import { isolateHistory } from "@codemirror/commands";
-import { EditorSelection, type EditorState } from "@codemirror/state";
-import type { Command, KeyBinding } from "@codemirror/view";
+import { EditorSelection, type EditorState, Prec } from "@codemirror/state";
+import { type Command, EditorView, type KeyBinding } from "@codemirror/view";
 import type { MessageKey } from "../../i18n";
 import type { EditorCommand } from "./command";
 
@@ -192,7 +192,7 @@ export const formattingShortcuts: (KeyBinding & {
   ...Array.from({ length: 7 }, (_, level) => ({
     description: (level ? "shortcut.heading" : "shortcut.paragraph") as MessageKey,
     level,
-    key: `Ctrl-${level}`,
+    key: level ? `Ctrl-Alt-${level}` : "Ctrl-0",
     run: block(level),
     slash:
       level >= 1 && level <= 3
@@ -225,4 +225,34 @@ export const formattingShortcuts: (KeyBinding & {
   },
 ];
 
-export const formattingKeymap: KeyBinding[] = formattingShortcuts;
+// CodeMirror can match a Ctrl+Alt binding directly before its Windows AltGr fallback guard.
+// Keep headings out of the keymap: AltGr+digits must remain ordinary text input.
+export const formattingKeymap: KeyBinding[] = formattingShortcuts.filter(({ level }) => !level);
+
+export function headingShortcut(
+  event: Pick<
+    KeyboardEvent,
+    "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "isComposing" | "getModifierState"
+  >,
+): number | null {
+  if (
+    !event.ctrlKey ||
+    !event.altKey ||
+    event.shiftKey ||
+    event.metaKey ||
+    event.isComposing ||
+    event.getModifierState("AltGraph")
+  )
+    return null;
+  const match = /^(?:Digit|Numpad)([1-6])$/.exec(event.code);
+  return match ? Number(match[1]) : null;
+}
+
+export const headingKeyHandler = Prec.highest(
+  EditorView.domEventHandlers({
+    keydown(event, view) {
+      const level = headingShortcut(event);
+      return level !== null && (event.repeat || block(level)(view));
+    },
+  }),
+);

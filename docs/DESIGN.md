@@ -126,6 +126,12 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
   wheel over the top bar switches tabs even while the panel is unfocused (without taking focus).
   A continuous gesture stops at Clipboard going forward and Notes going backward. Entering
   Browser from either stop takes a new gesture after 250 ms without scrolling.
+  Ctrl+1…5 selects Notes, Tasks, Scratchpad, Clipboard or Browser directly while the panel has
+  focus, including in its editors; it leaves Preferences, and open dialogs keep their keys.
+  Tabs keep their natural width and scroll horizontally when they do not fit, without a scrollbar.
+  Small triangular arrows mark only the edges with hidden tabs and scroll on click. Dragging the
+  tabs scrolls after a small movement threshold; releasing a drag does not select a tab. Switching
+  tabs brings the active tab into view.
 - **Second bar:** the same search field and "+" action in both modes. In Notes, with two or more
   spaces, a quiet switcher left of the field shows the active space's name (cut with an ellipsis)
   and a chevron; it opens a menu of the spaces in their order, the active one checked, each with its
@@ -392,7 +398,8 @@ notes differ only in section and starting state.
 
 | Shortcut                  | Action                                                                                                      |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Ctrl+Tab / Ctrl+Shift+Tab | Cycle Notes / Scratchpad / Browser                                                                          |
+| Ctrl+Tab / Ctrl+Shift+Tab | Cycle Notes / Tasks / Scratchpad / Clipboard / Browser                                                      |
+| Ctrl+1…5                  | Select Notes / Tasks / Scratchpad / Clipboard / Browser                                                     |
 | ↑ / ↓                     | Select a card, folder/date label or row; on a long expanded card, first scroll about three lines to its end |
 | Alt+↑ / Alt+↓             | Select the previous / next item directly                                                                    |
 | Alt+Shift+↑ / Alt+Shift+↓ | Move the selected pinned item up / down                                                                     |
@@ -479,7 +486,7 @@ notes differ only in section and starting state.
 | Ctrl+B / Ctrl+I / Ctrl+Shift+X / Ctrl+Shift+` | Toggle bold / italic / strikethrough / inline code                                         |
 | Ctrl+J                                        | Join the current and next line, or all selected lines; strip following list/quote prefixes |
 | Ctrl+K                                        | Insert a link; put the cursor in its destination, or its label when empty                  |
-| Ctrl+1…6 / Ctrl+0                             | Toggle heading level / make paragraph                                                      |
+| Ctrl+Alt+1…6 / Ctrl+0                         | Toggle heading level / make paragraph; AltGr+digits still type characters                  |
 | Ctrl+Shift+8 / Ctrl+Shift+7 / Ctrl+Shift+9    | Toggle bullet / numbered / task list                                                       |
 | Ctrl+Shift+.                                  | Toggle blockquote                                                                          |
 | Enter / Backspace                             | Continue / remove Markdown list or quote markup                                            |

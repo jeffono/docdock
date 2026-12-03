@@ -45,7 +45,15 @@ import {
   webReader,
   webSetVisible,
 } from "./lib/ipc";
-import { createWheelStepper, type PanelTab, stepTab, wheelTabDelta } from "./lib/panel-tabs";
+import {
+  createWheelStepper,
+  isTabDrag,
+  type PanelTab,
+  shortcutTab,
+  stepTab,
+  tabOverflow,
+  wheelTabDelta,
+} from "./lib/panel-tabs";
 import IconButton from "./lib/ui/IconButton.svelte";
 import Notice from "./lib/ui/Notice.svelte";
 
@@ -56,6 +64,67 @@ let clipboard: Clipboard;
 let tasks: Tasks;
 let shortcutSheet: ShortcutSheet;
 let headerBar: HTMLElement;
+let tabBar: HTMLElement;
+let tabScrollWidth = $state(0);
+let tabClientWidth = $state(0);
+let tabScrollLeft = $state(0);
+const overflow = $derived(tabOverflow(tabScrollLeft, tabScrollWidth, tabClientWidth));
+let tabDrag: { id: number; x: number; left: number; moved: boolean } | null = null;
+let suppressTabClick = false;
+
+function measureTabs() {
+  tabScrollWidth = tabBar.scrollWidth;
+  tabClientWidth = tabBar.clientWidth;
+  tabScrollLeft = tabBar.scrollLeft;
+}
+
+function revealTab() {
+  tabBar
+    .querySelector<HTMLElement>("button.active")
+    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  measureTabs();
+}
+
+$effect(() => {
+  activeTab;
+  preferences;
+  // Includes changes from the native page and failed exit, as well as switchTab.
+  void tick().then(revealTab);
+});
+
+function tabPointerDown(event: PointerEvent) {
+  if (event.button !== 0 || !event.isPrimary) return;
+  suppressTabClick = false;
+  tabDrag = { id: event.pointerId, x: event.clientX, left: tabBar.scrollLeft, moved: false };
+  // Capture on the original button so releasing a plain click still activates that button.
+  (event.target as HTMLElement).setPointerCapture(event.pointerId);
+}
+
+function tabPointerMove(event: PointerEvent) {
+  if (!tabDrag || tabDrag.id !== event.pointerId) return;
+  tabDrag.moved ||= isTabDrag(tabDrag.x, event.clientX);
+  if (!tabDrag.moved) return;
+  event.preventDefault();
+  tabBar.scrollLeft = tabDrag.left + tabDrag.x - event.clientX;
+}
+
+function tabPointerEnd(event: PointerEvent) {
+  if (!tabDrag || tabDrag.id !== event.pointerId) return;
+  suppressTabClick = event.type === "pointerup" && tabDrag.moved;
+  tabDrag = null;
+}
+
+function tabClick(event: MouseEvent) {
+  if (suppressTabClick && event.detail > 0) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+  suppressTabClick = false;
+}
+
+function scrollTabs(direction: -1 | 1) {
+  tabBar.scrollBy({ left: (direction * tabBar.clientWidth) / 2 });
+}
 /** The edge tab, drawn beside the panel once Rust gives its shape. */
 let tab = $state<TabShape | null>(null);
 /** The panel's own width, without the strip beside it where the tab shows. */
@@ -136,6 +205,9 @@ onMount(() => {
   window.addEventListener("clipboard-failed", clipboardFailed);
   // Not passive: prevented wheel over the top bar must never scroll inner content.
   headerBar.addEventListener("wheel", headerWheel, { passive: false });
+  const tabObserver = new ResizeObserver(revealTab);
+  tabObserver.observe(tabBar);
+  for (const button of tabBar.children) tabObserver.observe(button);
   // The tab is drawn at the size Rust shaped the window to, never ahead of it. Listening starts
   // before the query, and a size reported meanwhile wins over the query's older answer.
   let reported: TabSize | undefined;
@@ -258,6 +330,13 @@ onMount(() => {
   });
   const shortcut = (event: KeyboardEvent) => {
     if (activation.recording) return;
+    const directTab = shortcutTab(event);
+    if (directTab && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) void action(switchTab(directTab, { shouldFocus: true }));
+      return;
+    }
     if (
       !event.isComposing &&
       event.ctrlKey &&
@@ -319,6 +398,7 @@ onMount(() => {
   return () => {
     disposed = true;
     disposeDev?.();
+    tabObserver.disconnect();
     headerBar.removeEventListener("wheel", headerWheel);
     window.removeEventListener("clipboard-failed", clipboardFailed);
     window.removeEventListener("keydown", shortcut, true);
@@ -554,13 +634,18 @@ function togglePin() {
     onkeydown={resizeKey}
   ></div>
   <header bind:this={headerBar}>
-    <nav aria-label={t("app.mode")}>
+    <div class="tabs">
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <nav aria-label={t("app.mode")} bind:this={tabBar} onscroll={measureTabs} onpointerdown={tabPointerDown} onpointermove={tabPointerMove} onpointerup={tabPointerEnd} onpointercancel={tabPointerEnd} onlostpointercapture={tabPointerEnd} onclickcapture={tabClick}>
       <button class:active={activeTab === "notes" && !preferences} aria-pressed={activeTab === "notes" && !preferences} title={t("web.notesShortcut")} onclick={() => action(switchTab("notes"))}>{t("web.notes")}</button>
       <button class:active={activeTab === "tasks" && !preferences} aria-pressed={activeTab === "tasks" && !preferences} title={t("web.tasksShortcut")} onclick={() => action(switchTab("tasks"))}>{t("web.tasks")}</button>
       <button class:active={activeTab === "scratchpad" && !preferences} aria-pressed={activeTab === "scratchpad" && !preferences} title={t("web.scratchpadShortcut")} onclick={() => action(switchTab("scratchpad"))}>{t("web.scratchpad")}</button>
       <button class:active={activeTab === "clipboard" && !preferences} aria-pressed={activeTab === "clipboard" && !preferences} title={t("web.clipboardShortcut")} onclick={() => action(switchTab("clipboard"))}>{t("web.clipboard")}</button>
       <button class:active={activeTab === "browser" && !preferences} aria-pressed={activeTab === "browser" && !preferences} title={t("web.browserShortcut")} onclick={() => action(switchTab("browser"))}>{t("web.browser")}</button>
     </nav>
+    {#if overflow.before}<button class="tab-scroll before" aria-label={t("web.previousTabs")} title={t("web.previousTabs")} onclick={() => scrollTabs(-1)}><span></span></button>{/if}
+    {#if overflow.after}<button class="tab-scroll after" aria-label={t("web.nextTabs")} title={t("web.nextTabs")} onclick={() => scrollTabs(1)}><span></span></button>{/if}
+    </div>
     {#if activeTab === "browser" && !preferences}
       <div class="header-actions">
         <IconButton quiet icon="arrowLeft" label={t("web.back")} disabled={!page?.canGoBack} onclick={() => action(history(true))} />
@@ -707,12 +792,44 @@ function togglePin() {
     margin: 0 var(--space-3);
   }
 
-  nav {
-    display: flex;
+  .tabs {
+    position: relative;
     flex: 0 1 auto;
-    gap: var(--space-1);
     min-width: 0;
   }
+  nav {
+    display: flex;
+    gap: var(--space-1);
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-padding-inline: var(--space-3);
+    touch-action: pan-y;
+    user-select: none;
+  }
+  nav::-webkit-scrollbar { display: none; }
+  .tab-scroll {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: var(--space-3);
+    padding: 0;
+    border: 0;
+    background: var(--color-bg);
+    color: var(--color-muted);
+    display: grid;
+    place-items: center;
+  }
+  .tab-scroll:hover { color: var(--color-fg); }
+  .tab-scroll.before { left: 0; }
+  .tab-scroll.after { right: 0; }
+  .tab-scroll span {
+    width: 0;
+    height: 0;
+    border-block: var(--space-1) solid transparent;
+  }
+  .before span { border-right: var(--space-1) solid currentColor; }
+  .after span { border-left: var(--space-1) solid currentColor; }
   nav button {
     border: 0;
     border-radius: var(--radius-sm);
@@ -722,9 +839,7 @@ function togglePin() {
     font: inherit;
     font-size: var(--font-size-sm);
     min-width: 0;
-    flex: 0 1 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: none;
     white-space: nowrap;
   }
   nav button.active {

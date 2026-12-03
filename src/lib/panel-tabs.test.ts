@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createWheelStepper, stepTab, wheelTabDelta } from "./panel-tabs";
+import {
+  createWheelStepper,
+  isTabDrag,
+  shortcutTab,
+  stepTab,
+  tabOverflow,
+  wheelTabDelta,
+} from "./panel-tabs";
 
 const wheel = (overrides: Partial<Parameters<typeof wheelTabDelta>[1]> = {}) => ({
   deltaX: 0,
@@ -12,6 +19,52 @@ const wheel = (overrides: Partial<Parameters<typeof wheelTabDelta>[1]> = {}) => 
 });
 
 describe("panel tabs", () => {
+  const key = {
+    code: "Digit1",
+    ctrlKey: true,
+    altKey: false,
+    shiftKey: false,
+    metaKey: false,
+    isComposing: false,
+  };
+
+  it.each(["Digit", "Numpad"])("maps %s1…5 to the visible tab order", (prefix) => {
+    expect([1, 2, 3, 4, 5].map((n) => shortcutTab({ ...key, code: `${prefix}${n}` }))).toEqual([
+      "notes",
+      "tasks",
+      "scratchpad",
+      "clipboard",
+      "browser",
+    ]);
+    expect(shortcutTab({ ...key, code: `${prefix}6` })).toBeNull();
+  });
+
+  it.each(["altKey", "shiftKey", "metaKey", "isComposing"] as const)(
+    "leaves %s combinations to their owner",
+    (modifier) => {
+      expect(shortcutTab({ ...key, [modifier]: true })).toBeNull();
+    },
+  );
+
+  it("leaves unmodified digits as text", () => {
+    expect(shortcutTab({ ...key, ctrlKey: false })).toBeNull();
+  });
+
+  it.each([
+    [0, 200, 200, false, false],
+    [0, 400, 200, false, true],
+    [100, 400, 200, true, true],
+    [199.5, 400, 200, true, false],
+  ])("shows hidden edges at scroll position %s in %s/%s", (left, total, visible, before, after) => {
+    expect(tabOverflow(left, total, visible)).toEqual({ before, after });
+  });
+
+  it("preserves clicks below the drag threshold in either direction", () => {
+    expect(isTabDrag(100, 104)).toBe(false);
+    expect(isTabDrag(100, 96)).toBe(false);
+    expect(isTabDrag(100, 105)).toBe(true);
+    expect(isTabDrag(100, 95)).toBe(true);
+  });
   it("cycles forward and backward across Notes, Tasks, Scratchpad, Clipboard and Browser with wrap-around", () => {
     expect(stepTab("notes", 1)).toBe("tasks");
     expect(stepTab("tasks", 1)).toBe("scratchpad");
