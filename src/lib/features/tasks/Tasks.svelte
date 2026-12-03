@@ -685,7 +685,7 @@ function when(task: ListedTask): { label: string; title: string } | null {
   }
 
   /* Keeps a selected row off the separator between groups. */
-  .task-group { padding-block: var(--space-1); }
+  .task-group { padding-block: var(--space-4); }
   .task-group + .task-group { border-top: 1px solid var(--color-line); }
 
   li, h2 {
