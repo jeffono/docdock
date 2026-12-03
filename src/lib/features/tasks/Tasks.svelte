@@ -662,7 +662,7 @@ function when(task: ListedTask): { label: string; title: string } | null {
     align-items: center;
     gap: var(--space-1);
     margin: 0;
-    padding: var(--space-2) var(--panel-inset-right) var(--space-1) var(--space-1);
+    padding: var(--space-2) var(--space-3);
     color: var(--color-fg);
     font-size: var(--font-size-sm);
     font-weight: 600;
@@ -680,27 +680,39 @@ function when(task: ListedTask): { label: string; title: string } | null {
     display: grid;
     grid-template-columns: auto 1fr;
     column-gap: var(--space-2);
-    padding: var(--space-1) var(--panel-inset-right) var(--space-1) var(--panel-inset-left);
+    /* Reserve the inset and pencil even at rest, so selection never rewraps text. */
+    padding: var(--space-2) calc(var(--space-3) + var(--size-icon) + var(--space-2)) var(--space-2) var(--space-3);
     line-height: var(--line-height-tight);
   }
 
   .task-group + .task-group { border-top: 1px solid var(--color-line); }
 
+  li, h2 {
+    margin: 0 var(--panel-inset-right) 0 var(--panel-inset-left);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+  }
+
   .list:focus-visible { outline: none; }
-  li.selected, h2.selected { background: var(--color-selected); color: var(--color-accent); }
+  li.selected, h2.selected {
+    border-color: var(--color-accent);
+    background: var(--color-selected);
+    color: var(--color-accent);
+  }
   .list:focus-visible li.selected, .list:focus-visible h2.selected {
     outline: 2px solid var(--color-accent);
     outline-offset: -2px;
   }
 
-  li:hover {
+  li:not(.selected):hover,
+  h2:not(.selected):hover {
     background: var(--color-surface);
   }
 
   input {
     grid-row: span 2;
-    width: var(--size-icon);
-    height: var(--size-icon);
+    width: var(--font-size-md);
+    height: var(--font-size-md);
     margin: 0;
     accent-color: var(--color-accent);
   }
@@ -806,10 +818,19 @@ function when(task: ListedTask): { label: string; title: string } | null {
   .actions {
     position: absolute;
     top: 50%;
-    right: var(--panel-inset-right);
+    right: var(--space-1);
     translate: 0 -50%;
-    background: var(--color-surface);
     opacity: 0;
+  }
+
+  .actions :global(button) {
+    width: calc(var(--size-icon) + var(--space-1));
+    height: calc(var(--size-icon) + var(--space-1));
+  }
+
+  .actions :global(svg) {
+    width: var(--font-size-sm);
+    height: var(--font-size-sm);
   }
 
   li.selected .actions,

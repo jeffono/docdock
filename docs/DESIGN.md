@@ -573,7 +573,12 @@ tasks in quotes and code blocks are not gathered.
 - **Rows:** checkbox, text, then in `--font-size-sm` muted the priority (when not normal), a repeat
   icon (tooltip with the rule), the date (Today, Tomorrow, a weekday within a week, else day and
   month) and the note's title, which opens it in Notes. Lines separate groups only, never tasks
-  within a group. On hover or selection a pencil opens "Edit task".
+  within a group. Rows and group headers have symmetric `--space-2` vertical padding. Checkboxes
+  use `--font-size-md`; the quiet pencil uses a `--size-icon` + `--space-1` target with a
+  `--font-size-sm` icon. On hover or selection it opens "Edit task". Rows and headers use the
+  Notes list's inset box, rounded corners, selected background and accent border, without an expand
+  chevron on tasks. The right inset and pencil space stay reserved in every state so selecting a
+  task never wraps its text or changes its height.
 - **Keyboard:** one tree selection covers group headers and visible tasks, with accent focus and
   automatic scrolling. From quick-add, ↓ enters the list (while choosing a field value or using
   Ctrl+Space, arrows navigate suggestions instead); Esc or ↑ at the first row returns to quick-add.
