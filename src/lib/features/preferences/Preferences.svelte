@@ -83,6 +83,11 @@ import {
 import { blockingRevision } from "../web/blocking-store";
 import ActivationShortcut from "./ActivationShortcut.svelte";
 import SearchProvider from "./SearchProvider.svelte";
+import {
+  escapeClearsSearch,
+  loadEscapeClearsSearch,
+  setEscapeClearsSearch,
+} from "./search-clear-store";
 import { loadTabWheelMode, setTabWheelMode, tabWheelMode } from "./tab-wheel-store";
 import UnlockVault from "./UnlockVault.svelte";
 import { loadVault } from "./vault-store";
@@ -377,6 +382,9 @@ onMount(() => {
   void loadTaskPreferences().catch((e) => {
     error = errorText(e);
   });
+  void loadEscapeClearsSearch().catch((e) => {
+    error = errorText(e);
+  });
   void loadTabWheelMode().catch((e) => {
     error = errorText(e);
   });
@@ -508,6 +516,9 @@ onMount(() => {
       <div class="setting">
         <label><input type="checkbox" checked={$noteSearchSuggestions === true} disabled={busy || $noteSearchSuggestions === null} aria-describedby="note-search-suggestions-hint" onchange={(event) => { const enabled = event.currentTarget.checked; event.currentTarget.checked = $noteSearchSuggestions === true; void action(() => setNoteSearchSuggestions(enabled)); }} />{t("preferences.noteSearchSuggestions")}</label>
         <p id="note-search-suggestions-hint">{t("preferences.noteSearchSuggestionsHint")}</p>
+      </div>
+      <div class="setting">
+        <label><input type="checkbox" checked={$escapeClearsSearch === true} disabled={busy || $escapeClearsSearch === null} onchange={(event) => { const enabled = event.currentTarget.checked; event.currentTarget.checked = $escapeClearsSearch === true; void action(() => setEscapeClearsSearch(enabled)); }} />{t("preferences.escapeClearsSearch")}</label>
       </div>
       <div class="setting">
         <label><input type="checkbox" checked={$spellingOn} disabled={busy} onchange={(event) => { const enabled = event.currentTarget.checked; event.currentTarget.checked = $spellingOn; void action(() => setSpelling(enabled)); }} />{t("preferences.spelling")}</label>

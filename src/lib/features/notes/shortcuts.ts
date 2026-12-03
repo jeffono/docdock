@@ -26,6 +26,7 @@ export const panelShortcuts: [string, MessageKey][] = [
   ["Ctrl+F", "shortcut.find"],
   ["Ctrl+Shift+K", "shortcut.spaces"],
   ["Alt+1…9", "shortcut.space"],
+  ["Ctrl+Backspace", "shortcut.clearSearch"],
   ["Esc", "shortcut.escape"],
 ];
 

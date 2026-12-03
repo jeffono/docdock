@@ -143,7 +143,12 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
 
 ## Unified address bar
 
-- **Notes mode:** the search persists until the user replaces or deletes it; Esc, creating a note,
+- **Clearing:** Notes search, the Browser address and Clipboard search show a quiet × at the field's
+  end while nonempty. Clicking it or Ctrl+Backspace clears the whole field and keeps focus there.
+  General's "Esc also clears the search" is off by default. When on, Esc clears a nonempty field
+  before its usual next action; an open query completion still closes first. When off, Esc goes
+  straight to that action. Menus and editors keep their own Esc behavior.
+- **Notes mode:** the search persists until the user replaces or deletes it; unless enabled above, Esc, creating a note,
   opening a page, hiding the panel and focus loss never clear it. Returning to the bar with Esc or the
   shortcut selects its text. Enter always activates the selected entry. URL-like text offers an
   explicit Open entry after notes, selected by default only with an http(s) prefix; otherwise
@@ -415,6 +420,7 @@ notes differ only in section and starting state.
 | Ctrl+Enter                | Create a note with the exact typed text                                                                     |
 | Ctrl+D                    | Toggle pin on the selected card from search or the list; in the editor, see below                           |
 | Ctrl+Shift+D              | Toggle the panel pin                                                                                        |
+| Ctrl+Backspace            | Clear the Notes address/search or Clipboard search field                                                    |
 | Ctrl+,                    | Open / close Preferences                                                                                    |
 | Ctrl+/                    | Open / close the shortcut sheet                                                                             |
 | Ctrl+E                    | Toggle editing on the selected card                                                                         |
@@ -847,7 +853,7 @@ tab label.
   closed note preview (`Off`, `Hover or focus` default, or `Alt + hover or focus` where mouse hover
   also works unfocused),
   "Web suggestions while searching notes" (off by default, with a hint that typed searches go to the
-  provider), "Check spelling" (on by default, with the languages found and where Windows adds more),
+  provider), "Esc also clears the search" (off by default), "Check spelling" (on by default, with the languages found and where Windows adds more),
   panel side, "Switch tabs with the mouse wheel" (`Off`, `Shift + wheel` default, or `On`; works over
   the top bar even when unfocused) and "Start with Windows". Side and startup mirror the tray, also
   while open; startup is read from Windows, disabled until read, and keeps showing the actual state
