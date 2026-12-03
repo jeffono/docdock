@@ -1021,6 +1021,15 @@ const active = $derived(
     : barDefault(inputQuery, browser, ready ? defaultKey(model, query) : "", shownWebItems),
 );
 
+const createOffered = $derived(
+  !browser &&
+    ready &&
+    intent === null &&
+    model.create !== null &&
+    completionItems.length === 0 &&
+    (active === "create" || !keys.includes(selection)),
+);
+
 const selectedGroup = $derived(listRows.find((row) => "group" in row && row.group.key === active));
 
 /** What a screen reader hears when the selection changes. */
@@ -4850,6 +4859,17 @@ onMount(() => {
       {#if !browser && ready && listing.skipped.length > 0 && !skippedOpen}
         <span class="skipped-toggle"><IconButton quiet icon="alert" label={t("skipped.show")} onclick={() => showSkipped(true)} /></span>
       {/if}
+    <!-- Offered while the query's default is chosen; navigating the list puts it away so it never hides
+      the selected row. -->
+    {#if createOffered}
+      {@const text = model.create ?? ""}
+      <div class="suggestion-surface suggestion-popover">
+        <button tabindex="-1" aria-current={active === "create" || undefined} class="suggestion create" class:selected={active === "create"} onpointerdown={(event) => event.preventDefault()} onclick={() => create(text)}>
+          <span class="create-label">{t("list.create", { text })}</span>
+          <small class="hint create-key" aria-hidden="true">Ctrl+<Icon name="cornerDownLeft" /></small>
+        </button>
+      </div>
+    {/if}
     {#if completionItems.length}
       {@const kind = completionContext?.kind ?? "tag"}
       <div
@@ -4957,12 +4977,6 @@ onMount(() => {
           <p class="message">{t("pinned.deleted")}</p>
           <Button onclick={() => pinnedAction(pinnedRestore)}>{t("pinned.restore")}</Button>
         </div>
-      {/if}
-      {#if ready && intent === null && model.create !== null}
-        {@const text = model.create}
-        <button tabindex="-1" aria-current={active === "create" || undefined} class="create" class:selected={active === "create"} onclick={() => create(text)}>
-          {t("list.create", { text })}
-        </button>
       {/if}
       <!-- One block for both sections, so a card that changes section moves instead of being rebuilt. -->
       {#each (intent === null ? listRows : []) as row (row.key)}
@@ -5190,28 +5204,26 @@ onMount(() => {
   }
 
   .create {
-    display: block;
-    box-sizing: border-box;
-    width: calc(100% - var(--panel-inset-left) - var(--panel-inset-right));
-    min-height: var(--size-control);
-    margin: 0 var(--panel-inset-right) var(--space-2) var(--panel-inset-left);
-    padding: var(--space-1) var(--space-2);
-    overflow: hidden;
-    border: 1px solid var(--color-line);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface);
+    width: 100%;
     color: var(--color-accent);
-    font: inherit;
-    font-size: var(--font-size-sm);
     font-weight: 600;
-    text-align: left;
+  }
+
+  .create-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .create:hover,
-  .create.selected {
-    background: var(--color-selected);
+  .create-key {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--space-1) / 2);
+    font-weight: 400;
+    --size-icon: var(--font-size-sm);
   }
 
   .archived {
@@ -5238,10 +5250,6 @@ onMount(() => {
   .archived.selected {
     background: var(--color-selected);
     color: var(--color-accent);
-  }
-
-  .create.selected {
-    border-color: var(--color-accent);
   }
 
   .suggestion {

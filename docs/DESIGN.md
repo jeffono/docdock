@@ -184,9 +184,10 @@ notes differ only in section and starting state.
 - **Sections:** titles in small semibold primary text, uppercase, slight letter spacing. "Pinned"
   cards in `_pinned.md` order, then "Notes" as one-line rows. Typing filters both in place; pinned
   matches stay cards. The root `_pinned.md` is hidden from list and search, and so are notes in
-  `_archived/` (see "Archiving"), except pinned ones. A "Create “…”" item, first
-  under the bar, appears when no visible title matches exactly; the first match is selected, so Enter
-  expands it and Ctrl+Enter or ↑ reaches Create.
+  `_archived/` (see "Archiving"), except pinned ones. A "Create “…”" suggestion,
+  floating under the bar with its Ctrl+↵ hint and never moving the list, appears when no visible
+  title matches exactly; the first match is selected, so Enter expands it and Ctrl+Enter or ↑ reaches
+  Create. Moving the selection into the list puts the suggestion away until ↑ returns to it.
 - **Dates:** cards display the effective modification date, with its full local date and time on
   hover. Ordering and date groups use frontmatter dates with filesystem fallback as specified in
   [0015](decisions/0015-frontmatter-timestamps.md). Reading never changes dates. Leaving a changed
