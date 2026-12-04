@@ -34,7 +34,9 @@ as `main`'s `notes-changed` with note paths, and `allow-unlisten` removes other 
   them and a floating window reaches no other.
 - **Post-it commands:** `float_set_collapsed`, `float_begin_edit`, `float_end_edit`,
   `float_save_note`, `float_finished` and `float_clipboard_write` apply only to the calling
-  post-it. Save and clipboard write require an active edit. `float_save_note` accepts no path.
+  post-it. Save requires an active edit; clipboard write, an active edit or a reading post-it the
+  user can select text in (shown, expanded and taking clicks), for its Copy and Ctrl+C.
+  `float_save_note` accepts no path.
   Under `SAVING`, Rust checks the opening folder's identity with `root_matching` and looks up the
   label's registered note path again using the granted edit lease generation. It checks the base
   version and uses `ReplaceFileW` as described in

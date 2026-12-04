@@ -10,7 +10,9 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_MENU, VK_RBUTTON,
+    EnableWindow, GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE,
+    VK_LBUTTON, VK_LMENU, VK_MENU, VK_RBUTTON, VK_RMENU,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -23,7 +25,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
     WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer, LLKHF_EXTENDED,
+    LLKHF_INJECTED, MSG, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+    WM_KEYUP, WM_SYSKEYUP, WM_TIMER,
+};
 use windows::core::BOOL;
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::handle::Outline;
 
@@ -100,6 +109,174 @@ pub fn alt_held() -> bool {
     unsafe {
         GetAsyncKeyState(i32::from(VK_MENU.0)) < 0 && GetAsyncKeyState(i32::from(VK_CONTROL.0)) >= 0
     }
+}
+
+/// Tags the keys `mask_alt_release` sends, for other tools that look.
+const MASK_MARK: usize = 0x446F_6344;
+/// The unassigned key tapped before Alt's release, as AutoHotkey's menu mask key.
+const MASK_KEY: u16 = 0xE8;
+/// A thread is waiting for Alt's release.
+static MASKING: AtomicBool = AtomicBool::new(false);
+
+/// Keeps the coming release of Alt from opening the menu bar of the app in use, as it would after
+/// an Alt+drag or Alt+wheel over a window that never activates: the app saw Alt go down and come up
+/// with no other key between. Tapping a key now is not enough, since Alt's autorepeat re-arms
+/// Electron's and Chromium's menus, so a keyboard hook, installed only until Alt is up, puts an
+/// unassigned key (0xE8) right before each release. Nothing to do once Alt is up.
+pub fn mask_alt_release() {
+    if !alt_held() || MASKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    /// Frees `MASKING` however the session ends, a panic included.
+    struct Session;
+    impl Drop for Session {
+        fn drop(&mut self) {
+            MASKING.store(false, Ordering::SeqCst);
+        }
+    }
+    let session = Session;
+    let spawned = std::thread::Builder::new()
+        .name("alt-mask".into())
+        .spawn(move || {
+            let _session = session;
+            mask_until_released();
+        });
+    // On failure the closure, and the session inside it, is already dropped.
+    if let Err(error) = spawned {
+        eprintln!("[platform] Alt release not masked: {error}");
+    }
+}
+
+/// The hook and its timer, removed on every way out.
+struct Hooked {
+    hook: HHOOK,
+    timer: usize,
+}
+
+impl Drop for Hooked {
+    fn drop(&mut self) {
+        unsafe {
+            if self.timer != 0 {
+                let _ = KillTimer(None, self.timer);
+            }
+            let _ = UnhookWindowsHookEx(self.hook);
+        }
+    }
+}
+
+fn mask_until_released() {
+    let hook = match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(alt_release_hook), None, 0) } {
+        Ok(hook) => hook,
+        Err(error) => {
+            eprintln!("[platform] Alt release not masked: {error}");
+            return;
+        }
+    };
+    let mut hooked = Hooked { hook, timer: 0 };
+    // Alt may come up unseen, as in an elevated app: the hook goes once Windows says it is up.
+    // Without the timer nothing would end the wait, so the hook goes at once.
+    hooked.timer = unsafe { SetTimer(None, 0, 50, None) };
+    if hooked.timer == 0 {
+        eprintln!("[platform] Alt release not masked: no timer");
+        return;
+    }
+    // The hook runs inside `GetMessageW`; 0 (WM_QUIT) and -1 (an error) end the wait too.
+    let mut message = MSG::default();
+    while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
+        if message.message == WM_TIMER && unsafe { GetAsyncKeyState(i32::from(VK_MENU.0)) } >= 0 {
+            break;
+        }
+    }
+}
+
+/// The hooked key event is the user's release of Alt, to mask: never an injected one, such as the
+/// copy `mask_release` sends or another tool's.
+fn masks(vk: u32, message: u32, injected: bool) -> bool {
+    let alt = [VK_MENU, VK_LMENU, VK_RMENU]
+        .iter()
+        .any(|key| u32::from(key.0) == vk);
+    alt && (message == WM_KEYUP || message == WM_SYSKEYUP) && !injected
+}
+
+/// What becomes of the user's Alt release once `mask_release` asked to send 0xE8's press and
+/// release and a copy of Alt's release, `sent` of them reaching the input stream (fewer when UIPI
+/// or another thread blocks input).
+#[derive(Debug, PartialEq, Eq)]
+enum Masked {
+    /// All of them: the copy releases Alt right after the mask, so the original is held back.
+    HoldBack,
+    /// 0xE8 is down without its release: send that again, then let the original through.
+    ReleaseMaskThenPass,
+    /// Let the original through, as without the hook.
+    Pass,
+}
+
+fn masked(sent: u32) -> Masked {
+    match sent {
+        3 => Masked::HoldBack,
+        1 => Masked::ReleaseMaskThenPass,
+        _ => Masked::Pass,
+    }
+}
+
+fn key_input(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                wScan: scan,
+                dwFlags: flags,
+                dwExtraInfo: MASK_MARK,
+                ..Default::default()
+            },
+        },
+    }
+}
+
+/// Sends 0xE8's press and release and a copy of the user's Alt release, in one batch so nothing
+/// gets between them, and tells whether the original may be held back. Done inside the hook, so
+/// the release is never left pending: either its copy is already in the input stream or the
+/// original goes on. Whether the keys sent here come before or after the original does not
+/// matter: the original goes on only when no copy was sent.
+fn mask_release(event: &KBDLLHOOKSTRUCT) -> bool {
+    let extended = if event.flags.contains(LLKHF_EXTENDED) {
+        KEYEVENTF_EXTENDEDKEY
+    } else {
+        KEYBD_EVENT_FLAGS(0)
+    };
+    let inputs = [
+        key_input(MASK_KEY, 0, KEYBD_EVENT_FLAGS(0)),
+        key_input(MASK_KEY, 0, KEYEVENTF_KEYUP),
+        key_input(
+            event.vkCode as u16,
+            event.scanCode as u16,
+            KEYEVENTF_KEYUP | extended,
+        ),
+    ];
+    let size = size_of::<INPUT>() as i32;
+    let sent = unsafe { SendInput(&inputs, size) };
+    match masked(sent) {
+        Masked::HoldBack => true,
+        Masked::ReleaseMaskThenPass => {
+            if unsafe { SendInput(&inputs[1..2], size) } != 1 {
+                eprintln!("[platform] Alt mask key may stay down");
+            }
+            false
+        }
+        Masked::Pass => false,
+    }
+}
+
+unsafe extern "system" fn alt_release_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        let event = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        let injected = event.flags.contains(LLKHF_INJECTED);
+        if masks(event.vkCode, wparam.0 as u32, injected) && mask_release(event) {
+            return LRESULT(1);
+        }
+    }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 /// How far, in physical pixels each way, the pointer may move before a press becomes a drag.
@@ -737,6 +914,32 @@ mod tests {
                 bottom: 709
             }
         );
+    }
+
+    // Catches the hook masking its own copy of the release, or another tool's injected one, which
+    // would recurse, or touching keys other than Alt's release.
+    #[test]
+    fn only_the_users_alt_release_is_masked() {
+        let alt = u32::from(VK_LMENU.0);
+        assert!(masks(alt, WM_SYSKEYUP, false));
+        assert!(masks(u32::from(VK_RMENU.0), WM_KEYUP, false));
+        assert!(!masks(alt, WM_SYSKEYUP, true));
+        assert!(!masks(
+            alt,
+            windows::Win32::UI::WindowsAndMessaging::WM_SYSKEYDOWN,
+            false
+        ));
+        assert!(!masks(u32::from(MASK_KEY), WM_SYSKEYUP, false));
+    }
+
+    // Catches Alt or 0xE8 staying down when SendInput inserts only part of the batch: the user's
+    // release is held back only once its copy is in.
+    #[test]
+    fn alt_release_is_held_back_only_when_its_copy_was_sent() {
+        assert_eq!(masked(3), Masked::HoldBack);
+        assert_eq!(masked(2), Masked::Pass);
+        assert_eq!(masked(1), Masked::ReleaseMaskThenPass);
+        assert_eq!(masked(0), Masked::Pass);
     }
 
     #[test]

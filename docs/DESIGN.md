@@ -765,7 +765,9 @@ writing history to disk.
   place, the image's shorter side at least 96 logical px and the window within the monitor's work
   area. Letting clicks through hides the controls and passes every click to the windows below;
   holding Alt (not AltGr) with the pointer over the window reveals the controls and takes clicks
-  again, also for a drag started meanwhile, until released. "Unlock floating windows" in the tray,
+  again, also for a drag started meanwhile, until released. Releasing Alt after using it on a
+  floating window (a drag, the wheel, a click it revealed) opens no menu in the app in use.
+  "Unlock floating windows" in the tray,
   available while any window lets clicks through, makes all of them take clicks again, and "Close
   all floating windows", available while any is open, closes them all as their own Close would. Windows
   reopen where they were, at their size and opacity, always taking clicks, at the next start or
@@ -793,10 +795,14 @@ writing history to disk.
   slider goes from 15% to 100% in 5% steps. Pressing Esc, pressing outside the slider and its
   button, or moving the pointer off the window dismisses it. The wheel over the controls and
   Alt+wheel anywhere in the window also change opacity. The sheet and its title fade while the
-  controls stay opaque. Dragging the sheet more than 4 px moves the window. Its edges and corners
-  resize it freely, keeping each side of the sheet at least 96 logical px. A double click in the
-  note body, or the pencil, edits the note in place: the window takes focus and the editor (live
-  formatting, without spelling or note statistics) replaces the rendered note; a note edited
+  controls stay opaque. Dragging the title bar, or Alt+drag anywhere but its buttons, resize strips
+  and menus (also while editing), moves the window. Dragging over the note selects its text, which stays in the app in use until a selection
+  dragged out gives the post-it keyboard focus, so Ctrl+C copies it, kept out of clipboard history
+  as in the panel; Escape gives focus back. Images, links and selected text do not drag out. Its
+  edges and corners resize it freely, keeping each side of the sheet at least 96 logical px. A
+  double click in the note body, or the pencil, edits the note in place, starting as in the panel
+  where it was double-clicked (the pencil starts at the top): the window takes focus and the editor
+  (live formatting, without spelling or note statistics) replaces the rendered note; a note edited
   elsewhere moves here once saved there, and a refusal shows "This note can't be edited right
   now." briefly. While editing, the controls stay visible with a quiet "Saving…" / "Saved" before
   them, the pencil and "Let clicks through" hide, and only the title bar moves the window. A
@@ -814,7 +820,8 @@ writing history to disk.
   or copy the link. Web links in the post-it are inactive. Clicking a task or choosing "Focus
   floating note" in the panel's card menu gives the post-it keyboard focus for reading controls.
   Escape gives keyboard focus back. A right click elsewhere outside the editor opens the note's card
-  menu at the pointer, with the same items and rules but no shortcuts. A collapsed post-it first
+  menu at the pointer, with the same items and rules but no shortcuts, and "Copy" first, above a
+  separator, while text in the note is selected. A collapsed post-it first
   expands to make room, as for opacity, and
   moving the pointer off the window closes the menu. "Close floating window" closes the post-it as
   its Close does. Pin and Unpin act without opening the panel; the other items open it, which acts
