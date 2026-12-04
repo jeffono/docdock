@@ -28,11 +28,16 @@ export function keepInPlace(view: EditorView, pos: number, top: number) {
   view.requestMeasure({
     read(view) {
       const now = view.coordsAtPos(Math.min(pos, view.state.doc.length))?.top;
-      return now === undefined ? null : { element: scroller(view.scrollDOM), by: now - top };
+      const element = scroller(view.scrollDOM);
+      if (now === undefined || !element) return null;
+      // Coordinates are drawn pixels; scrollTop counts the element's own, which CSS zoom (the
+      // post-it's text size) scales apart.
+      const height = element instanceof HTMLElement ? element.offsetHeight : 0;
+      const scale = element.getBoundingClientRect().height / height || 1;
+      return { element, by: (now - top) / scale };
     },
     write(measured) {
-      if (measured?.element && Math.abs(measured.by) >= 1)
-        measured.element.scrollTop += measured.by;
+      if (measured && Math.abs(measured.by) >= 1) measured.element.scrollTop += measured.by;
     },
   });
 }

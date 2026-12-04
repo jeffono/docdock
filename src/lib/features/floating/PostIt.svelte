@@ -566,7 +566,11 @@ function theirs(event: MouseEvent) {
  */
 function altPress(event: PointerEvent) {
   if (event.button !== 0 || !event.altKey || altGr(event)) return;
-  if ((event.target as Element).closest("button, input, .edge, [role='menu']")) return;
+  // The editor's own controls, such as its search field, sit in its shadow root.
+  const own = event
+    .composedPath()
+    .some((node) => node instanceof Element && node.matches("button, input, .edge, [role='menu']"));
+  if (own) return;
   event.preventDefault();
   event.stopPropagation();
   void floatDrag().catch(() => {});
