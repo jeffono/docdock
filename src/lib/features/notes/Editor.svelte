@@ -14,7 +14,6 @@ import { type AutosaveState, createAutosave } from "./autosave";
 import type { FolderGone } from "./folder-state";
 import { DateSession } from "./frontmatter-dates";
 import { imageInsertion } from "./image-paste";
-import { keepInPlace } from "./keep-in-place";
 import MarkdownEditor from "./MarkdownEditor.svelte";
 import type { LinkChoice } from "./note-completion";
 import { loadNoteOrder, recordFrontmatterDates } from "./order-store";
@@ -378,26 +377,6 @@ function discardAndLeave() {
   ondiscard();
 }
 
-function prepareStart(view: EditorView, styled: Promise<unknown>) {
-  const at = untrack(() => start);
-  // Positions from the reading view apply only to the text it showed.
-  if (at && at.text === raw && at.from <= view.state.doc.length) {
-    const { state } = view;
-    const range =
-      at.word && state.sliceDoc(at.from, at.from + at.word.length) === at.word
-        ? EditorSelection.range(at.from, at.from + at.word.length)
-        : (state.wordAt(at.from) ?? EditorSelection.cursor(at.from));
-    view.dispatch({ selection: range });
-    // Laid out with its styles, the word goes back where it was clicked.
-    void styled.then(() => {
-      if (!disposed && view.dom.isConnected) keepInPlace(view, range.from, at.top);
-    });
-  }
-  // A note created with only frontmatter (tags from the search) takes typing after it, not inside.
-  else if (/^---\r?\n[\s\S]*\r?\n---\r?\n?$/.test(raw))
-    view.dispatch({ selection: { anchor: view.state.doc.length } });
-}
-
 onMount(() => {
   return () => {
     disposed = true;
@@ -508,7 +487,7 @@ async function editTask(view: EditorView) {
     onspellerror={(e) => {
       error = errorText(e);
     }}
-    onready={prepareStart}
+    {start}
   />
   <TaskDialog bind:this={taskDialog} />
 </div>

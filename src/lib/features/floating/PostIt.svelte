@@ -4,10 +4,10 @@
 // channel, reads its note through its own command whenever Rust says the note may have changed,
 // and reaches only its own commands. The note sits on a sheet inset by a transparent gutter, where
 // its hover shadow shows and the resize strips sit. Its controls show on hover, or while Alt held
-// over a click-through window reveals them; the sheet fades, never the controls. A double click,
-// or the pencil, edits the note in place (`edit-state.ts` decides, this file runs the effects);
-// "Open in panel" edits it there. A right click opens the note's card menu, whose items the panel
-// runs, as for the card.
+// over a click-through window reveals them; the sheet fades, never the controls. Its text selects
+// as in a page, and Alt+drag anywhere moves the window. A double click, or the pencil, edits the
+// note in place (`edit-state.ts` decides, this file runs the effects); "Open in panel" edits it
+// there. A right click opens the note's card menu, whose items the panel runs, as for the card.
 import { onMount, tick } from "svelte";
 import { errorText, setLocale, t } from "../../i18n";
 import {
@@ -39,6 +39,7 @@ import { linkAction } from "../notes/link-actions";
 import type MarkdownEditor from "../notes/MarkdownEditor.svelte";
 import { repairTags, taskMarkerOffset } from "../notes/markdown";
 import NoteMenu, { type NoteMenuAction } from "../notes/NoteMenu.svelte";
+import { type EditStart, editStart } from "../notes/reading-position";
 import { renderNote, replaceReading } from "../notes/render";
 import { missesDates } from "../notes/search";
 import "../notes/content.css";
@@ -85,6 +86,7 @@ const labels = $derived.by(() => {
     linkMenu: t("link.menu"),
     openNote: t("link.openNote"),
     copyLink: t("link.copy"),
+    copy: t("postIt.copy"),
   };
 });
 const name = $derived(path?.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "") ?? "");
@@ -146,6 +148,9 @@ let editorCore = $state<MarkdownEditor>();
 let editorBox = $state<HTMLElement>();
 /** The text the editor opened with; `null` while no editor exists. */
 let opened = $state<string | null>(null);
+/** Where the editor starts, from a double click on the reading view; asked, then opened with. */
+let asked: EditStart | undefined;
+let start = $state<EditStart>();
 let raw = "";
 let dateSession = new DateSession(raw, new Date(0));
 let recordDates = true;
@@ -234,6 +239,8 @@ function run(effect: Effect) {
 }
 
 async function begin() {
+  const at = asked;
+  asked = undefined;
   let granted: Awaited<ReturnType<typeof floatBeginEdit>>;
   try {
     Editor ??= (await import("../notes/MarkdownEditor.svelte")).default;
@@ -257,6 +264,7 @@ async function begin() {
   raw = granted.text;
   dateSession = new DateSession(raw, new Date(granted.created));
   typed = false;
+  start = at;
   opened = granted.text;
   setupAutosave(granted.version);
   dispatch({ type: "granted", parked: false });
@@ -552,13 +560,30 @@ function theirs(event: MouseEvent) {
 }
 
 /**
- * Dragging the sheet moves the window once the pointer has moved a little: the native move loop
- * would otherwise take the second click of a double click. Ctrl never moves it.
+ * Alt+drag anywhere moves the window, while reading or editing, ahead of everything inside, the
+ * editor included, which would select instead. Controls, resize strips and menus keep their own,
+ * so Alt over a window letting clicks through still reaches them.
+ */
+function altPress(event: PointerEvent) {
+  if (event.button !== 0 || !event.altKey || altGr(event)) return;
+  if ((event.target as Element).closest("button, input, .edge, [role='menu']")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  void floatDrag().catch(() => {});
+}
+
+/**
+ * The text selects as in a page, while focus stays in the app in use. A selection dragged out
+ * takes keyboard focus, as a task does, so Ctrl+C copies it; Esc gives focus back. A double
+ * click's word does not: it starts the editor, which takes focus itself.
  */
 const DRAG_START = 4;
 let press: { pointer: number; x: number; y: number } | null = null;
+/** The last press moved: its click, as on a link it started on, is not a click. */
+let dragged = false;
 function pointerdown(event: PointerEvent) {
-  // While editing, only the title bar moves the window.
+  press = null;
+  dragged = false;
   if (event.button !== 0 || edit.mode !== "read" || altGr(event)) return;
   const task = (event.target as Element).closest<HTMLInputElement>(".note-content input:enabled");
   if (task && !document.hasFocus()) {
@@ -566,34 +591,42 @@ function pointerdown(event: PointerEvent) {
       if ((await floatFocusTask(true)) && task.isConnected) task.focus({ preventScroll: true });
     });
   }
-  if (theirs(event)) return;
-  event.preventDefault();
-  press = event.ctrlKey ? null : { pointer: event.pointerId, x: event.clientX, y: event.clientY };
+  if (!theirs(event)) press = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
 }
-function pointermove(event: PointerEvent) {
+function pointermove() {
   hovered = true;
-  if (!press || event.pointerId !== press.pointer) return;
-  // Released outside the window.
-  if ((event.buttons & 1) === 0) {
-    press = null;
-    return;
-  }
-  if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_START) return;
-  press = null;
-  void floatDrag().catch(() => {});
 }
-function pointerup() {
+/** On the window: a selection may end outside the note, or outside the window. */
+function pointerup(event: PointerEvent) {
+  const from = press;
   press = null;
+  if (!from || event.pointerId !== from.pointer || event.type !== "pointerup") return;
+  dragged = Math.hypot(event.clientX - from.x, event.clientY - from.y) >= DRAG_START;
+  if (dragged && edit.mode === "read" && !document.hasFocus() && selectedText())
+    call(() => floatFocusTask(true));
 }
 
-/** A double click edits the note here; Ctrl+double-click returns the text to its size. */
+/** The text selected in the note, if any. */
+function selectedText(): string {
+  const selection = document.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed || gone) return "";
+  if (!body.contains(selection.getRangeAt(0).commonAncestorContainer)) return "";
+  // As the browser's copy, without non-breaking spaces.
+  return selection.toString().replaceAll("\u00a0", " ");
+}
+
+/** A double click edits the note where it was; Ctrl+double-click returns the text to its size. */
 function doubleClick(event: MouseEvent) {
   if (edit.mode !== "read" || theirs(event) || altGr(event)) return;
   event.preventDefault();
   if (event.ctrlKey) setTextScale(1);
-  else if (!gone && !(event.target as Element).closest("a[data-note-link]"))
+  else if (!gone && !(event.target as Element).closest("a[data-note-link]")) {
+    asked = shown ? editStart(body, shown.text, event) : undefined;
     dispatch({ type: "begin" });
+  }
 }
+
+const noDrag = (event: DragEvent) => event.preventDefault();
 
 let menu: Menu;
 let linkMenu: Menu;
@@ -603,12 +636,15 @@ function readingLink(event: MouseEvent) {
   const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
   if (!link) return;
   event.preventDefault();
+  if (dragged) return;
   if (link.dataset.noteLink && !gone && edit.mode === "read" && linkAction(event, true) === "here")
     call(() => floatNoteAction("followLink", link.dataset.noteLink));
 }
 
 /** What the open card menu shows, read when it opened. */
 let menuState = $state<{
+  /** The text selected in the note when the menu opened, for Copy. */
+  selected: string;
   pinned: boolean;
   archived: boolean;
   missingDates: boolean;
@@ -629,6 +665,7 @@ async function contextMenu(event: MouseEvent) {
   if (!at || menuless()) return;
   const request = ++menuRequests;
   opacityOpen = false;
+  const selected = selectedText();
   const link = (event.target as Element).closest<HTMLAnchorElement>("a[data-note-link]");
   if (link?.dataset.noteLink && edit.mode === "read") {
     menu.close();
@@ -650,6 +687,7 @@ async function contextMenu(event: MouseEvent) {
   if (request !== menuRequests || at !== path || menuless()) return;
   const text = opened !== null ? raw : shown?.text;
   menuState = {
+    selected: edit.mode === "read" ? selected : "",
     pinned,
     archived: isArchived(at),
     missingDates: text !== undefined && missesDates(text),
@@ -704,7 +742,8 @@ function keydown(event: KeyboardEvent) {
 }
 
 function focusReadingTask() {
-  if (!body || edit.mode !== "read" || collapsed || !document.hasFocus()) return;
+  // Focus taken for a selection stays with it.
+  if (!body || edit.mode !== "read" || collapsed || !document.hasFocus() || selectedText()) return;
   const control = Array.from(body.querySelectorAll<HTMLInputElement>("input:enabled")).find(
     (input) => input.getClientRects().length,
   );
@@ -732,6 +771,8 @@ onMount(() => {
   session.listen(apply);
   body.addEventListener("click", readingLink);
   body.addEventListener("auxclick", readingLink);
+  // Images, links and selected text never drag out: they could carry note addresses elsewhere.
+  body.addEventListener("dragstart", noDrag);
   // Not passive: Ctrl+wheel would otherwise zoom the page itself.
   sheet.parentElement?.addEventListener("wheel", wheel, { passive: false });
   return () => {
@@ -739,12 +780,13 @@ onMount(() => {
     saving?.stop();
     body.removeEventListener("click", readingLink);
     body.removeEventListener("auxclick", readingLink);
+    body.removeEventListener("dragstart", noDrag);
     sheet.parentElement?.removeEventListener("wheel", wheel);
   };
 });
 </script>
 
-<svelte:window onkeydown={keydown} onfocus={focusReadingTask} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
+<svelte:window onkeydown={keydown} onpointerup={pointerup} onpointercancel={pointerup} onfocus={focusReadingTask} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
 
 <div
   class="float"
@@ -754,10 +796,8 @@ onMount(() => {
   aria-label={labels.window}
   onpointerenter={() => { hovered = true; }}
   onpointermove={pointermove}
-  onpointerup={pointerup}
-  onpointercancel={pointerup}
   onpointerleave={pointerleave}
-  onpointerdowncapture={dismissOpacity}
+  onpointerdowncapture={(event) => { dismissOpacity(event); altPress(event); }}
   onpointerdown={pointerdown}
   ondblclick={doubleClick}
   oncontextmenu={contextMenu}
@@ -802,6 +842,7 @@ onMount(() => {
             initialText={opened}
             label={name}
             {path}
+            {start}
             fill
             spelling={false}
             stats={false}
@@ -836,13 +877,21 @@ onMount(() => {
     ontoggle={() => {
       if (edit.mode === "read") void floatSetCollapsed(!collapsed).catch(() => {});
     }}
-    onedit={() => dispatch({ type: "begin" })}
+    onedit={() => {
+      asked = undefined;
+      dispatch({ type: "begin" });
+    }}
     onpanel={() => dispatch({ type: "leave", after: "panel" })}
     onclose={() => dispatch({ type: "leave", after: "close" })}
   />
   {#if !clickThrough || revealed}<FloatEdges horizontalOnly={collapsed} />{/if}
   <Menu bind:this={menu} label={t("menu.label")} ontoggle={menuToggled}>
     {#if menuState}
+      {#if menuState.selected}
+        {@const selected = menuState.selected}
+        <button role="menuitem" tabindex="-1" onclick={() => call(() => floatClipboardWrite(selected))}>{labels.copy}</button>
+        <hr />
+      {/if}
       <NoteMenu
         pinned={menuState.pinned}
         archived={menuState.archived}
@@ -905,7 +954,6 @@ onMount(() => {
     height: 100%;
     overflow: auto;
     padding: 0 var(--space-3);
-    user-select: none;
   }
 
   .scroller[hidden],

@@ -548,8 +548,9 @@ impl Registry {
         }
     }
 
-    /// The post-it `label` may write the clipboard: only while it edits its note and shows it, so a
-    /// reading, parked or closing post-it, or a floating image, never reaches the clipboard.
+    /// The post-it `label` may write the clipboard: while it edits its note and shows it, or while
+    /// it reads it where the user can select text (`reading_note`). A parked, closing, collapsed or
+    /// click-through post-it, or a floating image, never reaches the clipboard.
     fn copies(&self, label: &str) -> Result<(), Error> {
         let live = self
             .live
@@ -559,7 +560,8 @@ impl Registry {
         match live.kind {
             Kind::Image => Err(Error::unexpected("command restricted to post-its")),
             Kind::Note if live.editing && !live.closing && !live.parked => Ok(()),
-            Kind::Note => Err(Error::unexpected("post-it not editing")),
+            Kind::Note if self.reading_note(label).is_ok() => Ok(()),
+            Kind::Note => Err(Error::unexpected("post-it neither editing nor readable")),
         }
     }
 
@@ -1251,6 +1253,11 @@ fn build(app: &AppHandle, label: &str, kind: Kind, aspect: f64) -> Result<(), Er
         });
         if let Err(error) = platform::constrain_sizing(raw, sizing) {
             eprintln!("[floating] resizing keeps no proportions: {error}");
+        }
+        // A post-it with focus, as while editing, takes Alt for its moves and fades: releasing it
+        // must not leave the window in the system menu's mode, swallowing the next key.
+        if let Err(error) = platform::suppress_key_menu(raw) {
+            eprintln!("[floating] system menu shortcut not suppressed: {error}");
         }
     });
     if let Err(error) = sized {
@@ -2168,8 +2175,8 @@ pub fn focus_task(label: &str, take: bool) -> Result<bool, Error> {
     }
 }
 
-/// Whether the post-it `label` may write the clipboard now (`Registry::copies`): its editor's
-/// copies and cuts go through Rust, as the panel's do, kept out of clipboard history.
+/// Whether the post-it `label` may write the clipboard now (`Registry::copies`): its editor's and
+/// its reading view's copies go through Rust, as the panel's do, kept out of clipboard history.
 pub fn copies(label: &str) -> Result<(), Error> {
     registry().copies(label)
 }
@@ -2663,6 +2670,10 @@ pub fn natural(label: &str, width: u32, height: u32) -> Result<(), Error> {
 /// Moves the window with the pointer, as its title bar would.
 pub fn drag(window: &WebviewWindow) -> Result<(), Error> {
     with_live(window.label(), |_| ())?;
+    // An Alt+drag: releasing Alt afterwards must not open the menu bar of the app in use.
+    if platform::alt_held() {
+        platform::mask_alt_release();
+    }
     Ok(window.start_dragging()?)
 }
 
@@ -3386,14 +3397,22 @@ mod tests {
         assert!(registry.editing("float-1", 1).is_err());
     }
 
-    // Catches a reading or parked post-it, or a floating image, writing the clipboard: only an
-    // editor copies, so a page in a window that edits nothing never reaches it.
+    // Catches a floating image, or a post-it whose text the user cannot select (collapsed, letting
+    // clicks through, parked), writing the clipboard.
     #[test]
-    fn only_a_post_it_editing_its_note_copies() {
+    fn only_a_post_it_showing_its_note_to_select_or_edit_copies() {
         let mut registry = post_its(&["a.md"]);
         registry.reserve(0, &image("a.png"), &folder()).unwrap();
-        assert!(registry.copies("float-1").is_err());
         assert!(registry.copies("float-2").is_err());
+        assert_eq!(registry.copies("float-1"), Ok(()));
+        registry.live[0].collapse.set(true);
+        assert!(registry.copies("float-1").is_err());
+        registry.live[0].collapse.set(false);
+        registry.live[0].click_through = true;
+        assert!(registry.copies("float-1").is_err());
+        registry.live[0].revealed = true;
+        assert_eq!(registry.copies("float-1"), Ok(()));
+        registry.live[0].click_through = false;
         assert!(begins(&mut registry, "float-1"));
         assert_eq!(registry.copies("float-1"), Ok(()));
         registry.revoke();

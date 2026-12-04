@@ -12,10 +12,12 @@ import { type Counts, countSelection, countText, noteBodyStart } from "./count";
 import { editorExtensions, editorState } from "./editor";
 import cssUrl from "./editor.css?url";
 import { editorLinkAt, editorLinkClick } from "./editor-links";
+import { keepInPlace } from "./keep-in-place";
 import { linkAction, linkMenuKey } from "./link-actions";
 import { notePath } from "./live-formatting";
 import NoteStats from "./NoteStats.svelte";
 import type { LinkChoice } from "./note-completion";
+import type { EditStart } from "./reading-position";
 import { diskReload, exactText, rawHistory, rawText } from "./reload";
 import { learned, type Misspelling, spelling } from "./spelling";
 import { loadSpelling, spellingOn } from "./spelling-store";
@@ -44,7 +46,7 @@ let {
   ondragover,
   ondropcapture,
   onspellerror,
-  onready,
+  start,
 }: {
   initialText: string;
   label: string;
@@ -78,7 +80,8 @@ let {
   ondragover?: (event: DragEvent) => void;
   ondropcapture?: (event: DragEvent) => void;
   onspellerror?: (error: unknown) => void;
-  onready?: (view: EditorView, styled: Promise<unknown>) => void;
+  /** Where a double click on the reading view asked to start. */
+  start?: EditStart;
 } = $props();
 
 let host: HTMLDivElement;
@@ -345,6 +348,29 @@ export function appendText(edit: {
   return true;
 }
 
+/**
+ * Starts where the reading view was double-clicked: the word selected, drawn where it was clicked.
+ * Positions apply only to the text the reading view showed, which may differ from the text opened.
+ */
+function placeStart(editor: EditorView, styled: Promise<unknown>) {
+  const at = untrack(() => start);
+  const { state } = editor;
+  if (at && at.text === raw && at.from <= state.doc.length) {
+    const range =
+      at.word && state.sliceDoc(at.from, at.from + at.word.length) === at.word
+        ? EditorSelection.range(at.from, at.from + at.word.length)
+        : (state.wordAt(at.from) ?? EditorSelection.cursor(at.from));
+    editor.dispatch({ selection: range });
+    // Laid out with its styles, the word goes back where it was clicked.
+    void styled.then(() => {
+      if (!disposed && editor.dom.isConnected) keepInPlace(editor, range.from, at.top);
+    });
+  }
+  // A note created with only frontmatter (tags from the search) takes typing after it, not inside.
+  else if (untrack(() => frontmatter) && /^---\r?\n[\s\S]*\r?\n---\r?\n?$/.test(raw))
+    editor.dispatch({ selection: { anchor: state.doc.length } });
+}
+
 onMount(() => {
   // The CSP blocks runtime <style> tags. CodeMirror's style-mod (4.1.4) uses an adopted stylesheet
   // only in a root without `head`, so the editor lives in a shadow root; external links load the
@@ -368,7 +394,7 @@ onMount(() => {
   view = new EditorView({ root, parent: root, state: editorState(raw, extensions()) });
   bodyStart = untrack(() => frontmatter) ? noteBodyStart(view.state.doc) : 0;
   total = countText(view.state.sliceDoc(bodyStart));
-  onready?.(view, styled);
+  placeStart(view, styled);
   if (untrack(() => autofocus)) view.focus();
   const stopSpelling = untrack(() => checksSpelling)
     ? spellingOn.subscribe((on) => {

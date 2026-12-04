@@ -185,6 +185,9 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   folders. Floating windows stay in place when the dock slides. For the post-it edit activation
   exception, see [0014](decisions/0014-app-windows.md). Dragging and resizing go
   through Tauri's `start_dragging` and `start_resize_dragging`, from the window's own commands.
+  A drag started with Alt held first taps the unassigned key 0xE8 (`platform::mask_alt_release`),
+  so releasing Alt does not open the menu bar of the app in use; every floating window also
+  suppresses `SC_KEYMENU` (`platform::suppress_key_menu`), as `main` does, for when it has focus.
   The window is the image plus a transparent `floats::SHADOW_PAD` gutter on every side, and keeps
   the image's aspect ratio: from the natural size on opening, from the saved size on restoring,
   and from the image itself once it loads (`float_natural`), which shrinks a window saved with
@@ -681,7 +684,9 @@ normalized marker offset maps back to the raw note, including mixed line endings
 rewrites the note with the displayed version. A post-it sends the marker byte offset and displayed
 version. Rust checks that they address its registered note and uses the existing floating save
 path. Both reload on conflict. Post-it task controls can take keyboard focus on request while the
-note stays in reading mode.
+note stays in reading mode, as does a post-it's text selected by dragging, for Ctrl+C. A double
+click in either reading view hands the editor an `EditStart` (`notes/reading-position.ts`), which
+the shared `MarkdownEditor` applies only to the same text.
 
 **Local embeds** use Markdown image syntax and resolve relative to the note. PNG, JPEG, GIF, WebP
 and SVG are images in both views. In reading, MP3, M4A, Ogg audio, WAV, MP4 and WebM use native
