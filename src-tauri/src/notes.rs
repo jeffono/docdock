@@ -85,6 +85,8 @@ struct Settings {
     task_grouping: TaskGrouping,
     #[serde(default, deserialize_with = "lenient")]
     task_order: TaskOrder,
+    #[serde(default, deserialize_with = "lenient")]
+    task_completed: TaskCompleted,
     /// Spell checking is on unless turned off.
     #[serde(default, deserialize_with = "lenient")]
     spelling_off: bool,
@@ -158,6 +160,7 @@ impl Default for Settings {
             task_format: Default::default(),
             task_grouping: Default::default(),
             task_order: Default::default(),
+            task_completed: Default::default(),
             spelling_off: Default::default(),
             group_by_folder: Default::default(),
             spaces: Default::default(),
@@ -476,11 +479,20 @@ pub enum TaskOrder {
     Priority,
     Position,
 }
+#[derive(Default, Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskCompleted {
+    #[default]
+    Own,
+    Each,
+}
 #[derive(Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
 pub struct TaskPreferences {
     pub format: TaskFormat,
     pub grouping: TaskGrouping,
     pub order: TaskOrder,
+    #[serde(default, deserialize_with = "lenient")]
+    pub completed: TaskCompleted,
 }
 pub fn task_preferences(app: &AppHandle) -> Result<TaskPreferences, Error> {
     let settings = load(&config(app)?);
@@ -488,6 +500,7 @@ pub fn task_preferences(app: &AppHandle) -> Result<TaskPreferences, Error> {
         format: settings.task_format,
         grouping: settings.task_grouping,
         order: settings.task_order,
+        completed: settings.task_completed,
     })
 }
 pub fn set_task_preferences(app: &AppHandle, preferences: TaskPreferences) -> Result<(), Error> {
@@ -495,6 +508,7 @@ pub fn set_task_preferences(app: &AppHandle, preferences: TaskPreferences) -> Re
         settings.task_format = preferences.format;
         settings.task_grouping = preferences.grouping;
         settings.task_order = preferences.order;
+        settings.task_completed = preferences.completed;
     })
 }
 pub fn spelling(app: &AppHandle) -> Result<bool, Error> {
@@ -8389,6 +8403,31 @@ otes",
         assert_eq!(parsed.task_grouping, TaskGrouping::Date);
         assert_eq!(parsed.task_order, TaskOrder::Position);
         assert_eq!(Settings::default().task_format, TaskFormat::Emoji);
+    }
+
+    #[test]
+    fn completed_task_view_defaults_and_reads_leniently() {
+        for json in [
+            r#"{}"#,
+            r#"{"task_completed":"bogus"}"#,
+            r#"{"task_completed":null}"#,
+        ] {
+            let settings: Settings = serde_json::from_str(json).unwrap();
+            assert_eq!(settings.task_completed, TaskCompleted::Own);
+        }
+    }
+
+    #[test]
+    fn completed_task_view_round_trips_with_other_preferences() {
+        let settings = Settings {
+            task_completed: TaskCompleted::Each,
+            task_order: TaskOrder::Position,
+            ..Default::default()
+        };
+        let saved = serde_json::to_string(&settings).unwrap();
+        let loaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert_eq!(loaded.task_completed, TaskCompleted::Each);
+        assert_eq!(loaded.task_order, TaskOrder::Position);
     }
 
     #[test]

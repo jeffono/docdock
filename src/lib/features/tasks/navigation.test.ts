@@ -94,3 +94,54 @@ describe("Ctrl+arrow group jumps", () => {
     expect(jumpGroup(folded, 1, 1, new Set(["b"]))).toBe(3);
   });
 });
+
+const nested: TaskRow[] = [
+  rows[0],
+  rows[1],
+  { id: "a:completed", group: "a", kind: "completed" },
+  { id: "a:done", group: "a", parent: "a:completed", kind: "task", taskId: "done" },
+  rows[3],
+  rows[4],
+];
+
+describe("completed subtree navigation", () => {
+  it("reaches completed headers and their tasks one row at a time", () => {
+    expect(navigateTasks(nested, 1, "ArrowDown", new Set(), 2)).toEqual({ index: 2 });
+    expect(navigateTasks(nested, 2, "ArrowRight", new Set(), 2)).toEqual({ index: 3 });
+    expect(navigateTasks(nested, 3, "ArrowUp", new Set(), 2)).toEqual({ index: 2 });
+  });
+  it("collapses and expands the completed header with arrows and activation", () => {
+    expect(navigateTasks(nested, 2, "ArrowLeft", new Set(), 2)).toEqual({
+      index: 2,
+      collapse: true,
+    });
+    for (const key of ["ArrowRight", "Enter", " "]) {
+      expect(navigateTasks(nested, 2, key, new Set(["a:completed"]), 2)).toEqual({
+        index: 2,
+        collapse: false,
+      });
+    }
+    expect(navigateTasks(nested, 2, " ", new Set(), 2)).toEqual({ index: 2, collapse: true });
+  });
+  it("returns a completed task to its completed header on Left or when hidden", () => {
+    expect(navigateTasks(nested, 3, "ArrowLeft", new Set(), 2)).toEqual({ index: 2 });
+    expect(
+      reconcileTaskSelection(
+        nested.filter((row) => row.id !== "a:done"),
+        nested[3],
+        3,
+      ),
+    ).toBe(2);
+  });
+  it("leaves Space on a completed task to the task toggle handler", () => {
+    expect(navigateTasks(nested, 3, " ", new Set(), 2)).toBeNull();
+  });
+  it("returns to the top-level header when the completed subtree's whole group is collapsed", () => {
+    expect(reconcileTaskSelection([nested[0], ...nested.slice(4)], nested[3], 3)).toBe(0);
+  });
+  it("jumps past completed subtrees between top-level groups only", () => {
+    expect(jumpGroup(nested, 1, 1, new Set())).toBe(5);
+    expect(jumpGroup(nested, 3, 1, new Set())).toBe(5);
+    expect(jumpGroup(nested, 5, -1, new Set())).toBe(1);
+  });
+});

@@ -66,7 +66,12 @@ let {
 
 const groupings: TaskGrouping[] = ["date", "note", "folder", "tag", "priority"];
 const orders: TaskOrder[] = ["date", "priority", "position"];
-const defaults: TaskPreferences = { format: "emoji", grouping: "date", order: "date" };
+const defaults: TaskPreferences = {
+  format: "emoji",
+  grouping: "date",
+  order: "date",
+  completed: "own",
+};
 
 let input = $state<HTMLInputElement>();
 let query = $state("");
@@ -79,6 +84,8 @@ let today = $state(localDay());
 let toggled = $state(new Map<string, boolean>());
 /** Collapsed groups, by grouping and key, for this session. */
 let collapsed = $state(new Set<string>());
+let completedExpanded = $state(new Set<string>());
+const completedId = (group: string) => `${group}:completed`;
 /** Suggestions: shown for a `field:` token, for the empty focused field, or on Ctrl+Space. */
 let asked = $state(false);
 let dismissed = $state(false);
@@ -103,31 +110,63 @@ const key = (task: ListedTask) => `${task.path}\n${task.ordinal}\n${task.raw}`;
 const shown = $derived(sources());
 const all = $derived(shown ? listTasks(shown) : []);
 const matching = $derived(filterTasks(all, query));
-const groups = $derived(groupBy(matching, preferences.grouping, preferences.order, today));
+const groups = $derived(
+  groupBy(
+    matching,
+    preferences.grouping,
+    preferences.order,
+    today,
+    preferences.completed === "each",
+  ),
+);
 const doneToday = $derived(
   matching.filter((task) => task.status === "done" && task.done === today),
 );
-const empty = $derived(groups.length === 0 && doneToday.length === 0);
 const viewGroups = $derived([
   ...groups.map((group) => ({
     id: `${group.kind}:${group.key}`,
     label: groupLabel(group),
     tasks: group.tasks,
+    completed: group.completed,
   })),
-  ...(doneToday.length ? [{ id: "done", label: t("tasks.doneToday"), tasks: doneToday }] : []),
+  ...(preferences.completed === "own" && doneToday.length
+    ? [{ id: "done", label: t("tasks.doneToday"), tasks: doneToday, completed: [] as ListedTask[] }]
+    : []),
 ]);
+const empty = $derived(viewGroups.length === 0);
+const closedRows = $derived(
+  new Set([
+    ...collapsed,
+    ...viewGroups
+      .filter((group) => !completedExpanded.has(completedId(group.id)))
+      .map((group) => completedId(group.id)),
+  ]),
+);
+const taskRows = (tasks: ListedTask[], group: string, parent = group) =>
+  tasks.map((task) => ({
+    id: taskId(group, task),
+    group,
+    parent,
+    kind: "task" as const,
+    taskId: JSON.stringify([task.path, task.ordinal]),
+    task,
+  }));
 const rows = $derived(
   viewGroups.flatMap((group) => [
     { id: group.id, group: group.id, kind: "group" as const },
     ...(collapsed.has(group.id)
       ? []
-      : group.tasks.map((task) => ({
-          id: taskId(group.id, task),
-          group: group.id,
-          kind: "task" as const,
-          taskId: JSON.stringify([task.path, task.ordinal]),
-          task,
-        }))),
+      : [
+          ...taskRows(group.tasks, group.id),
+          ...(group.completed.length
+            ? [
+                { id: completedId(group.id), group: group.id, kind: "completed" as const },
+                ...(completedExpanded.has(completedId(group.id))
+                  ? taskRows(group.completed, group.id, completedId(group.id))
+                  : []),
+              ]
+            : []),
+        ]),
   ]),
 );
 const currentIndex = $derived(reconcileTaskSelection(rows, selected, selectedIndex));
@@ -363,7 +402,7 @@ async function changeView(change: Partial<TaskPreferences>) {
 
 function groupLabel(group: TaskGroup<ListedTask>): string {
   if (group.kind === "date") return t(`tasks.${group.key}` as "tasks.today");
-  if (group.kind === "note") return group.tasks[0]?.title ?? group.key;
+  if (group.kind === "note") return (group.tasks[0] ?? group.completed[0])?.title ?? group.key;
   if (group.kind === "folder") return group.key || t("tasks.rootFolder");
   if (group.kind === "tag") return group.key ? `#${group.key}` : t("tasks.noTag");
   return priorityLabel(group.key as ListedTask["priority"]);
@@ -375,8 +414,20 @@ function toggleGroup(id: string) {
   collapsed = next;
 }
 
+function toggleCompleted(id: string) {
+  const next = new Set(completedExpanded);
+  if (!next.delete(id)) next.add(id);
+  completedExpanded = next;
+}
+
+function toggleHeader(row: TaskRow) {
+  if (row.kind === "completed") toggleCompleted(row.id);
+  else toggleGroup(row.group);
+}
+
 function activeRow() {
   const row = document.getElementById(`${treeId}-row-${currentIndex}`);
+  if (current?.kind === "completed") return row?.querySelector(".completed-row") ?? null;
   return current?.kind === "group" ? (row?.querySelector("h2") ?? null) : row;
 }
 
@@ -421,7 +472,7 @@ function listKey(event: KeyboardEvent) {
     const viewport = list.getBoundingClientRect();
     return bounds.bottom > viewport.top && bounds.top < viewport.bottom;
   }).length;
-  const move = navigateTasks(rows, currentIndex, event.key, collapsed, inPage - 1);
+  const move = navigateTasks(rows, currentIndex, event.key, closedRows, inPage - 1);
   if (move) {
     event.preventDefault();
     event.stopPropagation();
@@ -429,8 +480,8 @@ function listKey(event: KeyboardEvent) {
       input?.focus();
       return;
     }
-    if (move.collapse !== undefined && current && collapsed.has(current.group) !== move.collapse)
-      toggleGroup(current.group);
+    if (move.collapse !== undefined && current && closedRows.has(current.id) !== move.collapse)
+      toggleHeader(current);
     selected = rows[move.index];
     selectedIndex = move.index;
     list.focus({ preventScroll: true });
@@ -441,7 +492,7 @@ function listKey(event: KeyboardEvent) {
     event.preventDefault();
     event.stopPropagation();
     list.focus({ preventScroll: true });
-    if (current.kind === "group") toggleGroup(current.group);
+    if (current.kind !== "task") toggleHeader(current);
     else if ("task" in current) {
       if (event.key === " ") void toggle(current.task);
       else void edit(current.task, activeRow());
@@ -575,13 +626,26 @@ function when(task: ListedTask): { label: string; title: string } | null {
         <h2 class:selected={current?.id === group.id} data-task-row={rows.findIndex((row) => row.id === group.id)}>
 
           <button tabindex="-1" class="group" aria-expanded={!closed} title={t(closed ? "tasks.expand" : "tasks.collapse", { group: group.label })} onclick={() => toggleGroup(group.id)}>
-            <Icon name={closed ? "chevronRight" : "chevronDown"} /><span>{group.label}</span><small>{group.tasks.length}</small>
+            <Icon name={closed ? "chevronRight" : "chevronDown"} /><span>{group.label}</span><small>{group.tasks.length + group.completed.length}</small>
           </button>
-          {#if preferences.grouping === "note" && group.id.startsWith("note:")}<button type="button" class="note" tabindex="-1" title={t("tasks.open", { note: group.label })} onclick={() => onopen(group.tasks[0].path)}><Icon name="arrowRight" /></button>{/if}
+          {#if preferences.grouping === "note" && group.id.startsWith("note:")}<button type="button" class="note" tabindex="-1" title={t("tasks.open", { note: group.label })} onclick={() => onopen((group.tasks[0] ?? group.completed[0]).path)}><Icon name="arrowRight" /></button>{/if}
         </h2>
         {#if !closed}
           <ul role="group">
             {#each group.tasks as task (key(task))}{@render row(task, group.id)}{/each}
+            {#if group.completed.length}
+              {@const id = completedId(group.id)}
+              {@const expanded = completedExpanded.has(id)}
+              <li class="completed-section" id={`${treeId}-row-${rows.findIndex((row) => row.id === id)}`} role="treeitem" aria-expanded={expanded} aria-selected={current?.id === id} aria-label={t("tasks.completed.count", { count: group.completed.length })}>
+                <button type="button" tabindex="-1" class="completed-row" class:selected={current?.id === id}
+                  data-task-row={rows.findIndex((row) => row.id === id)}
+                  onclick={() => toggleCompleted(id)}>
+                  <Icon name={expanded ? "chevronDown" : "chevronRight"} />
+                  {t("tasks.completed.count", { count: group.completed.length })}
+                </button>
+                {#if expanded}<ul role="group">{#each group.completed as task (key(task))}{@render row(task, group.id)}{/each}</ul>{/if}
+              </li>
+            {/if}
           </ul>
         {/if}
         </div>
@@ -616,6 +680,13 @@ function when(task: ListedTask): { label: string; title: string } | null {
       <p class="menu-label">{t("tasks.sortBy")}</p>
       {#each orders as order}
         <button role="menuitemradio" aria-checked={preferences.order === order} tabindex="-1" onclick={() => void changeView({ order })}><span class="check" aria-hidden="true">{preferences.order === order ? "✓" : ""}</span>{t(`tasks.order.${order}`)}</button>
+      {/each}
+    </div>
+    <hr />
+    <div role="group" aria-label={t("tasks.completed")}>
+      <p class="menu-label">{t("tasks.completed")}</p>
+      {#each ["own", "each"] as completed}
+        <button role="menuitemradio" aria-checked={preferences.completed === completed} tabindex="-1" onclick={() => void changeView({ completed: completed as TaskPreferences["completed"] })}><span class="check" aria-hidden="true">{preferences.completed === completed ? "✓" : ""}</span>{t(`tasks.completed.${completed}` as "tasks.completed.own")}</button>
       {/each}
     </div>
   </Menu>
@@ -716,27 +787,44 @@ function when(task: ListedTask): { label: string; title: string } | null {
   .task-group { padding-block: var(--space-4); }
   .task-group + .task-group { border-top: 1px solid var(--color-line); }
 
-  li, h2 {
+  li:not(.completed-section), h2, .completed-row {
     margin: 0 var(--panel-inset-right) 0 var(--panel-inset-left);
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
   }
 
   .list:focus-visible { outline: none; }
-  li.selected, h2.selected {
+  li.selected, h2.selected, .completed-row.selected {
     border-color: var(--color-accent);
     background: var(--color-selected);
     color: var(--color-accent);
   }
-  .list:focus-visible li.selected, .list:focus-visible h2.selected {
+  .list:focus-visible li.selected, .list:focus-visible h2.selected, .list:focus-visible .completed-row.selected {
     outline: 2px solid var(--color-accent);
     outline-offset: -2px;
   }
 
-  li:not(.selected):hover,
+  li:not(.completed-section):not(.selected):hover,
+  .completed-row:not(.selected):hover,
   h2:not(.selected):hover {
     background: var(--color-surface);
   }
+
+  li.completed-section { display: block; margin: 0; padding: 0; }
+  .completed-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    width: calc(100% - var(--panel-inset-left) - var(--panel-inset-right));
+    padding: var(--space-2) var(--space-3);
+    background: transparent;
+    color: var(--color-muted);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+  .completed-row :global(svg) { width: var(--font-size-sm); height: var(--font-size-sm); }
 
   input {
     grid-row: span 2;
@@ -863,7 +951,7 @@ function when(task: ListedTask): { label: string; title: string } | null {
   }
 
   li.selected .actions,
-  li:hover .actions,
+  li:not(.completed-section):hover .actions,
   .actions:focus-within {
     opacity: 1;
   }

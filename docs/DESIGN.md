@@ -586,7 +586,12 @@ tasks in quotes and code blocks are not gathered.
   Folder, Tag (inline and frontmatter tags; a task shows under each) or Priority; sort by date,
   priority or position in the note. Kept as preferences. Group headings collapse with their chevron
   for the session and show a count; by Note, an arrow opens the note and rows omit its title. Done
-  today follows, so a mistaken completion can be undone.
+  today follows by default, so a mistaken completion can be undone. The menu also offers Completed:
+  In their own group / In each group, persisted with grouping and sorting. In each group replaces
+  Done today with a quiet, smaller, muted chevron row "Completed (n)" at each group's end, collapsed
+  by default for the session. Completed tasks keep their ordinary note, folder, priority and tag
+  groups (including every matching tag); by date they always belong to Today. Groups containing
+  only completed tasks remain visible. The completed row shares the task selection appearance.
 - **Rows:** checkbox, text, then in `--font-size-sm` muted the priority (when not normal), a repeat
   icon (tooltip with the rule), the date (Today, Tomorrow, a weekday within a week, else day and
   month) and the note's title, which opens it in Notes. Lines separate groups only, never tasks
@@ -602,7 +607,8 @@ tasks in quotes and code blocks are not gathered.
   group's start; Esc or ↑ at the first row returns to quick-add.
   ↑/↓ move one row, Home/End go to the first/last, PgUp/PgDn move a visible page. Ctrl+↑/↓ jump to the previous/next group, as in Notes. ← collapses a
   header or selects the task's header; → expands a header, then enters it. Space completes/reopens
-  a task; Enter edits it. Either toggles a selected header. Ctrl+Enter opens the task's note.
+  a task; Enter edits it. Either toggles a selected header, including Completed. Completed rows
+  participate in arrow navigation; Ctrl+arrows skip them and jump only between top-level groups. Ctrl+Enter opens the task's note.
   Selection follows a task when its group changes and falls back to a header or nearby row when
   removed or hidden. The dialog returns focus to the list after Save or Cancel.
 - **Edit task:** an in-panel dialog with the text, Due, Scheduled and Start (typed as tomorrow, fri,

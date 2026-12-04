@@ -1,5 +1,11 @@
 /** Visible tree rows; task IDs identify their note and ordinal, independently of mutable text. */
-export type TaskRow = { id: string; group: string; kind: "group" | "task"; taskId?: string };
+export type TaskRow = {
+  id: string;
+  group: string;
+  kind: "group" | "completed" | "task";
+  parent?: string;
+  taskId?: string;
+};
 export type Navigation = { index: number; collapse?: boolean };
 
 /** -1 returns to quick-add. Collapse/expand is an effect applied by the caller. */
@@ -29,14 +35,23 @@ export function navigateTasks(
     case "PageDown":
       return { index: Math.min(rows.length - 1, at + Math.max(1, pageSize)) };
     case "ArrowLeft":
-      return row.kind === "group"
+      return row.kind !== "task"
         ? { index: at, collapse: true }
-        : { index: rows.findIndex((item) => item.kind === "group" && item.group === row.group) };
+        : { index: rows.findIndex((item) => item.id === (row.parent ?? row.group)) };
     case "ArrowRight":
       if (row.kind === "task") return { index: at };
-      return collapsed.has(row.group)
+      return collapsed.has(row.id)
         ? { index: at, collapse: false }
-        : { index: rows[at + 1]?.group === row.group ? at + 1 : at };
+        : {
+            index:
+              rows[at + 1]?.group === row.group &&
+              (row.kind === "group" || rows[at + 1]?.parent === row.id)
+                ? at + 1
+                : at,
+          };
+    case "Enter":
+    case " ":
+      return row.kind !== "task" ? { index: at, collapse: !collapsed.has(row.id) } : null;
     default:
       return null;
   }
@@ -78,8 +93,10 @@ export function reconcileTaskSelection(
   const moved = previous?.taskId ? rows.findIndex((row) => row.taskId === previous.taskId) : -1;
   if (moved >= 0) return moved;
   const parent = previous
-    ? rows.findIndex((row) => row.kind === "group" && row.group === previous.group)
+    ? rows.findIndex((row) => row.id === (previous.parent ?? previous.group))
     : -1;
-  if (previous?.kind === "task" && parent >= 0) return parent;
+  if (previous && parent >= 0) return parent;
+  const ancestor = previous ? rows.findIndex((row) => row.id === previous.group) : -1;
+  if (ancestor >= 0) return ancestor;
   return Math.max(0, Math.min(index, rows.length - 1));
 }

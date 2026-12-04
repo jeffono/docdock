@@ -282,6 +282,44 @@ describe("groupBy", () => {
     rest: Partial<typeof task> & { tags?: string[] } = {},
   ) => ({ ...task, description, path, title, ...rest });
 
+  it("places completed overdue and deferred tasks in Today by completion day", () => {
+    const tasks = [
+      listed("Past", "a", "A", { status: "done", done: "2024-01-02", due: "2024-01-01" }),
+      listed("Future", "b", "B", { status: "done", done: "2024-01-02", start: "2024-01-03" }),
+      listed("Yesterday", "c", "C", { status: "done", done: "2024-01-01" }),
+    ];
+    const groups = groupBy(tasks, "date", "position", "2024-01-02", true);
+    expect(
+      groups.map((group) => [group.key, group.completed.map((task) => task.description)]),
+    ).toEqual([["today", ["Past", "Future"]]]);
+  });
+
+  it("lists a completed task under every inline and note tag", () => {
+    const done = listed("Work #one", "a", "A", {
+      status: "done",
+      done: "2024-01-02",
+      tags: ["two"],
+    });
+    expect(
+      groupBy([done], "tag", "date", "2024-01-02", true).map((group) => [
+        group.key,
+        group.completed,
+      ]),
+    ).toEqual([
+      ["one", [done]],
+      ["two", [done]],
+    ]);
+  });
+
+  it("keeps a group containing only completed tasks in ordinary group order", () => {
+    const done = listed("Done", "a", "A", { status: "done", done: "2024-01-02" });
+    const open = listed("Open", "b", "B");
+    const groups = groupBy([open, done], "note", "date", "2024-01-02", true);
+    expect(groups.map((group) => group.key)).toEqual(["a", "b"]);
+    expect(groups[0].tasks).toEqual([]);
+    expect(groups[0].completed).toEqual([done]);
+  });
+
   it("keeps date buckets compatible and excludes closed tasks", () => {
     const tasks = [
       listed("Past", "a", "A", { due: "2024-01-01" }),

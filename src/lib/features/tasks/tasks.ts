@@ -508,7 +508,7 @@ export function updateTask(
 export type TaskGrouping = "date" | "note" | "folder" | "tag" | "priority";
 export type TaskOrder = "date" | "priority" | "position";
 type DateGroup = "overdue" | "today" | "upcoming" | "undated";
-export type TaskGroup<T> = { key: string; kind: TaskGrouping; tasks: T[] };
+export type TaskGroup<T> = { key: string; kind: TaskGrouping; tasks: T[]; completed: T[] };
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const effectiveDate = (task: Task) => task.due ?? task.scheduled ?? task.start;
@@ -554,20 +554,25 @@ export function inlineTags(description: string): string[] {
   return [...new Set(tags)];
 }
 
-/** Only open tasks; tag keys omit '#', an empty tag key means untagged, and note keys are paths. */
+/** Tag keys omit '#'; optionally assign today's completed tasks to their ordinary groups. */
 export function groupBy<T extends Task & { path: string; title: string; tags?: string[] }>(
   tasks: T[],
   grouping: TaskGrouping,
   order: TaskOrder,
   today: string,
+  completedInGroups = false,
 ): TaskGroup<T>[] {
   const groups = new Map<string, T[]>();
   const titles = new Map<string, string>();
   for (const task of tasks) {
-    if (task.status !== "open") continue;
+    if (
+      task.status !== "open" &&
+      !(completedInGroups && task.status === "done" && task.done === today)
+    )
+      continue;
     titles.set(task.path, task.title);
     let keys: string[];
-    if (grouping === "date") keys = [dateGroup(task, today)];
+    if (grouping === "date") keys = [task.status === "done" ? "today" : dateGroup(task, today)];
     else if (grouping === "priority") keys = [task.priority];
     else if (grouping === "note") keys = [task.path];
     else if (grouping === "folder")
@@ -597,7 +602,18 @@ export function groupBy<T extends Task & { path: string; title: string; tags?: s
         return compare(titles.get(a) ?? "", titles.get(b) ?? "") || compare(a, b);
       return compare(a, b);
     })
-    .map(([key, group]) => ({ key, kind: grouping, tasks: sortTasks(group, order) }));
+    .map(([key, group]) => ({
+      key,
+      kind: grouping,
+      tasks: sortTasks(
+        group.filter((task) => task.status === "open"),
+        order,
+      ),
+      completed: sortTasks(
+        group.filter((task) => task.status === "done"),
+        order,
+      ),
+    }));
 }
 
 export function groupTasks<T extends Task & { path: string }>(

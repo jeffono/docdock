@@ -948,6 +948,7 @@ export type TaskPreferences = {
   format: "emoji" | "dataview";
   grouping: "date" | "note" | "folder" | "tag" | "priority";
   order: "date" | "priority" | "position";
+  completed: "own" | "each";
 };
 export const tasksPreferences = () => invoke<TaskPreferences>("tasks_preferences");
 export const tasksSetPreferences = (preferences: TaskPreferences) =>
