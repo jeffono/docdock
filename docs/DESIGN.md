@@ -598,7 +598,8 @@ tasks in quotes and code blocks are not gathered.
   task never wraps its text or changes its height.
 - **Keyboard:** one tree selection covers group headers and visible tasks, with accent focus and
   automatic scrolling. From quick-add, ↓ walks the open suggestions first and enters the list
-  past the last one (or at once with none open); Esc or ↑ at the first row returns to quick-add.
+  past the last one (or at once with none open), and Ctrl+↓ closes them and jumps to the first
+  group's start; Esc or ↑ at the first row returns to quick-add.
   ↑/↓ move one row, Home/End go to the first/last, PgUp/PgDn move a visible page. Ctrl+↑/↓ jump to the previous/next group, as in Notes. ← collapses a
   header or selects the task's header; → expands a header, then enters it. Space completes/reopens
   a task; Enter edits it. Either toggles a selected header. Ctrl+Enter opens the task's note.

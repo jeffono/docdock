@@ -287,6 +287,25 @@ function onkeydown(event: KeyboardEvent) {
     activeRow()?.scrollIntoView({ block: "nearest" });
     return;
   }
+  // Ctrl+↓, as in the list, puts suggestions away and jumps to the first group's start.
+  if (
+    event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    event.key === "ArrowDown" &&
+    rows.length
+  ) {
+    event.preventDefault();
+    dismissed = true;
+    asked = false;
+    const index = rows[1]?.kind === "task" && rows[1].group === rows[0].group ? 1 : 0;
+    selected = rows[index];
+    selectedIndex = index;
+    list?.focus();
+    void tick().then(() => activeRow()?.scrollIntoView({ block: "nearest" }));
+    return;
+  }
   if (event.ctrlKey && event.key === " ") {
     event.preventDefault();
     asked = true;
