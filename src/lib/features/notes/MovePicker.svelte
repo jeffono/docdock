@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import Icon from "../../ui/Icon.svelte";
 import { placeNear } from "../../ui/place";
 import TextField from "../../ui/TextField.svelte";
+import "../../ui/suggestions.css";
 import { isArchiveFolder } from "./archive";
 import { withinFolder } from "./list";
 
@@ -86,6 +87,11 @@ export function ask(
   flushSync();
   dialog.showModal();
   placeNear(dialog, near);
+  // The list floats outside the dialog's box; keep its bottom in the viewport too.
+  const gap = Number.parseFloat(getComputedStyle(dialog).marginTop) || 0;
+  const overflow = (listbox?.getBoundingClientRect().bottom ?? 0) + gap - innerHeight;
+  if (overflow > 0)
+    dialog.style.top = `${Math.max(0, Number.parseFloat(dialog.style.top) - overflow)}px`;
   field?.focus();
   return new Promise((resolve) => {
     answer = resolve;
@@ -122,28 +128,31 @@ function key(event: KeyboardEvent) {
 <!-- A click on the scrim, outside the dialog's box, cancels; the dialog itself is the event target there. -->
 <dialog bind:this={dialog} aria-labelledby={`${id}-title`} oncancel={(event) => { event.preventDefault(); done(null); }} onclick={(event) => { if (event.target === dialog) done(null); }}>
   <h2 id={`${id}-title`}>{t("move.title", { title })}</h2>
-  <TextField bind:ref={field} bind:value={query} role="combobox" aria-label={t("move.field")} aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={options.length ? `${id}-${active}` : undefined} aria-autocomplete="list" placeholder={t("move.placeholder")} spellcheck="false" autocomplete="off" oninput={() => { active = 0; }} onkeydown={key} />
-  <ul bind:this={listbox} id={`${id}-list`} role="listbox" aria-label={t("move.folders")}>
-    {#each options as option, index (`${option.create}:${option.folder}`)}
-      <!-- Keyboard use goes through the field, which keeps the focus. -->
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <li id={`${id}-${index}`} role="option" aria-selected={index === active} class:active={index === active} onpointerdown={(event) => event.preventDefault()} onpointermove={() => { active = index; }} onclick={() => done(option)}>
-        {#if option.create}
-          <span class="mark"><Icon name="plus" /></span>{t("move.create", { folder: option.folder })}
-        {:else}
-          <span class="mark" aria-hidden="true">{option.folder.toLowerCase() === current.toLowerCase() ? "✓" : ""}</span>{label(option.folder)}
-        {/if}
-      </li>
-    {/each}
-  </ul>
+  <div class="folder-field suggestion-anchor">
+    <TextField bind:ref={field} bind:value={query} role="combobox" aria-label={t("move.field")} aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={options.length ? `${id}-${active}` : undefined} aria-autocomplete="list" placeholder={t("move.placeholder")} spellcheck="false" autocomplete="off" oninput={() => { active = 0; }} onkeydown={key} />
+    <ul class="suggestion-surface suggestion-popover" bind:this={listbox} id={`${id}-list`} role="listbox" aria-label={t("move.folders")}>
+      {#each options as option, index (`${option.create}:${option.folder}`)}
+        <!-- Keyboard use goes through the field, which keeps the focus. -->
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <li id={`${id}-${index}`} role="option" aria-selected={index === active} class:active={index === active} onpointerdown={(event) => event.preventDefault()} onpointermove={() => { active = index; }} onclick={() => done(option)}>
+          {#if option.create}
+            <span class="mark"><Icon name="plus" /></span>{t("move.create", { folder: option.folder })}
+          {:else}
+            <span class="mark" aria-hidden="true">{option.folder.toLowerCase() === current.toLowerCase() ? "✓" : ""}</span>{label(option.folder)}
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </div>
 </dialog>
 
 <style>
-dialog { box-sizing: border-box; left: var(--frame-left); right: var(--frame-right); width: calc(var(--panel-width) - var(--space-4) * 2); max-width: none; bottom: auto; margin: var(--space-2) auto 0; padding: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-fg); }
+dialog { box-sizing: border-box; left: var(--frame-left); right: var(--frame-right); width: calc(var(--panel-width) - var(--space-4) * 2); max-width: none; bottom: auto; margin: var(--space-2) auto 0; padding: var(--space-3); overflow: visible; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-fg); }
 dialog::backdrop { background: var(--color-scrim); }
 h2 { margin: 0 0 var(--space-2); font-size: var(--font-size-md); font-weight: 600; overflow-wrap: anywhere; }
 dialog :global(input) { width: 100%; }
-ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; height: calc(var(--size-control) * 6); overflow: auto; }
+.folder-field { --panel-inset-left: 0; --panel-inset-right: 0; }
+ul { list-style: none; margin: 0; height: calc(var(--size-control) * 6); }
 li { box-sizing: border-box; display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); font-size: var(--font-size-sm); overflow-wrap: anywhere; cursor: default; }
 li.active { background: var(--color-selected); color: var(--color-accent); }
 .mark { display: inline-flex; flex: none; width: var(--size-icon); }

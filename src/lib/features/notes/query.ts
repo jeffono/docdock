@@ -141,6 +141,19 @@ export function completionChoices(
     : values;
 }
 /** Creation seeds tag filters only; a new note keeps its current filesystem date. */
+/** A filter query offers creating a note only when it carries tags: its free text and those tags. */
+export function taggedCreation(query: string): { text: string; tags: string[] } | null {
+  if (!filterQuery(query)) return null;
+  const tags = [
+    ...new Set(
+      parseQuery(query)
+        .tokens.filter((token) => token.kind === "tag")
+        .map((token) => token.value),
+    ),
+  ];
+  return tags.length ? { text: creationText(query).trim(), tags } : null;
+}
+
 export function creationContent(query: string): string {
   const tags = [
     ...new Set(

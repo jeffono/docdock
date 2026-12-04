@@ -4,6 +4,7 @@ import { formattingShortcuts } from "./formatting";
 /** The activation shortcut is not here: it can change; see `activation.svelte.ts`. */
 export const panelShortcuts: [string, MessageKey][] = [
   ["Ctrl+Tab / Ctrl+Shift+Tab", "shortcut.mode"],
+  ["Ctrl+1…5", "shortcut.tab"],
   ["Ctrl+,", "shortcut.preferences"],
   ["Ctrl+Shift+D", "shortcut.panelPin"],
   ["Ctrl+/", "shortcut.sheet"],
@@ -25,7 +26,21 @@ export const panelShortcuts: [string, MessageKey][] = [
   ["Ctrl+F", "shortcut.find"],
   ["Ctrl+Shift+K", "shortcut.spaces"],
   ["Alt+1…9", "shortcut.space"],
+  // Search clearing also works outside fields; editors keep word deletion.
+  ["Ctrl+Backspace", "shortcut.clearSearch"],
   ["Esc", "shortcut.escape"],
+];
+
+export const taskShortcuts: [string, MessageKey][] = [
+  ["↓ / Esc", "shortcut.tasks.list"],
+  ["↑ / ↓ / Home / End", "shortcut.tasks.move"],
+  ["PgUp / PgDn", "shortcut.tasks.page"],
+  ["Ctrl+↑ / Ctrl+↓", "shortcut.tasks.group"],
+  ["← / →", "shortcut.tasks.groups"],
+  ["Space", "shortcut.tasks.complete"],
+  ["Enter", "shortcut.tasks.edit"],
+  ["Ctrl+Enter", "shortcut.tasks.note"],
+  ["Ctrl+Space", "shortcut.tasks.suggest"],
 ];
 
 export const editorShortcuts: { key: string; description: MessageKey; level?: number }[] = [

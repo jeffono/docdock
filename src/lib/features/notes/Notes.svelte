@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, tick, untrack } from "svelte";
+import "../../ui/suggestions.css";
 import { cubicOut } from "svelte/easing";
 import { dateTime, errorText, t } from "../../i18n";
 import {
@@ -96,14 +97,21 @@ import {
   webSuggestions,
 } from "../../ipc";
 import Button from "../../ui/Button.svelte";
+import ClearSearchButton from "../../ui/ClearSearchButton.svelte";
 import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
 import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import Menu from "../../ui/Menu.svelte";
 import Notice from "../../ui/Notice.svelte";
+import {
+  clearsSearch,
+  clearsSearchOutsideField,
+  searchClearInEditable,
+} from "../../ui/search-clear";
 import TextField from "../../ui/TextField.svelte";
 import { normalizePath, openFloating } from "../floating/detach";
 import { imagePreview } from "../image-preview/preview";
+import { escapeClearsSearch, loadEscapeClearsSearch } from "../preferences/search-clear-store";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { loadVault } from "../preferences/vault-store";
 import { taskPreferences } from "../tasks/preferences-store";
@@ -235,6 +243,7 @@ import {
   noteSuggestionQuery,
   queryCompletion,
   setDateFilter,
+  taggedCreation,
   toggleFilterToken,
 } from "./query";
 import { datePresets } from "./query-date";
@@ -259,6 +268,12 @@ import { loadSpaces, spaces } from "./spaces-store";
 let {
   browser = false,
   pageUrl = "",
+  canGoBack = false,
+  canGoForward = false,
+  readerDisabled = true,
+  onback,
+  onforward,
+  onreader,
   inactive = false,
   article = $bindable(null),
   beforeChoose,
@@ -268,6 +283,12 @@ let {
 }: {
   browser?: boolean;
   pageUrl?: string;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  readerDisabled?: boolean;
+  onback: () => void;
+  onforward: () => void;
+  onreader: () => void;
   inactive?: boolean;
   /** The reader view's article, shown instead of the page while set. */
   article?: PageArticle | null;
@@ -999,6 +1020,37 @@ const active = $derived(
   keys.includes(selection)
     ? selection
     : barDefault(inputQuery, browser, ready ? defaultKey(model, query) : "", shownWebItems),
+);
+
+/**
+ * What Ctrl+Enter would create. A filter query never offers the list's Create row (Enter on an empty
+ * filter must not make a note), but with tags it still offers creating a note carrying them.
+ */
+const creation = $derived.by((): { text: string; label: string } | null => {
+  if (browser || !ready || intent !== null) return null;
+  if (model.create !== null)
+    return { text: model.create, label: t("list.create", { text: model.create }) };
+  const tagged = taggedCreation(query);
+  if (!tagged) return null;
+  const { text } = tagged;
+  const shown = tagged.tags.map((tag) => completionToken("tag", tag)).join(" ");
+  return {
+    text,
+    label: text
+      ? t("list.createTitledTagged", { text, tags: shown })
+      : t("list.createTagged", { tags: shown }),
+  };
+});
+/** The Create item closes the completion list, one past its last value. */
+const completionCount = $derived(
+  completionItems.length + (creation && completionItems.length ? 1 : 0),
+);
+const createOffered = $derived(
+  creation !== null &&
+    (completionItems.length > 0 || active === "create" || !keys.includes(selection)),
+);
+const createSelected = $derived(
+  completionItems.length ? completionSelection === completionItems.length : active === "create",
 );
 
 const selectedGroup = $derived(listRows.find((row) => "group" in row && row.group.key === active));
@@ -4007,6 +4059,23 @@ export function focusSearch() {
   });
 }
 
+/** Clearing follows typing through the editor save guard. */
+function clearQuery() {
+  if (browser) {
+    addressEditing = true;
+    address = "";
+  } else query = "";
+  noteSearchTyped = false;
+  completionCaret = null;
+  completionDismissed = true;
+  completionSelection = 0;
+  showingHistory = false;
+  selection = "";
+  preview.dismiss();
+  void leaveEditor();
+  bar()?.focus({ preventScroll: true });
+}
+
 /** Typing searches: the edited card is left the guarded way and stays expanded, reading. */
 function typed(event: Event) {
   updateCompletion(event);
@@ -4266,12 +4335,14 @@ function barKey(event: KeyboardEvent) {
       event.preventDefault();
       event.stopPropagation();
       if (event.key === "Escape") completionDismissed = true;
+      else if ((event.key === "Enter" || event.key === "Tab") && createSelected && creation)
+        void create(creation.text);
       else if (event.key === "Enter" || event.key === "Tab")
         void acceptCompletion(completionItems[completionSelection] ?? completionItems[0]);
       else
         completionSelection =
-          (completionSelection + (event.key === "ArrowDown" ? 1 : -1) + completionItems.length) %
-          completionItems.length;
+          (completionSelection + (event.key === "ArrowDown" ? 1 : -1) + completionCount) %
+          completionCount;
       return;
     }
   }
@@ -4292,6 +4363,16 @@ function barKey(event: KeyboardEvent) {
       selection = first.key;
       return;
     }
+  }
+  // The address always holds the page URL: Esc keeps reverting it or closing the panel.
+  if (
+    !document.querySelector("dialog[open], [popover]:popover-open") &&
+    clearsSearch(event, inputQuery, !browser && $escapeClearsSearch)
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    clearQuery();
+    return;
   }
   listKey(event, true);
 }
@@ -4334,6 +4415,18 @@ function shortcut(event: KeyboardEvent) {
   }
   const input = bar();
   const inBar = input !== undefined && input !== null && event.target === input;
+  if (
+    clearsSearchOutsideField(event, {
+      browser,
+      overlayOpen: !!document.querySelector("dialog[open], [popover]:popover-open"),
+      editable: searchClearInEditable(event),
+    })
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    clearQuery();
+    return;
+  }
   const field = !inBar && inField(event);
   const ctrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
   const key = event.key.toLowerCase();
@@ -4453,6 +4546,7 @@ function shortcut(event: KeyboardEvent) {
 }
 
 onMount(() => {
+  void loadEscapeClearsSearch().catch(() => {});
   void loadNoteSearchSuggestions().catch(() => {});
   void loadNotePreviewMode().catch(() => {});
   // Refresh after midnight and after a suspended machine resumes, without remounting cards.
@@ -4713,9 +4807,9 @@ onMount(() => {
 {/snippet}
 
 <section hidden={inactive} inert={switching} aria-label={t("notes.label")}>
-    <div class="tools" bind:this={tools} onkeydowncapture={barKey} oninput={typed} role="presentation">
+    <div class="tools suggestion-anchor" bind:this={tools} onkeydowncapture={barKey} oninput={typed} role="presentation">
       {#if browser}<Shield url={pageUrl} onerror={(message) => { error = message; }} />{:else}<SpaceSwitcher bind:this={switcher} onswitch={(id) => void switchSpace(id)} />{/if}
-      <div class="search-field" class:has-filter={!browser && ready}>
+      <div class="search-field" class:has-filter={!browser && ready} class:has-reader={browser}>
         <TextField
           value={inputQuery}
           oninput={(event) => {
@@ -4735,10 +4829,16 @@ onMount(() => {
           aria-expanded={browser ? undefined : completionItems.length > 0}
           aria-autocomplete={browser ? undefined : "list"}
           role={browser ? undefined : "combobox"}
-          aria-activedescendant={completionItems.length ? "query-" + completionContext?.kind + "-" + completionSelection : undefined}
+          aria-activedescendant={completionItems.length ? (createSelected ? "query-create" : "query-" + completionContext?.kind + "-" + completionSelection) : undefined}
           aria-label={t(browser ? "web.address" : "notes.search")}
           placeholder={t("notes.searchPlaceholder")}
         />
+        <ClearSearchButton visible={inputQuery.length > 0} onclick={clearQuery} />
+        {#if browser}
+          <div class="reader-toggle">
+            <IconButton quiet icon="text" label={t("web.reader")} pressed={article !== null} accent={article !== null} disabled={readerDisabled} onclick={onreader} />
+          </div>
+        {/if}
         {#if !browser && ready}
           <button
             type="button"
@@ -4773,49 +4873,65 @@ onMount(() => {
       {#if dragIn}
         <div class="new-note-drop" class:active={dropZone === "new"}><Icon name="plus" />{t("drop.newNote")}</div>
       {/if}
+      {#if browser}
+        <div class="browser-history">
+          <IconButton quiet icon="arrowLeft" label={t("web.back")} disabled={!canGoBack} onclick={onback} />
+          <IconButton quiet icon="arrowRight" label={t("web.forward")} disabled={!canGoForward} onclick={onforward} />
+        </div>
+      {/if}
       <IconButton quiet icon="plus" label={t(browser ? "web.saveNote" : "notes.create")} disabled={!ready || (browser && (!pageUrl || pageUnavailable || savingPage || capturing))} onclick={() => browser ? savePage() : create(creationText(query))} />
       <!-- In the bar, the put-away notice takes no height of its own and never moves the list. -->
       {#if !browser && ready && listing.skipped.length > 0 && !skippedOpen}
         <span class="skipped-toggle"><IconButton quiet icon="alert" label={t("skipped.show")} onclick={() => showSkipped(true)} /></span>
       {/if}
+    <!-- Create is offered while the query's default is chosen, and always after completion values;
+      navigating the list puts it away so it never hides the selected row. -->
+    {#if completionItems.length || createOffered}
+      {@const kind = completionContext?.kind ?? "tag"}
+      <div
+        class="suggestion-surface suggestion-popover"
+        id="query-completion"
+        role={completionItems.length ? "listbox" : undefined}
+        aria-label={completionItems.length ? t(
+          kind === "date"
+            ? "notes.dateCompletion"
+            : kind === "tag"
+              ? "notes.tagCompletion"
+              : "filter.completion",
+        ) : undefined}
+      >
+        {#each completionItems as value, index (kind + ":" + value)}
+          <button id={"query-" + kind + "-" + index} role="option" aria-selected={completionSelection === index} class="suggestion" class:selected={completionSelection === index} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => acceptCompletion(value)}
+            {@attach (element) => { if (completionSelection === index) element.scrollIntoView({ block: "nearest" }); }}>
+            {#if kind === "date"}
+              <span>{dateLabel(value)}</span>
+            {:else if kind === "is" || kind === "has"}
+              <span>{completionToken(kind, value)}</span>
+              <small class="hint">{t(kind === "is" ? "filter.links" : "filter.galleries")}</small>
+            {:else}
+              <span>{completionToken("tag", value)}</span>
+            {/if}
+          </button>
+        {/each}
+        {#if creation && createOffered}
+          {@const made = creation}
+          <button id="query-create" role={completionItems.length ? "option" : undefined} aria-selected={completionItems.length ? createSelected : undefined} aria-current={!completionItems.length && createSelected ? true : undefined} class="suggestion create" class:selected={createSelected} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => create(made.text)}
+            {@attach (element) => { if (completionItems.length && createSelected) element.scrollIntoView({ block: "nearest" }); }}>
+            <span class="create-label">{made.label}</span>
+            <small class="hint create-key" aria-hidden="true">Ctrl+<Icon name="cornerDownLeft" /></small>
+          </button>
+        {/if}
+      </div>
+    {/if}
+    {#if browser && addressEditing && shownWebItems.length}
+      <div class="suggestion-surface suggestion-popover" bind:this={suggestionsElement}>
+        {#each shownWebItems as entry (entry.key)}
+          {@render webSuggestion(entry, false, true)}
+        {/each}
+      </div>
+    {/if}
     </div>
-  {#if completionItems.length}
-    {@const kind = completionContext?.kind ?? "tag"}
-    <div
-      class="web-suggestions"
-      id="query-completion"
-      role="listbox"
-      aria-label={t(
-        kind === "date"
-          ? "notes.dateCompletion"
-          : kind === "tag"
-            ? "notes.tagCompletion"
-            : "filter.completion",
-      )}
-    >
-      {#each completionItems as value, index (kind + ":" + value)}
-        <button id={"query-" + kind + "-" + index} role="option" aria-selected={completionSelection === index} class="suggestion" class:selected={completionSelection === index} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => acceptCompletion(value)}
-          {@attach (element) => { if (completionSelection === index) element.scrollIntoView({ block: "nearest" }); }}>
-          {#if kind === "date"}
-            <span>{dateLabel(value)}</span>
-          {:else if kind === "is" || kind === "has"}
-            <span>{completionToken(kind, value)}</span>
-            <small class="hint">{t(kind === "is" ? "filter.links" : "filter.galleries")}</small>
-          {:else}
-            <span>{completionToken("tag", value)}</span>
-          {/if}
-        </button>
-      {/each}
-    </div>
-  {/if}
   <Permission shown={browser} bind:element={permissionElement} onerror={(message) => { error = message; }} />
-  {#if browser && addressEditing && shownWebItems.length}
-    <div class="web-suggestions" bind:this={suggestionsElement}>
-      {#each shownWebItems as entry (entry.key)}
-        {@render webSuggestion(entry, false, true)}
-      {/each}
-    </div>
-  {/if}
   <p class="announce" aria-live="polite">{announced}</p>
   {#if browser && error}<p class="error" role="alert" bind:this={webErrorElement}>{error}</p>{/if}
   {#if browser && !pageUrl}<div class="empty"><p>{t("web.empty")}</p></div>{/if}
@@ -4885,12 +5001,6 @@ onMount(() => {
           <p class="message">{t("pinned.deleted")}</p>
           <Button onclick={() => pinnedAction(pinnedRestore)}>{t("pinned.restore")}</Button>
         </div>
-      {/if}
-      {#if ready && intent === null && model.create !== null}
-        {@const text = model.create}
-        <button tabindex="-1" aria-current={active === "create" || undefined} class="create" class:selected={active === "create"} onclick={() => create(text)}>
-          {t("list.create", { text })}
-        </button>
       {/if}
       <!-- One block for both sections, so a card that changes section moves instead of being rebuilt. -->
       {#each (intent === null ? listRows : []) as row (row.key)}
@@ -5078,17 +5188,6 @@ onMount(() => {
     .folder-label, .folder-label::before { transition: none; }
   }
 
-  .web-suggestions {
-    position: absolute;
-    z-index: 1;
-    top: var(--size-bar);
-    left: var(--space-1);
-    right: var(--space-1);
-    background: var(--color-surface);
-    border-bottom: 1px solid var(--color-line);
-    max-height: 40vh;
-    overflow-y: auto;
-  }
   .content {
     display: contents;
   }
@@ -5129,28 +5228,26 @@ onMount(() => {
   }
 
   .create {
-    display: block;
-    box-sizing: border-box;
-    width: calc(100% - var(--panel-inset-left) - var(--panel-inset-right));
-    min-height: var(--size-control);
-    margin: 0 var(--panel-inset-right) var(--space-2) var(--panel-inset-left);
-    padding: var(--space-1) var(--space-2);
-    overflow: hidden;
-    border: 1px solid var(--color-line);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface);
+    width: 100%;
     color: var(--color-accent);
-    font: inherit;
-    font-size: var(--font-size-sm);
     font-weight: 600;
-    text-align: left;
+  }
+
+  .create-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .create:hover,
-  .create.selected {
-    background: var(--color-selected);
+  .create-key {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--space-1) / 2);
+    font-weight: 400;
+    --size-icon: var(--font-size-sm);
   }
 
   .archived {
@@ -5179,10 +5276,6 @@ onMount(() => {
     color: var(--color-accent);
   }
 
-  .create.selected {
-    border-color: var(--color-accent);
-  }
-
   .suggestion {
     display: flex;
     align-items: center;
@@ -5196,6 +5289,11 @@ onMount(() => {
     font: inherit;
     font-size: var(--font-size-sm);
     text-align: left;
+  }
+  :global(.suggestion-popover) .suggestion {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: transparent;
   }
   .suggestion.selected { background: var(--color-selected); }
   /* Web actions after the notes read as one more list section, with note row geometry. */
@@ -5291,8 +5389,35 @@ onMount(() => {
     align-items: center;
   }
 
-  .search-field.has-filter :global(input) {
+  .search-field :global(input) {
     padding-right: calc(var(--size-control) + var(--space-1));
+  }
+
+  .search-field.has-filter :global(.clear),
+  .search-field.has-reader :global(.clear) {
+    right: var(--size-control);
+  }
+
+  .search-field.has-filter :global(input),
+  .search-field.has-reader :global(input) {
+    padding-right: calc(var(--size-control) * 2 + var(--space-1));
+  }
+
+  .reader-toggle {
+    position: absolute;
+    right: var(--space-1);
+    display: flex;
+    --size-icon: var(--font-size-sm);
+  }
+
+  .reader-toggle :global(button) {
+    width: calc(var(--size-control) - var(--space-1));
+    height: calc(var(--size-control) - var(--space-1));
+  }
+
+  .browser-history {
+    display: flex;
+    gap: 0;
   }
 
   .filter-button {

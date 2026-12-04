@@ -190,6 +190,8 @@ pub fn run() {
         commands::clipboard_restore_item,
         commands::clipboard_delete_item,
         commands::clipboard_open_settings,
+        commands::search_escape_clears,
+        commands::search_set_escape_clears,
         commands::note_search_suggestions,
         commands::note_search_set_suggestions,
         commands::notes_preview_mode,

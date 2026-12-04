@@ -1260,6 +1260,14 @@ pub fn permission_forget(
 }
 
 #[tauri::command]
+pub fn search_escape_clears(app: AppHandle) -> Result<bool, Error> {
+    crate::notes::search_escape_clears(&app)
+}
+#[tauri::command]
+pub fn search_set_escape_clears(app: AppHandle, enabled: bool) -> Result<(), Error> {
+    crate::notes::set_search_escape_clears(&app, enabled)
+}
+#[tauri::command]
 pub fn note_search_suggestions(app: AppHandle) -> Result<bool, Error> {
     crate::notes::note_search_suggestions(&app)
 }

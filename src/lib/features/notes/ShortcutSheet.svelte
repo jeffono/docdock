@@ -5,6 +5,7 @@ import ShortcutList from "./ShortcutList.svelte";
 
 const id = $props.id();
 let dialog: HTMLDialogElement;
+let list: ShortcutList;
 let previous: HTMLElement | null = null;
 
 export function isOpen() {
@@ -32,20 +33,21 @@ export function shortcut(event: KeyboardEvent) {
     previous =
       event.composedPath().find((node): node is HTMLElement => node instanceof HTMLElement) ?? null;
     dialog.showModal();
+    list.focusSearch();
   }
 }
 </script>
 
 <dialog bind:this={dialog} aria-labelledby={id} aria-modal="true" oncancel={(event) => { event.preventDefault(); close(); }}>
   <header><h2 {id}>{t("preferences.shortcuts")}</h2><IconButton icon="x" quiet label={t("search.close")} onclick={close} /></header>
-  <div class="content"><ShortcutList /></div>
+  <div class="content"><ShortcutList bind:this={list} /></div>
 </dialog>
 
 <style>
-dialog { box-sizing: border-box; left: var(--frame-left); right: var(--frame-right); width: calc(var(--panel-width) - var(--space-4) * 2); max-width: none; max-height: calc(100dvh - var(--space-4) * 2); padding: 0; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-fg); }
+dialog { box-sizing: border-box; left: var(--frame-left); right: var(--frame-right); width: calc(var(--panel-width) - var(--space-4) * 2); max-width: none; top: 0; bottom: auto; margin: var(--space-4) auto 0; max-height: calc(100dvh - var(--space-4) * 2); padding: 0; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-fg); }
 dialog[open] { display: flex; flex-direction: column; }
-dialog::backdrop { background: transparent; }
+dialog::backdrop { background: var(--color-scrim); }
 header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-line); }
 h2 { font-size: var(--font-size-md); font-weight: 600; margin: 0; }
-.content { overflow: auto; padding: var(--space-3); }
+.content { min-height: 0; overflow: auto; padding: var(--space-3); }
 </style>

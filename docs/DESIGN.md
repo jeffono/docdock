@@ -40,8 +40,8 @@ A neutral, compact system utility. Only the user changes the identity.
 
 - Spacing only from the `--space-*` scale, in 4 px increments.
 - Controls use `--size-control`, bars use `--size-bar`, icons `--size-icon` and corners `--radius-sm`.
-- `--color-line` lines separate areas; no shadows, except a hovered floating window's (see
-  "Floating images").
+- `--color-line` lines separate areas; shadows only for a hovered floating window (see
+  "Floating images") and field suggestion boxes floating over content.
 - One content column for the whole panel: bars, section labels and cards start `--space-4` +
   `--space-2` from the panel's left edge (the chevron gutter) and end `--space-3` from the right edge.
   Nothing else uses its own margin.
@@ -59,6 +59,17 @@ Use `src/lib/ui/` before creating anything. Create a component only if nothing e
 | `ConfirmDialog` | In-panel question before a costly action, focus on Cancel                                     |
 | `Notice`        | Amber-tinted message with an icon and actions; `attention` for Undo, `success` for green      |
 | `Icon`          | Lucide stroke, text color, width 2                                                            |
+
+Field suggestion dropdowns use the shared classes in `src/lib/ui/suggestions.css`: an absolute
+popover below its field wrapper or containing bar, above the content without moving it. Bar popovers
+follow `--panel-inset-left` and `--panel-inset-right`; a dialog field uses its own content width.
+The box uses `--color-line`, `--radius-sm`, a soft shadow in `--color-float-shadow` and a 96% surface
+background (`--color-suggestion-bg`) with `--space-2` backdrop blur. Only the background is translucent;
+text and the selected row stay opaque. Rows have `--space-2` horizontal padding, and long lists scroll
+inside the box. This covers Tasks quick-add, Notes filter completion, Browser address/history and the
+Move picker. The Move picker keeps its floating list inside the viewport along with its dialog.
+Clipboard search filters its history without a suggestion dropdown. Web actions in the Notes results
+remain a list section, as specified below; editor completions stay anchored to their caret.
 
 Menus, dialogs and popups are drawn in the panel's WebView: no native popup takes the panel's focus.
 The CSP forbids inline styles, so no component depends on a `style` attribute.
@@ -118,26 +129,39 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
 ## Top bars
 
 - **Top bar:** subtle Notes, Tasks, Scratchpad, Clipboard and Browser tabs (`Notes | Tasks | Scratchpad |
-  Clipboard | Browser`; `"Scratchpad"` and `"Clipboard"` keep their English names in pt-BR), then, in Browser,
-  back/forward and the Reader view toggle (an open book, pressed while reading), then the
+  Clipboard | Browser`; `"Scratchpad"` and `"Clipboard"` keep their English names in pt-BR), then the
   Preferences gear (Ctrl+,) and the panel pin (Ctrl+Shift+D), filled when active and 12% smaller
   than other icons. No app name or page title. Ctrl+Tab / Ctrl+Shift+Tab cycle tabs anywhere in
   the panel, including editors and the web page. When enabled in Preferences, rolling the mouse
   wheel over the top bar switches tabs even while the panel is unfocused (without taking focus).
   A continuous gesture stops at Clipboard going forward and Notes going backward. Entering
   Browser from either stop takes a new gesture after 250 ms without scrolling.
+  Ctrl+1…5 selects Notes, Tasks, Scratchpad, Clipboard or Browser directly while the panel has
+  focus, including in its editors; it leaves Preferences, and open dialogs keep their keys.
+  Tabs keep their natural width and scroll horizontally when they do not fit, without a scrollbar.
+  Small triangular arrows mark only the edges with hidden tabs and scroll on click. Dragging the
+  tabs scrolls after a small movement threshold; releasing a drag does not select a tab. Switching
+  tabs brings the active tab into view.
 - **Second bar:** the same search field and "+" action in both modes. In Notes, with two or more
   spaces, a quiet switcher left of the field shows the active space's name (cut with an ellipsis)
   and a chevron; it opens a menu of the spaces in their order, the active one checked, each with its
   Alt+1…9 shortcut. Choosing one leaves the editor through its save guard, as choosing a folder does. Until the switch ends, the list stays as it was but takes no input, and the switch waits for what is under way (a delete, a move, a held drag is cancelled); nothing new opens meanwhile. A space visited earlier in the session shows its list, folders and pinned items at once, then updates the notes changed meanwhile; the first visit after startup lists it from disk. In Browser a quiet shield sits
-  left of the address field, its icon at the bar's content edge.
+  left of the address field, its icon at the bar's content edge, with compact horizontal spacing.
 - **Shield:** shield means content blocking on, shield-off allowed. One click toggles the whole
   registrable site and reloads the page, without a popover. The tooltip names the site and state.
   Hidden without an HTTP(S) page, disabled while saving.
 
 ## Unified address bar
 
-- **Notes mode:** the search persists until the user replaces or deletes it; Esc, creating a note,
+- **Clearing:** Notes search, the Browser address and Clipboard search show a quiet × at the field's
+  end while nonempty. Clicking it or Ctrl+Backspace clears the whole field and keeps focus there.
+  In Notes and Clipboard, Ctrl+Backspace also clears and focuses search from elsewhere in the tab,
+  except in editable elements (including editors in shadow roots) or while a dialog or menu is open.
+  In Browser it works only in the address field.
+  General's "Esc also clears the search" is off by default. When on, Esc clears a nonempty field
+  before its usual next action; an open query completion still closes first. When off, Esc goes
+  straight to that action. Menus and editors keep their own Esc behavior.
+- **Notes mode:** the search persists until the user replaces or deletes it; unless enabled above, Esc, creating a note,
   opening a page, hiding the panel and focus loss never clear it. Returning to the bar with Esc or the
   shortcut selects its text. Enter always activates the selected entry. URL-like text offers an
   explicit Open entry after notes, selected by default only with an http(s) prefix; otherwise
@@ -148,7 +172,7 @@ The CSP forbids inline styles, so no component depends on a `style` attribute.
   actions follow the notes as a last "Search the web" section, with note row geometry.
 - **Browser mode:** the bar shows the page URL; typing offers Open/Search, matching local addresses,
   then engine suggestions. With suggestions closed, ↓ opens the five most recent local addresses
-  without asking the engine. Suggestions float below the bar on one solid surface, with icons for
+  without asking the engine. Suggestions float below the bar in the shared suggestion box, with icons for
   search, history and Open; the page is cut out behind them without moving. Esc restores the URL and
   dismisses suggestions before the next Esc closes the panel. Untrusted suggestions appear as text.
 
@@ -160,9 +184,13 @@ notes differ only in section and starting state.
 - **Sections:** titles in small semibold primary text, uppercase, slight letter spacing. "Pinned"
   cards in `_pinned.md` order, then "Notes" as one-line rows. Typing filters both in place; pinned
   matches stay cards. The root `_pinned.md` is hidden from list and search, and so are notes in
-  `_archived/` (see "Archiving"), except pinned ones. A "Create “…”" item, first
-  under the bar, appears when no visible title matches exactly; the first match is selected, so Enter
-  expands it and Ctrl+Enter or ↑ reaches Create.
+  `_archived/` (see "Archiving"), except pinned ones. A "Create “…”" suggestion,
+  floating under the bar with its Ctrl+↵ hint and never moving the list, appears when no visible
+  title matches exactly; the first match is selected, so Enter expands it and Ctrl+Enter or ↑ reaches
+  Create. Moving the selection into the list puts the suggestion away until ↑ returns to it. A
+  filter query with tags never adds that list item (Enter on an empty filter creates nothing) but
+  offers "Create note with #tag" as the last entry of the same dropdown, after tag, date and filter
+  completions, reachable with the arrows.
 - **Dates:** cards display the effective modification date, with its full local date and time on
   hover. Ordering and date groups use frontmatter dates with filesystem fallback as specified in
   [0015](decisions/0015-frontmatter-timestamps.md). Reading never changes dates. Leaving a changed
@@ -392,7 +420,8 @@ notes differ only in section and starting state.
 
 | Shortcut                  | Action                                                                                                      |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Ctrl+Tab / Ctrl+Shift+Tab | Cycle Notes / Scratchpad / Browser                                                                          |
+| Ctrl+Tab / Ctrl+Shift+Tab | Cycle Notes / Tasks / Scratchpad / Clipboard / Browser                                                      |
+| Ctrl+1…5                  | Select Notes / Tasks / Scratchpad / Clipboard / Browser                                                     |
 | ↑ / ↓                     | Select a card, folder/date label or row; on a long expanded card, first scroll about three lines to its end |
 | Alt+↑ / Alt+↓             | Select the previous / next item directly                                                                    |
 | Alt+Shift+↑ / Alt+Shift+↓ | Move the selected pinned item up / down                                                                     |
@@ -408,6 +437,7 @@ notes differ only in section and starting state.
 | Ctrl+Enter                | Create a note with the exact typed text                                                                     |
 | Ctrl+D                    | Toggle pin on the selected card from search or the list; in the editor, see below                           |
 | Ctrl+Shift+D              | Toggle the panel pin                                                                                        |
+| Ctrl+Backspace            | Clear and focus Notes or Clipboard search (Browser: in the address field)                                   |
 | Ctrl+,                    | Open / close Preferences                                                                                    |
 | Ctrl+/                    | Open / close the shortcut sheet                                                                             |
 | Ctrl+E                    | Toggle editing on the selected card                                                                         |
@@ -479,7 +509,7 @@ notes differ only in section and starting state.
 | Ctrl+B / Ctrl+I / Ctrl+Shift+X / Ctrl+Shift+` | Toggle bold / italic / strikethrough / inline code                                         |
 | Ctrl+J                                        | Join the current and next line, or all selected lines; strip following list/quote prefixes |
 | Ctrl+K                                        | Insert a link; put the cursor in its destination, or its label when empty                  |
-| Ctrl+1…6 / Ctrl+0                             | Toggle heading level / make paragraph                                                      |
+| Ctrl+Alt+1…6 / Ctrl+0                         | Toggle heading level / make paragraph; AltGr+digits still type characters                  |
 | Ctrl+Shift+8 / Ctrl+Shift+7 / Ctrl+Shift+9    | Toggle bullet / numbered / task list                                                       |
 | Ctrl+Shift+.                                  | Toggle blockquote                                                                          |
 | Enter / Backspace                             | Continue / remove Markdown list or quote markup                                            |
@@ -556,10 +586,31 @@ tasks in quotes and code blocks are not gathered.
   Folder, Tag (inline and frontmatter tags; a task shows under each) or Priority; sort by date,
   priority or position in the note. Kept as preferences. Group headings collapse with their chevron
   for the session and show a count; by Note, an arrow opens the note and rows omit its title. Done
-  today follows, so a mistaken completion can be undone.
+  today follows by default, so a mistaken completion can be undone. The menu also offers Completed:
+  In their own group / In each group, persisted with grouping and sorting. In each group replaces
+  Done today with a quiet, smaller, muted chevron row "Completed (n)" at each group's end, collapsed
+  by default for the session. Completed tasks keep their ordinary note, folder, priority and tag
+  groups (including every matching tag); by date they always belong to Today. Groups containing
+  only completed tasks remain visible. The completed row shares the task selection appearance.
 - **Rows:** checkbox, text, then in `--font-size-sm` muted the priority (when not normal), a repeat
   icon (tooltip with the rule), the date (Today, Tomorrow, a weekday within a week, else day and
-  month) and the note's title, which opens it in Notes. On hover or focus a pencil opens "Edit task".
+  month) and the note's title, which opens it in Notes. Lines separate groups only, never tasks
+  within a group. Rows and group headers have symmetric `--space-2` vertical padding. Checkboxes
+  use `--font-size-md`; the quiet pencil uses a `--size-icon` + `--space-1` target with a
+  `--font-size-sm` icon. On hover or selection it opens "Edit task". Rows and headers use the
+  Notes list's inset box, rounded corners, selected background and accent border, without an expand
+  chevron on tasks. The right inset and pencil space stay reserved in every state so selecting a
+  task never wraps its text or changes its height.
+- **Keyboard:** one tree selection covers group headers and visible tasks, with accent focus and
+  automatic scrolling. From quick-add, ↓ walks the open suggestions first and enters the list
+  past the last one (or at once with none open), and Ctrl+↓ closes them and jumps to the first
+  group's start; Esc or ↑ at the first row returns to quick-add.
+  ↑/↓ move one row, Home/End go to the first/last, PgUp/PgDn move a visible page. Ctrl+↑/↓ jump to the previous/next group, as in Notes. ← collapses a
+  header or selects the task's header; → expands a header, then enters it. Space completes/reopens
+  a task; Enter edits it. Either toggles a selected header, including Completed. Completed rows
+  participate in arrow navigation; Ctrl+arrows skip them and jump only between top-level groups. Ctrl+Enter opens the task's note.
+  Selection follows a task when its group changes and falls back to a header or nearby row when
+  removed or hidden. The dialog returns focus to the list after Save or Cancel.
 - **Edit task:** an in-panel dialog with the text, Due, Scheduled and Start (typed as tomorrow, fri,
   +3d or a date, in English or the interface language, shown back as a label; an unreadable date
   disables Save), Repeat (text with a menu of common rules; an unreadable rule is flagged) and
@@ -639,7 +690,8 @@ writing history to disk.
   shows a compact button with a file icon and its Markdown label or filename. Activating it opens
   the associated Windows app. Tab reaches the player and the PDF button in the expanded note.
   The side preview shows labels for non-image attachments.
-- **Side preview:** hovering a grid thumbnail for 300 ms, or focusing it and pressing Space, shows
+- **Side preview:** hovering a grid thumbnail (including its floating-window badge) for 300 ms,
+  or focusing it and pressing Space, shows
   the image larger in a window beside the panel's inner edge, past the edge tab, vertically centered
   on the thumbnail and 24 logical px from the work area's other edges. It takes at most 72% of the
   room's width and 76% of its height (never under 120 px), at most the image's natural size and
@@ -659,7 +711,8 @@ writing history to disk.
 - **Floating images:** a local image, single or a grid thumbnail (not one inside a link), has a
   `pictureInPicture` badge in its top right corner, `--space-1` from the edges, with
   `--color-surface`, a 1 px `--color-line` border and `--radius-sm`, scrolling with the image and
-  never moving the note. It shows, outlined, on hover or when the thumbnail has focus, and opens
+  never moving the note. Its icon is `--size-icon` minus `--space-1`, inside a `--size-control`
+  target. It shows, outlined, on hover or when the thumbnail has focus, and opens
   the image as a floating window ("Open as floating window"). While a floating window shows the
   image, the badge stays, its small window filled, and closes that window ("Close floating
   window"); the image's menu (right click, Shift+F10 or Menu, named "Image actions") has the same
@@ -798,6 +851,11 @@ writing history to disk.
 
 - **Start:** Browser starts with a short hint and the field focused; switching tabs keeps the page and
   history.
+- **Address controls:** the reader toggle sits inside the address field at its right end, with a
+  compact lines-of-text icon, accented and pressed while reading. The clear button sits immediately
+  before it, with space reserved for both controls. Back and Forward sit together without an extra gap
+  between them, between the address field and the "+" action; their disabled states and keyboard
+  shortcuts stay the same.
 - **Context menu:** the page keeps only editing items and back/forward/reload, then, after a
   separator, "Capture visible area" and "Capture full page", also on a link, image or selection. They
   are disabled without the notes folder, while the page is unavailable or loading, in the reader view,
@@ -840,7 +898,7 @@ tab label.
   closed note preview (`Off`, `Hover or focus` default, or `Alt + hover or focus` where mouse hover
   also works unfocused),
   "Web suggestions while searching notes" (off by default, with a hint that typed searches go to the
-  provider), "Check spelling" (on by default, with the languages found and where Windows adds more),
+  provider), "Esc also clears the search" (off by default), "Check spelling" (on by default, with the languages found and where Windows adds more),
   panel side, "Switch tabs with the mouse wheel" (`Off`, `Shift + wheel` default, or `On`; works over
   the top bar even when unfocused) and "Start with Windows". Side and startup mirror the tray, also
   while open; startup is read from Windows, disabled until read, and keeps showing the actual state
@@ -879,8 +937,11 @@ tab label.
   says why in the danger color. If the saved one fails at startup, the default is used and a
   dismissible notice under the top bar names both. Below, the same key list as the Ctrl+/ sheet.
 - **Shortcut sheet:** Ctrl+/ anywhere in Notes opens a quiet, scrollable dialog with surface and line
-  tokens, no shadow or dimming. Focus stays inside; Esc, Ctrl+/ or close restores the previous focus,
-  including the editor cursor.
+  tokens, anchored at the top of the panel within the existing horizontal frame, with no shadow.
+  Its height is limited to the panel, with internal scrolling and a `--color-scrim` backdrop. Focus
+  stays inside; Esc, Ctrl+/ or close restores the previous focus, including the editor cursor. Opening focuses the search field and clears its previous query. The
+  sheet and Preferences key list filter keys and translated descriptions as typed, ignoring case
+  and accents. Sections without matches disappear; no matches shows a muted message.
 - **Trash:** a muted paragraph says items the Recycle Bin cannot take stay 30 days inside the notes
   folder (encrypted in a vault) and synced with it. Rows newest first: the name and, muted below, its
   folder ("Notes folder" for the root) and relative deletion date (full date on hover), with Restore,

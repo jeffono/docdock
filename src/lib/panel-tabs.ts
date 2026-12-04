@@ -3,6 +3,28 @@ import type { TabWheelMode } from "./ipc";
 export const panelTabs = ["notes", "tasks", "scratchpad", "clipboard", "browser"] as const;
 export type PanelTab = (typeof panelTabs)[number];
 
+type TabKey = Pick<
+  KeyboardEvent,
+  "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "isComposing"
+>;
+
+/** Physical digit positions also work on layouts whose number row needs Shift for digits. */
+export function shortcutTab(event: TabKey): PanelTab | null {
+  if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.isComposing)
+    return null;
+  const match = /^(?:Digit|Numpad)([1-5])$/.exec(event.code);
+  return match ? panelTabs[Number(match[1]) - 1] : null;
+}
+
+/** Allow fractional scroll positions without leaving an arrow at the very end. */
+export function tabOverflow(left: number, total: number, visible: number) {
+  return { before: left > 1, after: total - visible - left > 1 };
+}
+
+export function isTabDrag(start: number, current: number) {
+  return Math.abs(current - start) >= 5;
+}
+
 export function stepTab(current: PanelTab, step: 1 | -1): PanelTab {
   const index = Math.max(panelTabs.indexOf(current), 0);
   return panelTabs[(index + step + panelTabs.length) % panelTabs.length];

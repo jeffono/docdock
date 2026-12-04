@@ -70,6 +70,8 @@ struct Settings {
     record_frontmatter_dates: bool,
     #[serde(default, deserialize_with = "lenient")]
     note_search_suggestions: bool,
+    #[serde(default, deserialize_with = "lenient")]
+    escape_clears_search: bool,
     /// Side preview for unpinned closed notes: off, hover (default) or alt+hover.
     #[serde(default, deserialize_with = "lenient")]
     note_preview: NotePreviewMode,
@@ -83,6 +85,8 @@ struct Settings {
     task_grouping: TaskGrouping,
     #[serde(default, deserialize_with = "lenient")]
     task_order: TaskOrder,
+    #[serde(default, deserialize_with = "lenient")]
+    task_completed: TaskCompleted,
     /// Spell checking is on unless turned off.
     #[serde(default, deserialize_with = "lenient")]
     spelling_off: bool,
@@ -150,11 +154,13 @@ impl Default for Settings {
             relative_dates: Default::default(),
             record_frontmatter_dates: true,
             note_search_suggestions: Default::default(),
+            escape_clears_search: false,
             note_preview: Default::default(),
             tab_wheel: Default::default(),
             task_format: Default::default(),
             task_grouping: Default::default(),
             task_order: Default::default(),
+            task_completed: Default::default(),
             spelling_off: Default::default(),
             group_by_folder: Default::default(),
             spaces: Default::default(),
@@ -396,6 +402,12 @@ pub fn relative_dates(app: &AppHandle) -> Result<bool, Error> {
 pub fn set_relative_dates(app: &AppHandle, enabled: bool) -> Result<(), Error> {
     update(app, |settings| settings.relative_dates = enabled)
 }
+pub fn search_escape_clears(app: &AppHandle) -> Result<bool, Error> {
+    Ok(load(&config(app)?).escape_clears_search)
+}
+pub fn set_search_escape_clears(app: &AppHandle, enabled: bool) -> Result<(), Error> {
+    update(app, |settings| settings.escape_clears_search = enabled)
+}
 pub fn note_search_suggestions(app: &AppHandle) -> Result<bool, Error> {
     Ok(load(&config(app)?).note_search_suggestions)
 }
@@ -467,11 +479,20 @@ pub enum TaskOrder {
     Priority,
     Position,
 }
+#[derive(Default, Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskCompleted {
+    #[default]
+    Own,
+    Each,
+}
 #[derive(Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
 pub struct TaskPreferences {
     pub format: TaskFormat,
     pub grouping: TaskGrouping,
     pub order: TaskOrder,
+    #[serde(default, deserialize_with = "lenient")]
+    pub completed: TaskCompleted,
 }
 pub fn task_preferences(app: &AppHandle) -> Result<TaskPreferences, Error> {
     let settings = load(&config(app)?);
@@ -479,6 +500,7 @@ pub fn task_preferences(app: &AppHandle) -> Result<TaskPreferences, Error> {
         format: settings.task_format,
         grouping: settings.task_grouping,
         order: settings.task_order,
+        completed: settings.task_completed,
     })
 }
 pub fn set_task_preferences(app: &AppHandle, preferences: TaskPreferences) -> Result<(), Error> {
@@ -486,6 +508,7 @@ pub fn set_task_preferences(app: &AppHandle, preferences: TaskPreferences) -> Re
         settings.task_format = preferences.format;
         settings.task_grouping = preferences.grouping;
         settings.task_order = preferences.order;
+        settings.task_completed = preferences.completed;
     })
 }
 pub fn spelling(app: &AppHandle) -> Result<bool, Error> {
@@ -4911,6 +4934,7 @@ mod tests {
             ("relative_dates", flags),
             ("record_frontmatter_dates", flags),
             ("note_search_suggestions", flags),
+            ("escape_clears_search", flags),
             (
                 "note_preview",
                 &["null", "42", "{}", "true", r#""future-preview""#],
@@ -8379,6 +8403,50 @@ otes",
         assert_eq!(parsed.task_grouping, TaskGrouping::Date);
         assert_eq!(parsed.task_order, TaskOrder::Position);
         assert_eq!(Settings::default().task_format, TaskFormat::Emoji);
+    }
+
+    #[test]
+    fn completed_task_view_defaults_and_reads_leniently() {
+        for json in [
+            r#"{}"#,
+            r#"{"task_completed":"bogus"}"#,
+            r#"{"task_completed":null}"#,
+        ] {
+            let settings: Settings = serde_json::from_str(json).unwrap();
+            assert_eq!(settings.task_completed, TaskCompleted::Own);
+        }
+    }
+
+    #[test]
+    fn completed_task_view_round_trips_with_other_preferences() {
+        let settings = Settings {
+            task_completed: TaskCompleted::Each,
+            task_order: TaskOrder::Position,
+            ..Default::default()
+        };
+        let saved = serde_json::to_string(&settings).unwrap();
+        let loaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert_eq!(loaded.task_completed, TaskCompleted::Each);
+        assert_eq!(loaded.task_order, TaskOrder::Position);
+    }
+
+    #[test]
+    fn escape_clears_search_defaults_off() {
+        let defaults: Settings = serde_json::from_str(r#"{}"#).unwrap();
+        assert!(!defaults.escape_clears_search);
+    }
+
+    #[test]
+    fn escape_clears_search_round_trip_preserves_other_settings() {
+        let mut settings: Settings =
+            serde_json::from_str(r#"{"spelling_off":true,"note_search_suggestions":true}"#)
+                .unwrap();
+        settings.escape_clears_search = true;
+        let saved = serde_json::to_string(&settings).unwrap();
+        let loaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(loaded.escape_clears_search);
+        assert!(loaded.note_search_suggestions);
+        assert!(loaded.spelling_off);
     }
 
     #[test]

@@ -6,6 +6,7 @@ import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import Menu from "../../ui/Menu.svelte";
 import TextField from "../../ui/TextField.svelte";
+import "../../ui/suggestions.css";
 import {
   dayLabel,
   type Field,
@@ -17,6 +18,7 @@ import {
   priorityLabel,
   valueLabel,
 } from "./labels";
+import { jumpGroup, navigateTasks, reconcileTaskSelection, type TaskRow } from "./navigation";
 import { loadTaskPreferences, setTaskPreferences, taskPreferences } from "./preferences-store";
 import {
   filterTasks,
@@ -64,7 +66,12 @@ let {
 
 const groupings: TaskGrouping[] = ["date", "note", "folder", "tag", "priority"];
 const orders: TaskOrder[] = ["date", "priority", "position"];
-const defaults: TaskPreferences = { format: "emoji", grouping: "date", order: "date" };
+const defaults: TaskPreferences = {
+  format: "emoji",
+  grouping: "date",
+  order: "date",
+  completed: "own",
+};
 
 let input = $state<HTMLInputElement>();
 let query = $state("");
@@ -77,6 +84,8 @@ let today = $state(localDay());
 let toggled = $state(new Map<string, boolean>());
 /** Collapsed groups, by grouping and key, for this session. */
 let collapsed = $state(new Set<string>());
+let completedExpanded = $state(new Set<string>());
+const completedId = (group: string) => `${group}:completed`;
 /** Suggestions: shown for a `field:` token, for the empty focused field, or on Ctrl+Space. */
 let asked = $state(false);
 let dismissed = $state(false);
@@ -89,17 +98,89 @@ let viewMenu: Menu;
 let viewButton = $state<HTMLButtonElement>();
 let viewOpen = $state(false);
 let dialog: TaskDialog;
+let list: HTMLDivElement;
+let selected = $state<TaskRow | null>(null);
+let selectedIndex = $state(0);
+const treeId = $props.id();
+const taskId = (group: string, task: ListedTask) =>
+  JSON.stringify([group, task.path, task.ordinal]);
 
 const preferences = $derived($taskPreferences ?? defaults);
 const key = (task: ListedTask) => `${task.path}\n${task.ordinal}\n${task.raw}`;
 const shown = $derived(sources());
 const all = $derived(shown ? listTasks(shown) : []);
 const matching = $derived(filterTasks(all, query));
-const groups = $derived(groupBy(matching, preferences.grouping, preferences.order, today));
+const groups = $derived(
+  groupBy(
+    matching,
+    preferences.grouping,
+    preferences.order,
+    today,
+    preferences.completed === "each",
+  ),
+);
 const doneToday = $derived(
   matching.filter((task) => task.status === "done" && task.done === today),
 );
-const empty = $derived(groups.length === 0 && doneToday.length === 0);
+const viewGroups = $derived([
+  ...groups.map((group) => ({
+    id: `${group.kind}:${group.key}`,
+    label: groupLabel(group),
+    tasks: group.tasks,
+    completed: group.completed,
+  })),
+  ...(preferences.completed === "own" && doneToday.length
+    ? [{ id: "done", label: t("tasks.doneToday"), tasks: doneToday, completed: [] as ListedTask[] }]
+    : []),
+]);
+const empty = $derived(viewGroups.length === 0);
+const closedRows = $derived(
+  new Set([
+    ...collapsed,
+    ...viewGroups
+      .filter((group) => !completedExpanded.has(completedId(group.id)))
+      .map((group) => completedId(group.id)),
+  ]),
+);
+const taskRows = (tasks: ListedTask[], group: string, parent = group) =>
+  tasks.map((task) => ({
+    id: taskId(group, task),
+    group,
+    parent,
+    kind: "task" as const,
+    taskId: JSON.stringify([task.path, task.ordinal]),
+    task,
+  }));
+const rows = $derived(
+  viewGroups.flatMap((group) => [
+    { id: group.id, group: group.id, kind: "group" as const },
+    ...(collapsed.has(group.id)
+      ? []
+      : [
+          ...taskRows(group.tasks, group.id),
+          ...(group.completed.length
+            ? [
+                { id: completedId(group.id), group: group.id, kind: "completed" as const },
+                ...(completedExpanded.has(completedId(group.id))
+                  ? taskRows(group.completed, group.id, completedId(group.id))
+                  : []),
+              ]
+            : []),
+        ]),
+  ]),
+);
+const currentIndex = $derived(reconcileTaskSelection(rows, selected, selectedIndex));
+const current = $derived(rows[currentIndex]);
+$effect(() => {
+  selected = current ?? null;
+  selectedIndex = currentIndex;
+});
+$effect(() => {
+  void current;
+  if (list && document.activeElement === list) {
+    void tick().then(() => activeRow()?.scrollIntoView({ block: "nearest" }));
+  }
+});
 const catalog = $derived(localized(taskSuggestions(today), today));
 const preview = $derived(previewQuickAdd(query, today));
 
@@ -232,13 +313,45 @@ function track() {
 
 function onkeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
+  const plain = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
+  // ↓ walks the suggestions first and enters the task list past the last one.
+  if (
+    plain &&
+    event.key === "ArrowDown" &&
+    rows.length &&
+    (!items.length || selection === items.length - 1)
+  ) {
+    event.preventDefault();
+    list?.focus();
+    activeRow()?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  // Ctrl+↓, as in the list, puts suggestions away and jumps to the first group's start.
+  if (
+    event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    event.key === "ArrowDown" &&
+    rows.length
+  ) {
+    event.preventDefault();
+    dismissed = true;
+    asked = false;
+    const index = rows[1]?.kind === "task" && rows[1].group === rows[0].group ? 1 : 0;
+    selected = rows[index];
+    selectedIndex = index;
+    list?.focus();
+    void tick().then(() => activeRow()?.scrollIntoView({ block: "nearest" }));
+    return;
+  }
   if (event.ctrlKey && event.key === " ") {
     event.preventDefault();
     asked = true;
     dismissed = false;
     return;
   }
-  if (items.length && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+  if (items.length && plain) {
     if (["ArrowDown", "ArrowUp"].includes(event.key)) {
       event.preventDefault();
       selection = (selection + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
@@ -289,7 +402,7 @@ async function changeView(change: Partial<TaskPreferences>) {
 
 function groupLabel(group: TaskGroup<ListedTask>): string {
   if (group.kind === "date") return t(`tasks.${group.key}` as "tasks.today");
-  if (group.kind === "note") return group.tasks[0]?.title ?? group.key;
+  if (group.kind === "note") return (group.tasks[0] ?? group.completed[0])?.title ?? group.key;
   if (group.kind === "folder") return group.key || t("tasks.rootFolder");
   if (group.kind === "tag") return group.key ? `#${group.key}` : t("tasks.noTag");
   return priorityLabel(group.key as ListedTask["priority"]);
@@ -299,6 +412,92 @@ function toggleGroup(id: string) {
   const next = new Set(collapsed);
   if (!next.delete(id)) next.add(id);
   collapsed = next;
+}
+
+function toggleCompleted(id: string) {
+  const next = new Set(completedExpanded);
+  if (!next.delete(id)) next.add(id);
+  completedExpanded = next;
+}
+
+function toggleHeader(row: TaskRow) {
+  if (row.kind === "completed") toggleCompleted(row.id);
+  else toggleGroup(row.group);
+}
+
+function activeRow() {
+  const row = document.getElementById(`${treeId}-row-${currentIndex}`);
+  if (current?.kind === "completed") return row?.querySelector(".completed-row") ?? null;
+  return current?.kind === "group" ? (row?.querySelector("h2") ?? null) : row;
+}
+
+function choose(id: string) {
+  const index = rows.findIndex((row) => row.id === id);
+  if (index < 0) return;
+  selected = rows[index];
+  selectedIndex = index;
+}
+
+function listKey(event: KeyboardEvent) {
+  if (
+    event.isComposing ||
+    event.defaultPrevented ||
+    dialog?.isOpen() ||
+    event.altKey ||
+    event.metaKey ||
+    event.shiftKey
+  )
+    return;
+  if (event.ctrlKey) {
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") && rows.length) {
+      event.preventDefault();
+      event.stopPropagation();
+      const index = jumpGroup(rows, currentIndex, event.key === "ArrowUp" ? -1 : 1, collapsed);
+      selected = rows[index];
+      selectedIndex = index;
+      void tick().then(() => activeRow()?.scrollIntoView({ block: "nearest" }));
+      return;
+    }
+    if (event.key === "Enter" && current && "task" in current) {
+      event.preventDefault();
+      event.stopPropagation();
+      onopen(current.task.path);
+    }
+    return;
+  }
+  // Pointer actions select their row; navigation brings focus back to the tree.
+  const elements = [...list.querySelectorAll<HTMLElement>("[data-task-row]")];
+  const inPage = elements.filter((row) => {
+    const bounds = row.getBoundingClientRect();
+    const viewport = list.getBoundingClientRect();
+    return bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+  }).length;
+  const move = navigateTasks(rows, currentIndex, event.key, closedRows, inPage - 1);
+  if (move) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (move.index < 0) {
+      input?.focus();
+      return;
+    }
+    if (move.collapse !== undefined && current && closedRows.has(current.id) !== move.collapse)
+      toggleHeader(current);
+    selected = rows[move.index];
+    selectedIndex = move.index;
+    list.focus({ preventScroll: true });
+    void tick().then(() => activeRow()?.scrollIntoView({ block: "nearest" }));
+    return;
+  }
+  if ((event.key === "Enter" || event.key === " ") && current) {
+    event.preventDefault();
+    event.stopPropagation();
+    list.focus({ preventScroll: true });
+    if (current.kind !== "task") toggleHeader(current);
+    else if ("task" in current) {
+      if (event.key === " ") void toggle(current.task);
+      else void edit(current.task, activeRow());
+    }
+  }
 }
 
 /** The date a task is listed by, and what it is. */
@@ -316,11 +515,16 @@ function when(task: ListedTask): { label: string; title: string } | null {
 }
 </script>
 
-{#snippet row(task: ListedTask)}
+{#snippet row(task: ListedTask, group: string)}
   {@const checked = toggled.get(key(task)) ?? task.status === "done"}
   {@const date = when(task)}
-  <li class:checked>
+  <li class:checked class:selected={current?.id === taskId(group, task)}
+    role="treeitem" aria-selected={current?.id === taskId(group, task)} aria-checked={checked}
+    aria-label={task.description} id={`${treeId}-row-${rows.findIndex((row) => row.id === taskId(group, task))}`}
+    data-task-row={rows.findIndex((row) => row.id === taskId(group, task))}>
+
     <input
+      tabindex="-1"
       type="checkbox"
       {checked}
       disabled={toggled.has(key(task))}
@@ -328,18 +532,18 @@ function when(task: ListedTask): { label: string; title: string } | null {
       onchange={(event) => { event.currentTarget.checked = checked; void toggle(task); }}
     />
     <span class="text">{task.description}</span>
-    <span class="actions"><IconButton quiet icon="pencil" label={t("tasks.edit", { task: task.description })} onclick={() => void edit(task, document.activeElement?.closest("li") ?? null)} /></span>
+    <span class="actions"><IconButton tabindex={-1} quiet icon="pencil" label={t("tasks.edit", { task: task.description })} onclick={() => void edit(task, document.activeElement?.closest("li") ?? null)} /></span>
     <span class="meta">
       {#if task.priority !== "none"}<span class="priority">{priorityLabel(task.priority)}</span>{/if}
       {#if task.recurrence}<span class="repeat" title={t("tasks.repeats", { rule: task.recurrence })}><Icon name="repeat" /></span>{/if}
       {#if date}<span class="date" title={date.title}>{date.label}</span>{/if}
-      {#if preferences.grouping !== "note"}<button type="button" class="note" title={t("tasks.open", { note: task.title })} onclick={() => onopen(task.path)}>{task.title}</button>{/if}
+      {#if preferences.grouping !== "note"}<button type="button" class="note" tabindex="-1" title={t("tasks.open", { note: task.title })} onclick={() => onopen(task.path)}>{task.title}</button>{/if}
     </span>
   </li>
 {/snippet}
 
 <section class="tasks-tab" hidden={!active} aria-label={t("tasks.label")}>
-  <div class="tools">
+  <div class="tools suggestion-anchor">
     <div class="field">
       <TextField
         bind:ref={input}
@@ -367,20 +571,21 @@ function when(task: ListedTask): { label: string; title: string } | null {
     </div>
     <span class="options" bind:this={optionsButton}><IconButton quiet icon="calendar" label={t("tasks.options")} disabled={!shown} onclick={() => void showOptions(null)} /></span>
     <IconButton quiet icon="plus" label={t("tasks.add")} disabled={!shown || adding || !quickAdd(query, today)} onclick={() => void add()} />
+    {#if items.length}
+      <div class="suggestion-surface suggestion-popover" id="task-suggestions" role="listbox" aria-label={t("tasks.suggestions")}>
+        {#each items as item, index (item.kind === "field" ? item.field : item.suggestion.id)}
+          <button id={`task-suggestion-${index}`} role="option" aria-selected={selection === index} class="suggestion" class:selected={selection === index} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => accept(item)}
+            {@attach (element) => { if (selection === index) element.scrollIntoView({ block: "nearest" }); }}>
+            {#if item.kind === "field"}
+              <span class="token">{item.field}:</span><small>{fieldLabel(item.field)}</small>
+            {:else}
+              <span>{fieldLabel(item.suggestion.field)} · {valueLabel(item.suggestion, today)}</span><small class="token">{quickAddToken(item.suggestion)}</small>
+            {/if}
+          </button>
+        {/each}
+      </div>
+    {/if}
   </div>
-  {#if items.length}
-    <div class="suggestions" id="task-suggestions" role="listbox" aria-label={t("tasks.suggestions")}>
-      {#each items as item, index (item.kind === "field" ? item.field : item.suggestion.id)}
-        <button id={`task-suggestion-${index}`} role="option" aria-selected={selection === index} class="suggestion" class:selected={selection === index} tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => accept(item)}>
-          {#if item.kind === "field"}
-            <span class="token">{item.field}:</span><small>{fieldLabel(item.field)}</small>
-          {:else}
-            <span>{fieldLabel(item.suggestion.field)} · {valueLabel(item.suggestion, today)}</span><small class="token">{quickAddToken(item.suggestion)}</small>
-          {/if}
-        </button>
-      {/each}
-    </div>
-  {/if}
   <div class="status">
     {#if preview && query.trim()}
       <p class="preview" aria-live="polite">
@@ -397,25 +602,53 @@ function when(task: ListedTask): { label: string; title: string } | null {
     </button>
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <div class="list" role="region" aria-label={t("tasks.list")}>
+  <div class="list" bind:this={list} role="tree" tabindex={rows.length ? 0 : -1} aria-label={t("tasks.list")}
+    aria-activedescendant={current ? `${treeId}-row-${currentIndex}` : undefined} onkeydown={listKey}
+    onfocus={(event) => { if (event.target === list) activeRow()?.scrollIntoView({ block: "nearest" }); }}
+    onclick={(event) => {
+      const target = event.target instanceof Element ? event.target.closest("[data-task-row]") : null;
+      if (target instanceof HTMLElement) {
+        const index = Number(target.dataset.taskRow);
+        if (rows[index]) choose(rows[index].id);
+      }
+    }}>
+
     {#if !shown}
       <p class="empty">{t("tasks.unavailable")}</p>
     {:else if empty}
       <p class="empty">{t(query.trim() && all.length ? "tasks.noMatches" : "tasks.empty")}</p>
     {:else}
-      {#each [...groups.map((group) => ({ id: `${group.kind}:${group.key}`, label: groupLabel(group), tasks: group.tasks })), ...(doneToday.length ? [{ id: "done", label: t("tasks.doneToday"), tasks: doneToday }] : [])] as group (group.id)}
+      {#each viewGroups as group (group.id)}
         {@const closed = collapsed.has(group.id)}
-        <h2>
-          <button class="group" aria-expanded={!closed} title={t(closed ? "tasks.expand" : "tasks.collapse", { group: group.label })} onclick={() => toggleGroup(group.id)}>
-            <Icon name={closed ? "chevronRight" : "chevronDown"} /><span>{group.label}</span><small>{group.tasks.length}</small>
+        <div class="task-group" role="treeitem" aria-expanded={!closed}
+          aria-selected={current?.id === group.id} aria-label={group.label}
+          id={`${treeId}-row-${rows.findIndex((row) => row.id === group.id)}`}>
+        <h2 class:selected={current?.id === group.id} data-task-row={rows.findIndex((row) => row.id === group.id)}>
+
+          <button tabindex="-1" class="group" aria-expanded={!closed} title={t(closed ? "tasks.expand" : "tasks.collapse", { group: group.label })} onclick={() => toggleGroup(group.id)}>
+            <Icon name={closed ? "chevronRight" : "chevronDown"} /><span>{group.label}</span><small>{group.tasks.length + group.completed.length}</small>
           </button>
-          {#if preferences.grouping === "note" && group.id.startsWith("note:")}<button type="button" class="note" title={t("tasks.open", { note: group.label })} onclick={() => onopen(group.tasks[0].path)}><Icon name="arrowRight" /></button>{/if}
+          {#if preferences.grouping === "note" && group.id.startsWith("note:")}<button type="button" class="note" tabindex="-1" title={t("tasks.open", { note: group.label })} onclick={() => onopen((group.tasks[0] ?? group.completed[0]).path)}><Icon name="arrowRight" /></button>{/if}
         </h2>
         {#if !closed}
-          <ul>
-            {#each group.tasks as task (key(task))}{@render row(task)}{/each}
+          <ul role="group">
+            {#each group.tasks as task (key(task))}{@render row(task, group.id)}{/each}
+            {#if group.completed.length}
+              {@const id = completedId(group.id)}
+              {@const expanded = completedExpanded.has(id)}
+              <li class="completed-section" id={`${treeId}-row-${rows.findIndex((row) => row.id === id)}`} role="treeitem" aria-expanded={expanded} aria-selected={current?.id === id} aria-label={t("tasks.completed.count", { count: group.completed.length })}>
+                <button type="button" tabindex="-1" class="completed-row" class:selected={current?.id === id}
+                  data-task-row={rows.findIndex((row) => row.id === id)}
+                  onclick={() => toggleCompleted(id)}>
+                  <Icon name={expanded ? "chevronDown" : "chevronRight"} />
+                  {t("tasks.completed.count", { count: group.completed.length })}
+                </button>
+                {#if expanded}<ul role="group">{#each group.completed as task (key(task))}{@render row(task, group.id)}{/each}</ul>{/if}
+              </li>
+            {/if}
           </ul>
         {/if}
+        </div>
       {/each}
     {/if}
   </div>
@@ -447,6 +680,13 @@ function when(task: ListedTask): { label: string; title: string } | null {
       <p class="menu-label">{t("tasks.sortBy")}</p>
       {#each orders as order}
         <button role="menuitemradio" aria-checked={preferences.order === order} tabindex="-1" onclick={() => void changeView({ order })}><span class="check" aria-hidden="true">{preferences.order === order ? "✓" : ""}</span>{t(`tasks.order.${order}`)}</button>
+      {/each}
+    </div>
+    <hr />
+    <div role="group" aria-label={t("tasks.completed")}>
+      <p class="menu-label">{t("tasks.completed")}</p>
+      {#each ["own", "each"] as completed}
+        <button role="menuitemradio" aria-checked={preferences.completed === completed} tabindex="-1" onclick={() => void changeView({ completed: completed as TaskPreferences["completed"] })}><span class="check" aria-hidden="true">{preferences.completed === completed ? "✓" : ""}</span>{t(`tasks.completed.${completed}` as "tasks.completed.own")}</button>
       {/each}
     </div>
   </Menu>
@@ -520,7 +760,7 @@ function when(task: ListedTask): { label: string; title: string } | null {
     align-items: center;
     gap: var(--space-1);
     margin: 0;
-    padding: var(--space-2) var(--panel-inset-right) var(--space-1) var(--space-1);
+    padding: var(--space-2) var(--space-3);
     color: var(--color-fg);
     font-size: var(--font-size-sm);
     font-weight: 600;
@@ -538,19 +778,58 @@ function when(task: ListedTask): { label: string; title: string } | null {
     display: grid;
     grid-template-columns: auto 1fr;
     column-gap: var(--space-2);
-    padding: var(--space-1) var(--panel-inset-right) var(--space-1) var(--panel-inset-left);
-    border-bottom: 1px solid var(--color-line);
+    /* Reserve the inset and pencil even at rest, so selection never rewraps text. */
+    padding: var(--space-2) calc(var(--space-3) + var(--size-icon) + var(--space-2)) var(--space-2) var(--space-3);
     line-height: var(--line-height-tight);
   }
 
-  li:hover {
+  /* Keeps a selected row off the separator between groups. */
+  .task-group { padding-block: var(--space-4); }
+  .task-group + .task-group { border-top: 1px solid var(--color-line); }
+
+  li:not(.completed-section), h2, .completed-row {
+    margin: 0 var(--panel-inset-right) 0 var(--panel-inset-left);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+  }
+
+  .list:focus-visible { outline: none; }
+  li.selected, h2.selected, .completed-row.selected {
+    border-color: var(--color-accent);
+    background: var(--color-selected);
+    color: var(--color-accent);
+  }
+  .list:focus-visible li.selected, .list:focus-visible h2.selected, .list:focus-visible .completed-row.selected {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+
+  li:not(.completed-section):not(.selected):hover,
+  .completed-row:not(.selected):hover,
+  h2:not(.selected):hover {
     background: var(--color-surface);
   }
 
+  li.completed-section { display: block; margin: 0; padding: 0; }
+  .completed-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    width: calc(100% - var(--panel-inset-left) - var(--panel-inset-right));
+    padding: var(--space-2) var(--space-3);
+    background: transparent;
+    color: var(--color-muted);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+  .completed-row :global(svg) { width: var(--font-size-sm); height: var(--font-size-sm); }
+
   input {
     grid-row: span 2;
-    width: var(--size-icon);
-    height: var(--size-icon);
+    width: var(--font-size-md);
+    height: var(--font-size-md);
     margin: 0;
     accent-color: var(--color-accent);
   }
@@ -656,13 +935,23 @@ function when(task: ListedTask): { label: string; title: string } | null {
   .actions {
     position: absolute;
     top: 50%;
-    right: var(--panel-inset-right);
+    right: var(--space-1);
     translate: 0 -50%;
-    background: var(--color-surface);
     opacity: 0;
   }
 
-  li:hover .actions,
+  .actions :global(button) {
+    width: calc(var(--size-icon) + var(--space-1));
+    height: calc(var(--size-icon) + var(--space-1));
+  }
+
+  .actions :global(svg) {
+    width: var(--font-size-sm);
+    height: var(--font-size-sm);
+  }
+
+  li.selected .actions,
+  li:not(.completed-section):hover .actions,
   .actions:focus-within {
     opacity: 1;
   }
@@ -676,23 +965,16 @@ function when(task: ListedTask): { label: string; title: string } | null {
     anchor-name: --task-options;
   }
 
-  .suggestions {
-    flex: none;
-    max-height: 40vh;
-    overflow-y: auto;
-    border-bottom: 1px solid var(--color-line);
-    background: var(--color-surface);
-  }
-
   .suggestion {
     display: flex;
     gap: var(--space-2);
     align-items: center;
     width: 100%;
     min-height: var(--size-control);
-    padding: var(--space-1) var(--panel-inset-right) var(--space-1) var(--panel-inset-left);
+    padding: var(--space-1) var(--space-2);
     border: 0;
-    background: var(--color-surface);
+    border-radius: var(--radius-sm);
+    background: transparent;
     color: var(--color-fg);
     font: inherit;
     font-size: var(--font-size-sm);

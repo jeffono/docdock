@@ -1,6 +1,36 @@
 import { EditorState } from "@codemirror/state";
 import { expect, test } from "vitest";
-import { joinLines, toggleInline } from "./formatting";
+import { formattingKeymap, headingShortcut, joinLines, toggleInline } from "./formatting";
+
+const headingKey = {
+  code: "Digit1",
+  ctrlKey: true,
+  altKey: true,
+  shiftKey: false,
+  metaKey: false,
+  isComposing: false,
+  getModifierState: () => false,
+};
+
+test.each([1, 2, 3, 4, 5, 6])("AltGr+%s stays text rather than a heading", (level) => {
+  expect(
+    headingShortcut({
+      ...headingKey,
+      code: `Digit${level}`,
+      getModifierState: (key) => key === "AltGraph",
+    }),
+  ).toBeNull();
+});
+
+test("headings have no CodeMirror binding that could match AltGr directly", () => {
+  expect(formattingKeymap.some(({ key }) => /^Ctrl-(?:Alt-)?[1-6]$/.test(key ?? ""))).toBe(false);
+});
+
+test.each(["Digit", "Numpad"])("real Ctrl+Alt+%s1…6 selects the heading level", (prefix) => {
+  expect(
+    [1, 2, 3, 4, 5, 6].map((n) => headingShortcut({ ...headingKey, code: `${prefix}${n}` })),
+  ).toEqual([1, 2, 3, 4, 5, 6]);
+});
 
 test.each(["**", "*", "~~", "`"])(
   "inline %s toggle removes only matching pairs and preserves surrounding user text",
