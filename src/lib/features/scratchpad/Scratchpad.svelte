@@ -773,7 +773,7 @@ onMount(() => {
           title={status === "conflict" || status === "error" ? t("scratchpad.switchBlocked") : t("scratchpad.pad", { number: pad })}
           aria-current={pad === selectedPad ? "true" : undefined}
           disabled={locked() || folderGone !== null || status === "conflict" || status === "error"}
-          onclick={() => void switchPad(pad)}><span></span></button>
+          onclick={() => void switchPad(pad)}><span></span>{#if pad === selectedPad}<i class="tail" aria-hidden="true"><i></i></i>{/if}</button>
       {/each}
     </div>
   {:else if ready}
@@ -916,20 +916,21 @@ onMount(() => {
     padding: var(--space-1) var(--panel-inset-right) var(--space-1) var(--panel-inset-left);
   }
 
+  /* Narrow buttons keep the dots close; the full height stays easy to click. */
   .pad {
+    position: relative;
     display: grid;
     place-items: center;
-    width: var(--size-control);
+    width: var(--space-4);
     height: var(--size-control);
     padding: 0;
     border: 0;
-    border-radius: var(--radius-full);
     background: transparent;
     color: var(--color-muted);
   }
 
   .pad:hover:not(:disabled) {
-    background: var(--color-surface);
+    color: var(--color-fg);
   }
 
   .pad span {
@@ -949,8 +950,37 @@ onMount(() => {
   }
 
   .pad.current span {
-    outline: 1px solid currentColor;
-    outline-offset: var(--space-1);
+    width: var(--space-3);
+    height: var(--space-3);
+  }
+
+  /*
+   * A speech bubble's tail from the editor card down toward the current dot: a square turned 45°,
+   * in the card's colors, its upper half clipped away so it opens the card's bottom border.
+   */
+  .tail {
+    position: absolute;
+    z-index: 1;
+    top: calc(-1 * var(--space-1) - 1px);
+    left: 50%;
+    width: calc(var(--space-3) * 1.5);
+    height: var(--space-3);
+    overflow: hidden;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+
+  .tail i {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    box-sizing: border-box;
+    width: var(--space-3);
+    height: var(--space-3);
+    border-right: 1px solid var(--color-line);
+    border-bottom: 1px solid var(--color-line);
+    background: var(--color-surface);
+    transform: translate(-50%, -50%) rotate(45deg);
   }
 
   .empty {

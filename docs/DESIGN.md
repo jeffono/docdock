@@ -642,8 +642,10 @@ Pad 1 stays in `.docdock/scratchpad.md`; pads 2–5 use `.docdock/scratchpad-2.m
 the note list, with atomic saves, conflict handling, exit gate and vault protection. A missing file
 is an empty pad.
 
-- **Navigation:** five small dots centered below the editor card. An outlined dot means empty
-  (including whitespace-only text); a filled dot means content. The current pad has an accent ring.
+- **Navigation:** five small dots (`--space-2`), close together, centered below the editor card. An
+  outlined dot means empty (including whitespace-only text); a filled dot means content. The current
+  pad's dot is larger (`--space-3`) and accent, and a speech bubble's tail in the card's colors opens
+  the card's bottom border toward it.
   Each dot is labeled and titled "Scratchpad N" in both languages. Click a dot, scroll over the row,
   or press Ctrl+PgUp / Ctrl+PgDn anywhere in the tab, including the editor, to switch; stepping wraps.
   The current pad saves first; a failed save keeps its editor and notice. The last selected pad is
