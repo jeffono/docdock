@@ -12,7 +12,7 @@ import { taskPreferences } from "../tasks/preferences-store";
 import TaskDialog from "../tasks/TaskDialog.svelte";
 import { updateTask } from "../tasks/tasks";
 import { type AutosaveState, createAutosave } from "./autosave";
-import { cachedFolds, saveFolds } from "./fold-store";
+import { cachedFolds, loadFolds, saveFolds } from "./fold-store";
 import type { FolderGone } from "./folder-state";
 import { DateSession } from "./frontmatter-dates";
 import { imageInsertion } from "./image-paste";
@@ -380,6 +380,11 @@ function discardAndLeave() {
 }
 
 onMount(() => {
+  // Opened before the reading view read them (Ctrl+E after a restart): the stored folds arrive now.
+  const at = path;
+  void loadFolds(at, note.text).then((keys) => {
+    if (!disposed && at === path) core?.setFolds(keys);
+  });
   return () => {
     disposed = true;
     saving.stop();

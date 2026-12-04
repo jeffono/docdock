@@ -317,6 +317,11 @@ function foldExtensions() {
   ];
 }
 
+/** Folds exactly `keys`, as read from the store after the editor opened. */
+export function setFolds(keys: ReadonlySet<string>) {
+  if (view && untrack(() => folds)) applyFolds(view, keys);
+}
+
 export function text(): string {
   return raw;
 }

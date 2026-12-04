@@ -431,7 +431,8 @@ fn collect_renames(
         _ => None,
     };
     if let Some((old, new)) = pair {
-        if shown_rename(root, &old, &new) {
+        // A rename seen after another folder or space was chosen belongs to no stored state now.
+        if shown_rename(root, &old, &new) && crate::notes::folder_choices() == changes.chosen {
             let from = crate::notes::relative(root, &old);
             let to = crate::notes::relative(root, &new);
             if new.is_dir() {

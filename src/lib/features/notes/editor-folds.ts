@@ -13,6 +13,7 @@ import {
   type Extension,
   Prec,
   RangeSetBuilder,
+  type StateEffect,
   type Text,
 } from "@codemirror/state";
 import {
@@ -52,7 +53,7 @@ export function foldedKeys(state: EditorState): Set<string> {
 /** Effects that turn the folded sections into `keys`. */
 function foldTo(state: EditorState, keys: ReadonlySet<string>) {
   const now = foldedKeys(state);
-  const effects = [];
+  const effects: StateEffect<{ from: number; to: number }>[] = [];
   for (const s of docSections(state)) {
     const range = { from: s.headingTo, to: s.to };
     if (keys.has(s.key) && !now.has(s.key) && foldable(s)) effects.push(foldEffect.of(range));
@@ -63,6 +64,29 @@ function foldTo(state: EditorState, keys: ReadonlySet<string>) {
       });
     }
   }
+  return effects;
+}
+
+/**
+ * Folds an edit moved off their heading's end, as a line break typed at the end of a folded
+ * heading: each goes back to the section whose heading now ends last before it, or opens when
+ * that section is folded already. Otherwise the text would stay hidden with no chevron.
+ */
+export function realign(state: EditorState) {
+  const list = docSections(state);
+  const ends = new Set(list.map((s) => s.headingTo));
+  const effects: StateEffect<{ from: number; to: number }>[] = [];
+  const refolded = new Set<number>();
+  foldedRanges(state).between(0, state.doc.length, (from, to) => {
+    if (ends.has(from)) return;
+    effects.push(unfoldEffect.of({ from, to }));
+    let owner: Section | undefined;
+    for (const s of list) if (s.headingTo < from) owner = s;
+    if (owner && foldable(owner) && !refolded.has(owner.headingTo)) {
+      refolded.add(owner.headingTo);
+      effects.push(foldEffect.of({ from: owner.headingTo, to: owner.to }));
+    }
+  });
   return effects;
 }
 
@@ -127,6 +151,17 @@ export function sectionFolding(options: FoldOptions): Extension {
         this.destroyed = true;
       }
       update(update: ViewUpdate) {
+        if (update.docChanged) {
+          const fixes = realign(update.state);
+          if (fixes.length) {
+            // The keys stay as they were until the folds are back on their headings.
+            queueMicrotask(() => {
+              if (!this.destroyed) update.view.dispatch({ effects: realign(update.view.state) });
+            });
+            this.decorations = this.build(update.view, this.keys);
+            return;
+          }
+        }
         const keys = foldedKeys(update.state);
         const changed = keys.size !== this.keys.size || [...keys].some((k) => !this.keys.has(k));
         // Unchanged document and folds: the chevrons stay; scrolling only adds lines in view.

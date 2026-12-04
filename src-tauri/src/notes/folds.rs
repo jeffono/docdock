@@ -13,9 +13,14 @@ fn note_key(root: &Path, path: &str) -> Result<String, Error> {
     Ok(relative(&canonical, &note))
 }
 
-pub(super) fn get_in(root: &Path, path: &str) -> Result<Vec<String>, Error> {
+/// `current` names the note under `SAVING`, so a rename or move cannot come between: a post-it's
+/// note is read from its registration only then.
+pub(super) fn get_in(
+    root: &Path,
+    current: impl FnOnce() -> Result<String, Error>,
+) -> Result<Vec<String>, Error> {
     let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-    let path = note_key(root, path)?;
+    let path = note_key(root, &current()?)?;
     let (dir, _held) = held_derived_dir(root)?;
     let mut folds: Folds = read_derived_json(&dir, FILE)?;
     Ok(folds
@@ -39,10 +44,14 @@ fn update(root: &Path, change: impl FnOnce(&mut Folds)) -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) fn set_in(root: &Path, path: &str, keys: Vec<String>) -> Result<(), Error> {
+pub(super) fn set_in(
+    root: &Path,
+    current: impl FnOnce() -> Result<String, Error>,
+    keys: Vec<String>,
+) -> Result<(), Error> {
     // Order the write with DocDock's file moves and deletes, so a late write to an old path fails.
     let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-    let path = note_key(root, path)?;
+    let path = note_key(root, &current()?)?;
     update(root, |folds| {
         if keys.is_empty() {
             folds.remove(&path);
@@ -52,12 +61,15 @@ pub(super) fn set_in(root: &Path, path: &str, keys: Vec<String>) -> Result<(), E
     })
 }
 
-pub fn get(app: &AppHandle, path: &str) -> Result<Vec<String>, Error> {
-    get_in(&root(app)?, path)
+/// The panel's: refused once another folder or space was chosen after `chosen` (`issued`).
+pub fn get(app: &AppHandle, chosen: u64, path: &str) -> Result<Vec<String>, Error> {
+    let _issued = issued(chosen)?;
+    get_in(&root(app)?, || Ok(path.to_owned()))
 }
 
-pub fn set(app: &AppHandle, path: &str, keys: Vec<String>) -> Result<(), Error> {
-    set_in(&root(app)?, path, keys)
+pub fn set(app: &AppHandle, chosen: u64, path: &str, keys: Vec<String>) -> Result<(), Error> {
+    let _issued = issued(chosen)?;
+    set_in(&root(app)?, || Ok(path.to_owned()), keys)
 }
 
 pub(crate) fn rename_note(root: &Path, from: &str, to: &str) {
@@ -113,7 +125,7 @@ mod tests {
 
     fn fold(root: &Path, path: &str) {
         create(root, path);
-        set_in(root, path, vec!["heading".into()]).unwrap();
+        set_in(root, || Ok(path.to_owned()), vec!["heading".into()]).unwrap();
     }
 
     fn stored(root: &Path) -> Folds {
@@ -125,8 +137,13 @@ mod tests {
         let t = Temp::new();
         let path = "private/Note.md";
         create(&t.0, path);
-        set_in(&t.0, path, vec!["z".into(), "a".into(), "z".into()]).unwrap();
-        assert_eq!(get_in(&t.0, path).unwrap(), ["a", "z"]);
+        set_in(
+            &t.0,
+            || Ok(path.to_owned()),
+            vec!["z".into(), "a".into(), "z".into()],
+        )
+        .unwrap();
+        assert_eq!(get_in(&t.0, || Ok(path.to_owned())).unwrap(), ["a", "z"]);
         assert_eq!(
             fs::read_to_string(t.0.join(DERIVED).join(FILE)).unwrap(),
             r#"{"private/Note.md":["a","z"]}"#
@@ -134,10 +151,22 @@ mod tests {
     }
 
     #[test]
+    fn a_note_refused_under_saving_is_never_written() {
+        let t = Temp::new();
+        fold(&t.0, "note.md");
+        let refused = set_in(&t.0, || Err(Error::FolderChanged), vec!["other".into()]);
+        assert!(matches!(refused, Err(Error::FolderChanged)));
+        assert_eq!(
+            stored(&t.0)["note.md"],
+            BTreeSet::from(["heading".to_owned()])
+        );
+    }
+
+    #[test]
     fn empty_set_removes_the_entry() {
         let t = Temp::new();
         fold(&t.0, "note.md");
-        set_in(&t.0, "note.md", vec![]).unwrap();
+        set_in(&t.0, || Ok("note.md".to_owned()), vec![]).unwrap();
         assert!(stored(&t.0).is_empty());
     }
 
@@ -146,7 +175,12 @@ mod tests {
         let t = Temp::new();
         fold(&t.0, "note.md");
         let _held = platform::hold_plain_file(&t.0.join(DERIVED).join(FILE)).unwrap();
-        set_in(&t.0, "note.md", vec!["heading".into(), "heading".into()]).unwrap();
+        set_in(
+            &t.0,
+            || Ok("note.md".to_owned()),
+            vec!["heading".into(), "heading".into()],
+        )
+        .unwrap();
     }
 
     #[test]
@@ -156,7 +190,7 @@ mod tests {
         let (dir, _held) = held_derived_dir(&t.0).unwrap();
         let path = dir.join(FILE);
         fs::write(&path, "broken").unwrap();
-        assert!(set_in(&t.0, "note.md", vec!["heading".into()]).is_err());
+        assert!(set_in(&t.0, || Ok("note.md".to_owned()), vec!["heading".into()]).is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), "broken");
     }
 
@@ -164,7 +198,7 @@ mod tests {
     fn a_missing_notes_folder_is_never_recreated() {
         let t = Temp::new();
         let root = t.0.join("missing");
-        assert!(set_in(&root, "note.md", vec!["heading".into()]).is_err());
+        assert!(set_in(&root, || Ok("note.md".to_owned()), vec!["heading".into()]).is_err());
         assert!(!root.exists());
     }
 
@@ -182,7 +216,10 @@ mod tests {
         fold(&t.0, "note.md");
         fs::create_dir(t.0.join("folder")).unwrap();
         move_note_in(&t.0, "note.md", "folder/note.md", &version(b"body"), None).unwrap();
-        assert_eq!(get_in(&t.0, "folder/note.md").unwrap(), ["heading"]);
+        assert_eq!(
+            get_in(&t.0, || Ok("folder/note.md".to_owned())).unwrap(),
+            ["heading"]
+        );
     }
 
     #[test]

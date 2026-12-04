@@ -1233,12 +1233,17 @@ pub fn notes_collapsed_groups(app: AppHandle) -> Result<std::collections::BTreeS
     crate::notes::collapsed_groups(&app)
 }
 #[tauri::command(async)]
-pub fn notes_folds(app: AppHandle, path: String) -> Result<Vec<String>, Error> {
-    crate::notes::folds::get(&app, &path)
+pub fn notes_folds(app: AppHandle, chosen: u64, path: String) -> Result<Vec<String>, Error> {
+    crate::notes::folds::get(&app, chosen, &path)
 }
 #[tauri::command(async)]
-pub fn notes_set_folds(app: AppHandle, path: String, keys: Vec<String>) -> Result<(), Error> {
-    crate::notes::folds::set(&app, &path, keys)
+pub fn notes_set_folds(
+    app: AppHandle,
+    chosen: u64,
+    path: String,
+    keys: Vec<String>,
+) -> Result<(), Error> {
+    crate::notes::folds::set(&app, chosen, &path, keys)
 }
 #[tauri::command(async)]
 pub fn notes_set_group_collapsed(

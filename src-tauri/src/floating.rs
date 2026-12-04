@@ -1936,12 +1936,26 @@ pub fn note(app: &AppHandle, label: &str) -> Result<Option<OpenNote>, Error> {
 /// The post-it's note's folded headings, read from its own notes folder.
 pub fn folds(app: &AppHandle, label: &str) -> Result<Vec<String>, Error> {
     let (path, folder) = live_note(label)?;
-    crate::notes::floating_folds(app, &folder, &path)
+    crate::notes::floating_folds(app, &folder, || still_note(label, &path, &folder))
 }
 /// Stores the post-it's note's folded headings; a post-it reaches no other note's.
 pub fn set_folds(app: &AppHandle, label: &str, keys: Vec<String>) -> Result<(), Error> {
     let (path, folder) = live_note(label)?;
-    crate::notes::floating_set_folds(app, &folder, &path, keys)
+    crate::notes::floating_set_folds(app, &folder, || still_note(label, &path, &folder), keys)
+}
+/// Under `SAVING`: the window still shows the note it showed when the command began, so a note
+/// moved meanwhile, and another taking its old path, are never reached.
+fn still_note(
+    label: &str,
+    path: &str,
+    folder: &crate::notes::FolderIdentity,
+) -> Result<String, Error> {
+    let same = with_live(label, |live| live.path == path && live.folder == *folder)?;
+    if same {
+        Ok(path.to_owned())
+    } else {
+        Err(Error::FolderChanged)
+    }
 }
 fn live_note(label: &str) -> Result<(String, crate::notes::FolderIdentity), Error> {
     let (kind, path, folder) = with_live(label, |live| {

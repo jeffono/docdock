@@ -160,6 +160,7 @@ import {
   imagesBlock,
 } from "./drop";
 import Editor from "./Editor.svelte";
+import { foldChoice } from "./fold-store";
 import { folderAction, folderNotice, staleNotice } from "./folder-state";
 import { seedDates } from "./frontmatter-dates";
 import {
@@ -306,6 +307,11 @@ let folder = $state<ActiveFolder | null>(null);
 let latestChoices = -1;
 function chosen(): number {
   return latestChoices;
+}
+function setChoices(choices: number) {
+  latestChoices = choices;
+  // Fold state read for another folder must not reach this one.
+  foldChoice(choices);
 }
 /** The panel's work under way, which a folder or space switch drains first (`changeFolder`). */
 const work = createWork();
@@ -1270,7 +1276,7 @@ function takeKept(value: ActiveFolder | null): Kept | null {
 async function refresh(value: ActiveFolder | null) {
   // An answer read before a later choice, as the first read arriving after a switch, is dropped.
   if (value && staleNotice(value.choices, latestChoices)) return;
-  if (value) latestChoices = value.choices;
+  if (value) setChoices(value.choices);
   const current = ++generation;
   // Matched against the spaces other than the one before.
   otherResults = null;
@@ -1413,7 +1419,7 @@ export async function exclusive<T>(run: () => Promise<T>): Promise<T | undefined
 async function trustForEditor(): Promise<boolean> {
   await work.drain();
   const trusted = await notesTrust($spaces.active ?? "");
-  if (trusted) latestChoices = trusted.choices;
+  if (trusted) setChoices(trusted.choices);
   return reclaimPanelEdit(selected);
 }
 export function choose() {
@@ -3634,7 +3640,7 @@ async function reload() {
   };
   const value = await notesFolder();
   if (stale()) return;
-  if (value) latestChoices = value.choices;
+  if (value) setChoices(value.choices);
   switch (folderAction(folder?.state ?? null, value?.state ?? null, editing, !!editor?.dirty())) {
     case "keep":
       // Everything but the editor's text goes; reads in flight are dropped.

@@ -701,9 +701,12 @@ Fold keys encode the heading titles along the section path and the occurrence of
 `folds.ts` holds the pure fold rules (toggle, Alt, accordion, reveal, jump); `reading-folds.ts`
 marks rendered blocks hidden and adds the chevrons, and `editor-folds.ts` maps the same sections onto
 CodeMirror's fold state, so the editor's own rules unfold a range the cursor enters. The panel keeps
-fold keys per window in `fold-store.ts` over `notes_folds`; a post-it reaches only its own note's
-through `float_folds` and `float_set_folds`, which resolve the path from the window's registration.
-Keys whose heading is gone are dropped when a view loads them.
+fold keys per window in `fold-store.ts` over `notes_folds`, bound to the folder choice (`issued`):
+a switch empties the cache and refuses older reads and writes, and nothing is written for a note
+before its stored set was read. A post-it reaches only its own note's through `float_folds` and
+`float_set_folds`, which confirm under `SAVING` that the window still shows the note it named.
+Keys whose heading is gone are dropped when a view loads them; an edit that moves an editor fold
+off its heading puts it back on that section.
 
 The Markdown extensions recognize highlights, fold markers on callouts and dollar-delimited TeX.
 Reading loads Temml on demand and builds detached MathML with trust disabled. The reader accepts

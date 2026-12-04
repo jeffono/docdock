@@ -3951,20 +3951,29 @@ fn floating_note_in(real: &Path, path: &str) -> Result<Option<OpenNote>, Error> 
 }
 /// The folded headings of a post-it's note, only in the notes folder `identity` while it is still
 /// the configured one.
+/// The folded headings of a post-it's note, only in the notes folder `identity` while it is still
+/// the configured one, at the path `current_path` names under `SAVING` (as `floating_save`).
 pub fn floating_folds(
     app: &AppHandle,
     identity: &FolderIdentity,
-    path: &str,
+    current_path: impl FnOnce() -> Result<String, Error>,
 ) -> Result<Vec<String>, Error> {
-    folds::get_in(&root_matching(&config(app)?, identity)?.real()?, path)
+    folds::get_in(
+        &root_matching(&config(app)?, identity)?.real()?,
+        current_path,
+    )
 }
 pub fn floating_set_folds(
     app: &AppHandle,
     identity: &FolderIdentity,
-    path: &str,
+    current_path: impl FnOnce() -> Result<String, Error>,
     keys: Vec<String>,
 ) -> Result<(), Error> {
-    folds::set_in(&root_matching(&config(app)?, identity)?.real()?, path, keys)
+    folds::set_in(
+        &root_matching(&config(app)?, identity)?.real()?,
+        current_path,
+        keys,
+    )
 }
 /// Saves the note a post-it edits, as `write_note_in` does, only into the notes folder `identity`
 /// while it is still the configured one, at the path `current_path` names under `SAVING`, which may

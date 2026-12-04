@@ -1025,8 +1025,9 @@ export const spellingSuggest = (word: string) => invoke<string[]>("spelling_sugg
 export const spellingAdd = (word: string) => invoke<void>("spelling_add", { word });
 
 export const notesCollapsedGroups = () => invoke<string[]>("notes_collapsed_groups");
-export const notesFolds = (path: string) => invoke<string[]>("notes_folds", { path });
-export const notesSetFolds = (path: string, keys: string[]) =>
-  invoke<void>("notes_set_folds", { path, keys });
+export const notesFolds = (chosen: number, path: string) =>
+  invoke<string[]>("notes_folds", { chosen, path });
+export const notesSetFolds = (chosen: number, path: string, keys: string[]) =>
+  invoke<void>("notes_set_folds", { chosen, path, keys });
 export const notesSetGroupCollapsed = (chosen: number, key: string, collapsed: boolean) =>
   invoke<string[]>("notes_set_group_collapsed", { chosen, key, collapsed });

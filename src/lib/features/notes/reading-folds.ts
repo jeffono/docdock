@@ -1,6 +1,6 @@
 // Section folding in a rendered note (expanded card, post-it): a chevron in each foldable heading's
 // left gutter and the blocks a fold hides. The rules live in `folds.ts`; this only marks the DOM.
-import { foldable, hidden } from "./folds";
+import { foldable, outerFolds } from "./folds";
 import { builtFrom, sourceRange } from "./render";
 import type { Section } from "./sections";
 
@@ -28,13 +28,22 @@ export function markFolds(
   folded: ReadonlySet<string>,
   labels: { fold: string; unfold: string },
 ) {
-  const byStart = new Map(sections.map((s) => [s.from, s]));
+  // Blocks and sections both come in document order: one pass pairs them, so a long note costs
+  // its length, not its length times its headings.
+  const hiding = outerFolds(sections, folded);
+  let fold = 0;
+  let next = 0;
   for (const block of body.children) {
     const start = blockStart(block);
     if (start === undefined) continue;
-    block.classList.toggle("fold-hidden", hidden(sections, folded, start));
+    while (fold < hiding.length && hiding[fold].to < start) fold++;
+    const hide = fold < hiding.length && start > hiding[fold].headingTo;
+    block.classList.toggle("fold-hidden", hide);
     if (!HEADING.test(block.tagName)) continue;
-    const section = byStart.get(start);
+    // An indented heading's block starts at its marker, after the line start the section counts from.
+    while (next < sections.length && sections[next].headingTo < start) next++;
+    const candidate = sections[next];
+    const section = candidate && candidate.from <= start ? candidate : undefined;
     if (section) (block as HTMLElement).dataset.section = section.key;
     let button = block.querySelector<HTMLButtonElement>(":scope > .fold-toggle");
     if (!section || !foldable(section)) {
