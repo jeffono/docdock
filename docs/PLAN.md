@@ -6,6 +6,9 @@ git history (`git log --merges`) and releases in the tags.
 
 ## In progress
 
+- Stage 1 (section folding and navigation rail) is on branch `section-folding`, awaiting screenshot
+  approval and the cross-provider review.
+
 ## Next
 
 Long notes, then appearance, in this order.

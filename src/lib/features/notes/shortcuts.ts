@@ -58,5 +58,6 @@ export const editorShortcuts: { key: string; description: MessageKey; level?: nu
   { key: "Ctrl+F / Ctrl+H", description: "shortcut.noteFind" },
   { key: "F3 / Shift+F3", description: "shortcut.noteNext" },
   { key: "Ctrl+D", description: "shortcut.occurrence" },
+  { key: "Ctrl+Shift+[ / Ctrl+Shift+]", description: "shortcut.foldSection" },
   { key: "Alt+click", description: "shortcut.cursor" },
 ];

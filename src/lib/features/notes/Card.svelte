@@ -167,14 +167,27 @@ $effect(() => {
   const measure = () => {
     const header = root.querySelector<HTMLElement>(":scope > header");
     const bottom = header?.getBoundingClientRect().bottom ?? 0;
-    // Jumps land below the header and this line.
+    // Jumps land below the header and this line, and a heading there is the current one.
     root.style.setProperty("--card-stuck-top", `${header?.offsetHeight ?? 0}px`);
-    const key = currentHeading(element, bottom + 1);
-    stuck = key === undefined ? undefined : list.find((s) => s.key === key);
+    const first = element.querySelector<HTMLElement>(":scope > [data-section]");
+    const margin = first ? Number.parseFloat(getComputedStyle(first).scrollMarginTop) : 0;
+    const key = currentHeading(element, bottom + margin - (header?.offsetHeight ?? 0) + 1);
+    // A current heading still in sight below the header needs no line repeating it.
+    const shown = key !== undefined && headingOf(element, key);
+    stuck =
+      shown && shown.getBoundingClientRect().top < bottom
+        ? list.find((s) => s.key === key)
+        : undefined;
   };
   measure();
+  // Rendering and folding move the headings too.
+  const observer = new ResizeObserver(measure);
+  observer.observe(element);
   document.addEventListener("scroll", measure, { capture: true, passive: true });
-  return () => document.removeEventListener("scroll", measure, { capture: true });
+  return () => {
+    observer.disconnect();
+    document.removeEventListener("scroll", measure, { capture: true });
+  };
 });
 function jumpTo(section: Section) {
   setFolds(openTo(noteSections, folds, section.key));
@@ -812,7 +825,11 @@ function middleClickFloats(event: MouseEvent): boolean {
   }
 
   .body :global(:is(h1, h2, h3, h4, h5, h6)) {
-    scroll-margin-top: calc(var(--card-stuck-top, 0px) + var(--space-2));
+    /* The header, the stuck line (its padding, one small line and its border) and a gap. */
+    scroll-margin-top: calc(
+      var(--card-stuck-top, 0px) + 2 * var(--space-1) + var(--font-size-sm) * var(--line-height) +
+        1px + var(--space-2)
+    );
   }
 
   :global(.menu) .heading-item.level-2 {

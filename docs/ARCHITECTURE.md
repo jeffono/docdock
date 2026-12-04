@@ -698,6 +698,12 @@ demand (`code-colors.ts`) for both views.
 `notes/sections.ts` derives folding and navigation ranges from the shared parser's top-level
 headings and thematic breaks. Ranges index the original note string, including mixed line endings.
 Fold keys encode the heading titles along the section path and the occurrence of that path.
+`folds.ts` holds the pure fold rules (toggle, Alt, accordion, reveal, jump); `reading-folds.ts`
+marks rendered blocks hidden and adds the chevrons, and `editor-folds.ts` maps the same sections onto
+CodeMirror's fold state, so the editor's own rules unfold a range the cursor enters. The panel keeps
+fold keys per window in `fold-store.ts` over `notes_folds`; a post-it reaches only its own note's
+through `float_folds` and `float_set_folds`, which resolve the path from the window's registration.
+Keys whose heading is gone are dropped when a view loads them.
 
 The Markdown extensions recognize highlights, fold markers on callouts and dollar-delimited TeX.
 Reading loads Temml on demand and builds detached MathML with trust disabled. The reader accepts
