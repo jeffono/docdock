@@ -431,13 +431,15 @@ fn collect_renames(
         _ => None,
     };
     if let Some((old, new)) = pair {
-        // Once for the renamed folder: the stored keys of its descendants move with it.
-        if new.is_dir() && shown_rename(root, &old, &new) {
-            crate::notes::rename_collapsed_folder(
-                root,
-                &crate::notes::relative(root, &old),
-                &crate::notes::relative(root, &new),
-            );
+        if shown_rename(root, &old, &new) {
+            let from = crate::notes::relative(root, &old);
+            let to = crate::notes::relative(root, &new);
+            if new.is_dir() {
+                crate::notes::rename_collapsed_folder(root, &from, &to);
+                crate::notes::folds::rename_folder(root, &from, &to);
+            } else if crate::notes::markdown(&old) && crate::notes::markdown(&new) {
+                crate::notes::folds::rename_note(root, &from, &to);
+            }
         }
         rename_paths(root, &old, &new, changes);
     }
