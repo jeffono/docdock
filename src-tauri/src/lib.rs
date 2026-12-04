@@ -140,6 +140,8 @@ pub fn run() {
         commands::notes_relative_dates,
         commands::notes_set_relative_dates,
         commands::notes_collapsed_groups,
+        commands::notes_folds,
+        commands::notes_set_folds,
         commands::notes_set_group_collapsed,
         commands::notes_grouping,
         commands::notes_set_grouping,

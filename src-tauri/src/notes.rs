@@ -3,6 +3,7 @@ pub mod archive;
 mod assets;
 pub mod backfill;
 pub mod folder_move;
+pub mod folds;
 pub mod referrers;
 use crate::attachments;
 use crate::dock::{Request, Side};
@@ -2292,8 +2293,8 @@ fn relocate(
     })?;
     Ok(moved)
 }
-/// The file part of `relocate`, under the save lock, leaving pinned items as they are. With `create`,
-/// missing folders above `to` are created inside `root` once the note is known to hold `base`. The
+/// The file part of `relocate`, under the save lock, with a best-effort update of fold state.
+/// With `create`, missing folders above `to` are created inside `root` once the note holds `base`. The
 /// note is held open from its checks to its rename (`hold_moved`), so the file checked is the one
 /// moved. Answers its identity, for the Undo of this move, which passes it as `undo`: only that note
 /// goes back, as the app's saves left it, never another that took its path (`MovedSince`).
@@ -2315,7 +2316,12 @@ fn relocate_file(
     if reserved(root, to) {
         return Err(Error::RenameConflict);
     }
-    let source = resolve(root, from, markdown).map_err(|error| {
+    let resolve_source = || {
+        let canonical = root.canonicalize()?;
+        let source = resolve_below(&canonical, from, markdown)?;
+        Ok((canonical, source))
+    };
+    let (canonical, source) = resolve_source().map_err(|error| {
         if undo.is_some() && !exists(&root.join(from)) {
             Error::MovedSince
         } else {
@@ -2345,6 +2351,15 @@ fn relocate_file(
     }
     if let Some(id) = &note.id {
         remember_moved(id, session);
+    }
+    if let Ok(target) = target.canonicalize()
+        && target.starts_with(&canonical)
+    {
+        folds::rename_note(
+            root,
+            &relative(&canonical, &source),
+            &relative(&canonical, &target),
+        );
     }
     Ok(note.id)
 }
@@ -2662,6 +2677,7 @@ fn delete_folder_in(
         deleted()
             .notes
             .retain(|d| d.root != root || !inside_folder(&d.path, relative));
+        folds::delete_folder(root, relative);
         Removal {
             trash,
             ..Removal::default()
@@ -2876,6 +2892,7 @@ fn delete_note_in(
                 }
             }
         };
+        folds::delete_note(root, &self::relative(&canonical, &target));
         // Of those, the ones no other note references, live or in the trash. Any doubt keeps them all.
         let selection = mine.iter().map(String::as_str).collect();
         let folder_id = read_marker(root).ok().flatten();
@@ -3444,19 +3461,22 @@ fn read_collapsed_groups(root: &Path) -> Result<BTreeSet<String>, Error> {
     read_collapsed_groups_in(&dir)
 }
 fn read_collapsed_groups_in(dir: &Path) -> Result<BTreeSet<String>, Error> {
-    let target = dir.canonicalize()?.join(COLLAPSED_GROUPS_FILE);
-    let mut file = match platform::open_plain_file(&target) {
+    read_derived_json(dir, COLLAPSED_GROUPS_FILE)
+}
+fn read_derived_json<T: serde::de::DeserializeOwned + Default>(
+    dir: &Path,
+    name: &str,
+) -> Result<T, Error> {
+    let target = dir.canonicalize()?.join(name);
+    let file = match platform::open_plain_file(&target) {
         Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
         Err(error) => return Err(error.into()),
     };
     if platform::final_path(&file)? != target {
         return Err(Error::OutsideFolder);
     }
-    too_large(file.metadata()?.len())?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    serde_json::from_slice(&bytes).map_err(Error::unexpected)
+    serde_json::from_slice(&read_note_bytes(file)?).map_err(Error::unexpected)
 }
 fn update_collapsed_groups(
     root: &Path,

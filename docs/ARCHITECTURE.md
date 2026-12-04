@@ -678,8 +678,11 @@ hidden unpinned notes across descendants, and keeps an active editor mounted. Fo
 are navigation keys; section jumps include collapsed groups. `notes.rs` atomically stores the set of
 collapse keys in `.docdock/collapsed-groups.json`, beside pinned `collapsed.json`, under a dedicated
 mutex and the trusted root guard (0009). Folder deletion drops descendant keys; a folder move and
-watcher folder rename pairs remap them, including empty folders. Global settings hold no folder names. The edited card keeps a
-fixed key, so pinning, a `_pinned.md` change or a rename moves it instead of rebuilding the editor.
+watcher folder rename pairs remap them, including empty folders. `.docdock/folds.json` atomically
+stores each note's folded heading keys under its relative path, with the same folder guards. The
+entries follow note and folder renames and moves and are dropped on deletion. Global settings hold no
+folder names. The edited card keeps a fixed key, so pinning, a `_pinned.md` change or a rename moves it
+instead of rebuilding the editor.
 `tauri.conf.json` disables native file-drop interception so HTML drag and drop works.
 
 ### Rendering and editing

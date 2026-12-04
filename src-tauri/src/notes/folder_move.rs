@@ -110,6 +110,7 @@ fn move_folder_in(
         if let Some(id) = &folder.id {
             remember_moved(id, session);
         }
+        folds::rename_folder(root, from, to);
         folder.id
     };
     // Best effort: a lost collapsed state only shows a card open or a group expanded.
