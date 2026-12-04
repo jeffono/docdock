@@ -1062,7 +1062,8 @@ impl Worker {
 }
 
 /// Lets a click-through window take clicks while Alt is held over it (`floats::reveal_step`), and
-/// lets them through again once Alt and any drag it started are released.
+/// lets them through again once Alt and any drag it started are released. A click while revealed
+/// masks Alt's release (`platform::mask_alt_release`).
 fn reveal() {
     let alt = platform::alt_held();
     let button = platform::primary_button_down();
@@ -1076,6 +1077,10 @@ fn reveal() {
             .zip(platform::window_rect(live.raw))
             .is_some_and(|(cursor, rect)| rect.contains(cursor));
         let revealed = floats::reveal_step(live.revealed, alt, over, button);
+        // An Alt+click: releasing Alt afterwards must not open the menu bar of the app in use.
+        if revealed && alt && button {
+            platform::mask_alt_release();
+        }
         if revealed != live.revealed {
             live.revealed = revealed;
             platform::set_click_through(live.raw, !revealed);
@@ -2563,6 +2568,8 @@ pub fn set_opacity(label: &str, opacity: f64) -> Result<(), Error> {
         live.opacity = floats::clamp_opacity(opacity);
         live.changed();
     })?;
+    // An Alt+wheel: releasing Alt afterwards must not open the menu bar of the app in use.
+    platform::mask_alt_release();
     send(Message::Changed(label.to_owned()));
     Ok(())
 }
@@ -2671,9 +2678,7 @@ pub fn natural(label: &str, width: u32, height: u32) -> Result<(), Error> {
 pub fn drag(window: &WebviewWindow) -> Result<(), Error> {
     with_live(window.label(), |_| ())?;
     // An Alt+drag: releasing Alt afterwards must not open the menu bar of the app in use.
-    if platform::alt_held() {
-        platform::mask_alt_release();
-    }
+    platform::mask_alt_release();
     Ok(window.start_dragging()?)
 }
 

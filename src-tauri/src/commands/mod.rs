@@ -1015,7 +1015,13 @@ pub fn float_save_task(
 /// Gives keyboard focus to a reading post-it's task controls, or returns it on Escape.
 #[tauri::command(async)]
 pub fn float_focus_task(window: tauri::WebviewWindow, take: bool) -> Result<bool, Error> {
-    crate::floating::focus_task(window.label(), take)
+    let focused = crate::floating::focus_task(window.label(), take)?;
+    // Activating the window does not always move keyboard focus into the page: after a selection,
+    // no click follows to put it there, and Ctrl+C would reach nothing.
+    if focused && let Err(error) = AsRef::<tauri::Webview>::as_ref(&window).set_focus() {
+        eprintln!("[floating] page not focused: {error}");
+    }
+    Ok(focused)
 }
 /// The post-it answers Rust's request number `request` to finish its edit: it saved, which also
 /// ends the edit, or could not.

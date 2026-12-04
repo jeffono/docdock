@@ -606,8 +606,9 @@ function pointerup(event: PointerEvent) {
   press = null;
   if (!from || event.pointerId !== from.pointer || event.type !== "pointerup") return;
   dragged = Math.hypot(event.clientX - from.x, event.clientY - from.y) >= DRAG_START;
-  if (dragged && edit.mode === "read" && !document.hasFocus() && selectedText())
-    call(() => floatFocusTask(true));
+  // Not gated on `document.hasFocus()`: the page may count as focused after the press while the
+  // window is not; Rust checks the window, and the page's focus, itself.
+  if (dragged && edit.mode === "read" && selectedText()) call(() => floatFocusTask(true));
 }
 
 /** The text selected in the note, if any. */
@@ -736,7 +737,24 @@ function menuToggled(open: boolean) {
   if (editing && document.hasFocus() && !editorCore?.hasFocus()) editorCore?.focus();
 }
 
+/** Ctrl+C or Ctrl+Insert, the keys that copy. */
+const copyKeys = (event: KeyboardEvent) =>
+  event.ctrlKey &&
+  !event.altKey &&
+  !event.shiftKey &&
+  (event.key.toLowerCase() === "c" || event.key === "Insert");
+
 function keydown(event: KeyboardEvent) {
+  // The reading view copies its selection itself, as its Copy item does, rather than rely on the
+  // browser's copy of a selection made while the window had no focus.
+  if (copyKeys(event) && edit.mode === "read") {
+    const text = selectedText();
+    if (text) {
+      event.preventDefault();
+      call(() => floatClipboardWrite(text));
+    }
+    return;
+  }
   if (event.key !== "Escape") return;
   if (opacityOpen) opacityOpen = false;
   else if (!event.defaultPrevented && edit.mode === "read" && document.hasFocus())

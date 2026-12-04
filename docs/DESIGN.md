@@ -748,7 +748,9 @@ writing history to disk.
   place, the image's shorter side at least 96 logical px and the window within the monitor's work
   area. Letting clicks through hides the controls and passes every click to the windows below;
   holding Alt (not AltGr) with the pointer over the window reveals the controls and takes clicks
-  again, also for a drag started meanwhile, until released. "Unlock floating windows" in the tray,
+  again, also for a drag started meanwhile, until released. Releasing Alt after using it on a
+  floating window (a drag, the wheel, a click it revealed) opens no menu in the app in use.
+  "Unlock floating windows" in the tray,
   available while any window lets clicks through, makes all of them take clicks again, and "Close
   all floating windows", available while any is open, closes them all as their own Close would. Windows
   reopen where they were, at their size and opacity, always taking clicks, at the next start or
@@ -777,8 +779,7 @@ writing history to disk.
   button, or moving the pointer off the window dismisses it. The wheel over the controls and
   Alt+wheel anywhere in the window also change opacity. The sheet and its title fade while the
   controls stay opaque. Dragging the title bar, or Alt+drag anywhere but its buttons, resize strips
-  and menus (also while editing), moves the window; releasing Alt then opens no menu in the app in
-  use. Dragging over the note selects its text, which stays in the app in use until a selection
+  and menus (also while editing), moves the window. Dragging over the note selects its text, which stays in the app in use until a selection
   dragged out gives the post-it keyboard focus, so Ctrl+C copies it, kept out of clipboard history
   as in the panel; Escape gives focus back. Images, links and selected text do not drag out. Its
   edges and corners resize it freely, keeping each side of the sheet at least 96 logical px. A
