@@ -9,7 +9,7 @@ import { clipboardWrite, spellingAdd, spellingCheck, spellingSuggest } from "../
 import Menu from "../../ui/Menu.svelte";
 import contentCssUrl from "./content.css?url";
 import { type Counts, countSelection, countText, noteBodyStart } from "./count";
-import { editorExtensions, editorState } from "./editor";
+import { editorExtensions, editorState, restoreEditorState } from "./editor";
 import cssUrl from "./editor.css?url";
 import { editorLinkAt, editorLinkClick } from "./editor-links";
 import { linkAction, linkMenuKey } from "./link-actions";
@@ -22,6 +22,7 @@ import { loadSpelling, spellingOn } from "./spelling-store";
 
 let {
   initialText,
+  initialState,
   label,
   path = null,
   frontmatter = true,
@@ -47,6 +48,7 @@ let {
   onready,
 }: {
   initialText: string;
+  initialState?: EditorState;
   label: string;
   path?: string | null;
   frontmatter?: boolean;
@@ -83,7 +85,7 @@ let {
 
 let host: HTMLDivElement;
 let view: EditorView | undefined;
-let raw = untrack(() => initialText);
+let raw = untrack(() => initialState?.field(rawText) ?? initialText);
 let total = $state<Counts | null>(null);
 let selected = $state<Counts | null>(null);
 let pendingSelection: Counts | null = null;
@@ -365,7 +367,14 @@ onMount(() => {
     ),
   );
   root.append(contentCss, css);
-  view = new EditorView({ root, parent: root, state: editorState(raw, extensions()) });
+  const remembered = untrack(() => initialState);
+  view = new EditorView({
+    root,
+    parent: root,
+    state: remembered
+      ? restoreEditorState(remembered, extensions())
+      : editorState(raw, extensions()),
+  });
   bodyStart = untrack(() => frontmatter) ? noteBodyStart(view.state.doc) : 0;
   total = countText(view.state.sliceDoc(bodyStart));
   onready?.(view, styled);

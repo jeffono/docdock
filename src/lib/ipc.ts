@@ -969,10 +969,17 @@ export const scratchpadFolder = () => invoke<ScratchpadFolder | null>("scratchpa
 export const scratchpadTrust = (space: string) =>
   invoke<ScratchpadFolder | null>("scratchpad_trust", { space });
 /** The Scratchpad's text and the folder it was read from, which its saves name. */
-export const scratchpadOpen = () => invoke<OpenNote & { folder: string }>("scratchpad_open");
+export const scratchpadOpen = (pad: number) =>
+  invoke<OpenNote & { folder: string }>("scratchpad_open", { pad });
+
+export const scratchpadContents = () =>
+  invoke<{ folder: string; contents: boolean[] }>("scratchpad_contents");
+
+export const scratchpadSelected = () => invoke<number>("scratchpad_selected");
+export const scratchpadSelect = (pad: number) => invoke<void>("scratchpad_select", { pad });
 /** `folder`: the primary space's folder the text was read from; refused once the primary is elsewhere. */
-export const scratchpadSave = (folder: string, content: string, base: string) =>
-  invoke<SaveResult>("scratchpad_save", { folder, content, base });
+export const scratchpadSave = (pad: number, folder: string, content: string, base: string) =>
+  invoke<SaveResult>("scratchpad_save", { pad, folder, content, base });
 export const onScratchpadChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("scratchpad-changed", () => handler());
 

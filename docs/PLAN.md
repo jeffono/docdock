@@ -6,6 +6,11 @@ git history (`git log --merges`) and releases in the tags.
 
 ## In progress
 
+- Five fixed Scratchpads (advanced, S): implemented on `multiple-scratchpads`; cross-provider review
+  fixes are implemented, including per-pad undo history and deferred sync. Awaiting follow-up diff
+  review and manual UI verification with a screenshot; `pnpm check` passes. The implementation
+  environment has no initialized Computer Use runtime.
+
 ## Next
 
 ## Later

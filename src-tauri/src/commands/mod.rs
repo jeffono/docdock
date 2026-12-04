@@ -1319,17 +1319,30 @@ pub fn scratchpad_trust(
     crate::notes::scratchpad_trust(&app, &space)
 }
 #[tauri::command(async)]
-pub fn scratchpad_open(app: AppHandle) -> Result<crate::notes::ScratchpadNote, Error> {
-    crate::notes::scratchpad_open(&app)
+pub fn scratchpad_open(app: AppHandle, pad: u8) -> Result<crate::notes::ScratchpadNote, Error> {
+    crate::notes::scratchpad_open(&app, pad)
+}
+#[tauri::command(async)]
+pub fn scratchpad_contents(app: AppHandle) -> Result<crate::notes::ScratchpadContents, Error> {
+    crate::notes::scratchpad_contents(&app)
+}
+#[tauri::command(async)]
+pub fn scratchpad_selected(app: AppHandle) -> u8 {
+    crate::notes::scratchpad_selected(&app)
+}
+#[tauri::command(async)]
+pub fn scratchpad_select(app: AppHandle, pad: u8) -> Result<(), Error> {
+    crate::notes::scratchpad_select(&app, pad)
 }
 #[tauri::command(async)]
 pub fn scratchpad_save(
     app: AppHandle,
+    pad: u8,
     folder: String,
     content: String,
     base: String,
 ) -> Result<crate::notes::Saved, Error> {
-    crate::notes::scratchpad_save(&app, &folder, &content, &base)
+    crate::notes::scratchpad_save(&app, pad, &folder, &content, &base)
 }
 #[tauri::command]
 pub fn spelling_enabled(app: AppHandle) -> Result<bool, Error> {

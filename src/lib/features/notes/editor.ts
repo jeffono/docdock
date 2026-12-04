@@ -18,7 +18,7 @@ import {
 } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { searchPanelOpen } from "@codemirror/search";
-import { type ChangeSet, EditorState } from "@codemirror/state";
+import { type ChangeSet, EditorState, type Extension, StateEffect } from "@codemirror/state";
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from "@codemirror/view";
 import { panelColumns } from "../../ui/place";
 import { taskCompletion, taskDetails } from "../tasks/editor-completion";
@@ -170,4 +170,9 @@ export function editorExtensions(
 
 export function editorState(text: string, extensions: ReturnType<typeof editorExtensions>) {
   return EditorState.create({ doc: text, extensions });
+}
+
+/** Keep history and selection, replacing callbacks and compartments owned by the previous view. */
+export function restoreEditorState(state: EditorState, extensions: Extension): EditorState {
+  return state.update({ effects: StateEffect.reconfigure.of(extensions) }).state;
 }

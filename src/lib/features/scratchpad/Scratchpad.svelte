@@ -1,5 +1,7 @@
 <script lang="ts">
+import type { EditorState } from "@codemirror/state";
 import { onMount, tick } from "svelte";
+import { on } from "svelte/events";
 import { errorText, type MessageKey, t } from "../../i18n";
 import {
   clipboardWrite,
@@ -9,15 +11,18 @@ import {
   openExternal,
   panelClose,
   type ScratchpadFolder,
+  scratchpadContents,
   scratchpadFolder,
   scratchpadOpen,
   scratchpadSave,
+  scratchpadSelect,
+  scratchpadSelected,
   scratchpadTrust,
 } from "../../ipc";
 import Button from "../../ui/Button.svelte";
 import Icon from "../../ui/Icon.svelte";
 import Menu from "../../ui/Menu.svelte";
-import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
+import { type Autosave, type AutosaveState } from "../notes/autosave";
 import { type FolderGone, folderNotice } from "../notes/folder-state";
 import { systemLink } from "../notes/link-actions";
 import MarkdownEditor from "../notes/MarkdownEditor.svelte";
@@ -25,6 +30,7 @@ import { spaces } from "../notes/spaces-store";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { appendDraftEdit } from "./draft";
 import { scratchpadSyncAction } from "./folder-sync";
+import { createPadSession, type PadSession, switchPadAfterFlush } from "./session";
 
 let {
   active = false,
@@ -50,8 +56,16 @@ const primaryName = $derived(
   $spaces.spaces.find((space) => space.id === folder?.space)?.name ?? "",
 );
 let opened = $state<OpenNote | null>(null);
+const pads = [1, 2, 3, 4, 5];
+let selectedPad = $state(1);
+let contents = $state<boolean[]>(pads.map(() => false));
 let raw = $state("");
-let version = "";
+let session: PadSession | null = null;
+const editorStates = new Map<number, { version: string; folder: string; state: EditorState }>();
+let initialState = $state.raw<EditorState>();
+let selectionError = $state("");
+let selectionReady = false;
+let syncAfterUnlock = false;
 let status = $state<AutosaveState>("saved");
 let error = $state("");
 let resolving = $state(false);
@@ -80,7 +94,7 @@ let generation = 0;
 let revision = 0;
 
 function dirty(): boolean {
-  return saving?.unsaved() !== null;
+  return saving !== null && saving.unsaved() !== null;
 }
 
 function failure(cause: unknown): string {
@@ -132,7 +146,9 @@ function clearState() {
   saving = null;
   opened = null;
   raw = "";
-  version = "";
+  session = null;
+  initialState = undefined;
+  selectionError = "";
   status = "saved";
   error = "";
   updated = false;
@@ -142,36 +158,102 @@ function clearState() {
   closeLinkMenu();
 }
 
-/** The folder the autosave's text was read from (`setupAutosave`). */
-let savingFrom = "";
-/** `from`: the folder the text was read from, the only one its saves go to. */
+/** Each autosave binds its pad, folder and evolving disk version for its whole lifetime. */
 function setupAutosave(baseVersion: string, from: string) {
   saving?.stop();
-  savingFrom = from;
-  version = baseVersion;
   status = "saved";
   error = "";
-  saving = createAutosave({
-    version: baseVersion,
-    save: async (text, base) => {
-      const result = await scratchpadSave(from, text, base);
-      if (result.status === "saved") version = result.version;
-      return result;
-    },
-    onState: (next, cause) => {
-      revision++;
-      status = next;
-      if (next === "saved") folderGone = null;
-      error = cause ? failure(cause) : "";
-    },
+  session = createPadSession(selectedPad, from, baseVersion, scratchpadSave, (next, cause) => {
+    revision++;
+    status = next;
+    if (next === "saved") folderGone = null;
+    error = cause ? failure(cause) : "";
   });
+  saving = session.saving;
 }
 
 /** The latest load while it is under way: the editor takes no edits until it completed; older ones
  * that never answer do not hold it. */
 let loading = $state(0);
 function locked() {
-  return promoting || folderSwitching || loading !== 0;
+  return busy() || folderSwitching;
+}
+/** What defers a sync. A folder switch does not: its reload is the sync that brings the new text in. */
+function busy() {
+  return promoting || resolving || loading !== 0;
+}
+
+async function refreshContents() {
+  const current = generation;
+  try {
+    const result = await scratchpadContents();
+    if (current === generation && result.folder === folder?.path) contents = result.contents;
+  } catch {
+    // Indicators are best-effort; they must never block opening or saving the current draft.
+  }
+}
+
+async function switchPad(pad: number) {
+  if (
+    pad === selectedPad ||
+    locked() ||
+    !opened ||
+    folderGone ||
+    status === "conflict" ||
+    status === "error"
+  )
+    return;
+  const current = ++generation;
+  loading = current;
+  closeLinkMenu();
+  try {
+    // The old autosave keeps its pad and base until all pending writes finish. A failure leaves
+    // the old editor (including its undo history) in place, with the existing save notice.
+    const note = await switchPadAfterFlush(
+      session,
+      pad,
+      scratchpadOpen,
+      () => current === generation,
+    );
+    if (!note) return;
+    const state = editorCore?.getView()?.state;
+    if (state && session)
+      editorStates.set(session.pad, {
+        state,
+        version: session.version,
+        folder: session.folder,
+      });
+    if (note.folder !== folder?.path) editorStates.clear();
+    const remembered = editorStates.get(pad);
+    contents[selectedPad - 1] = Boolean(raw.trim());
+    clearState();
+    selectedPad = pad;
+    opened = note;
+    raw = note.text;
+    setupAutosave(note.version, note.folder);
+    initialState =
+      remembered?.version === note.version && remembered.folder === note.folder
+        ? remembered.state
+        : undefined;
+    try {
+      await scratchpadSelect(pad);
+    } catch (e) {
+      selectionError = errorText(e);
+    }
+    if (note.folder !== folder?.path) scheduleReload();
+    else void refreshContents();
+  } catch (e) {
+    if (current === generation) error = failure(e);
+  } finally {
+    if (loading === current) loading = 0;
+    reloadAfterUnlock();
+    await tick();
+    if (active && current === generation) editorCore?.focus();
+  }
+}
+
+function stepPad(direction: number) {
+  void switchPad(((selectedPad - 1 + direction + pads.length) % pads.length) + 1);
 }
 /**
  * Shows the Scratchpad of `value`. Unsaved text is never cleared: it is saved first, to the folder it
@@ -185,19 +267,30 @@ async function loadFolder(value: ScratchpadFolder | null) {
     if (pending && (await pending.flush()) !== "saved") return;
     if (current !== generation) return;
     folder = value;
+    editorStates.clear();
     clearState();
+    contents = pads.map(() => false);
     if (value?.state !== "available") return;
-    const note = await scratchpadOpen();
+    const note = await scratchpadOpen(selectedPad);
     if (current !== generation) return;
     opened = note;
     raw = note.text;
     setupAutosave(note.version, note.folder);
     // The primary changed between the two reads: read the folder again, so both agree.
     if (note.folder !== value.path) scheduleReload();
+    else void refreshContents();
   } catch (e) {
     if (current === generation) error = failure(e);
   } finally {
     if (loading === current) loading = 0;
+    reloadAfterUnlock();
+  }
+}
+
+function reloadAfterUnlock() {
+  if (!locked() && syncAfterUnlock) {
+    syncAfterUnlock = false;
+    scheduleReload();
   }
 }
 
@@ -224,6 +317,10 @@ function scheduleReload() {
 }
 
 async function syncWithDisk() {
+  if (!selectionReady || busy()) {
+    syncAfterUnlock = true;
+    return;
+  }
   const current = generation;
   const editRevision = revision;
   const stale = () => {
@@ -231,6 +328,10 @@ async function syncWithDisk() {
     return current !== generation;
   };
   const value = await scratchpadFolder();
+  if (busy()) {
+    syncAfterUnlock = true;
+    return;
+  }
   if (stale()) return;
   switch (scratchpadSyncAction(folder, folderGone, value, opened !== null, dirty())) {
     case "switch":
@@ -262,8 +363,17 @@ async function syncWithDisk() {
     await loadFolder(value);
     return;
   }
-  if (dirty() || resolving || promoting || status !== "saved") return;
-  const note = await scratchpadOpen();
+  void refreshContents();
+  if (locked()) {
+    syncAfterUnlock = true;
+    return;
+  }
+  if (stale() || dirty() || status !== "saved") return;
+  const note = await scratchpadOpen(selectedPad);
+  if (locked()) {
+    syncAfterUnlock = true;
+    return;
+  }
   if (
     stale() ||
     editRevision !== revision ||
@@ -274,7 +384,7 @@ async function syncWithDisk() {
   )
     return;
   // Another folder with the same text, as after a primary change back and forth, rebinds the saves.
-  if (note.version !== version || note.folder !== savingFrom) {
+  if (note.version !== session?.version || note.folder !== session?.folder) {
     const changed = note.text !== raw;
     revision++;
     setupAutosave(note.version, note.folder);
@@ -288,7 +398,7 @@ async function resolve(keep: boolean) {
   if (resolving || promoting || !opened) return;
   resolving = true;
   try {
-    const disk = await scratchpadOpen();
+    const disk = await scratchpadOpen(selectedPad);
     if (keep) {
       saving?.stop();
       setupAutosave(disk.version, disk.folder);
@@ -305,6 +415,7 @@ async function resolve(keep: boolean) {
     error = failure(e);
   } finally {
     resolving = false;
+    reloadAfterUnlock();
   }
 }
 
@@ -373,12 +484,12 @@ async function copyAll() {
 }
 
 function clearDraft() {
-  if (!opened || resolving || promoting || folderSwitching) return;
+  if (!opened || locked()) return;
   editorCore?.clear();
 }
 
 async function promote() {
-  if (!opened || !raw.trim() || resolving || promoting || folderSwitching || folderGone) return;
+  if (!opened || !raw.trim() || locked() || folderGone) return;
   const content = raw;
   promoting = true;
   editorCore?.setReadOnly(true);
@@ -395,6 +506,7 @@ async function promote() {
   } finally {
     promoting = false;
     editorCore?.setReadOnly(locked());
+    reloadAfterUnlock();
   }
 }
 
@@ -451,7 +563,7 @@ export async function prepareExit(): Promise<boolean> {
 }
 
 export async function prepareFolderSwitch(): Promise<boolean> {
-  if (promoting || resolving) {
+  if (promoting || resolving || folderSwitching) {
     error = t("scratchpad.exitBusy");
     return false;
   }
@@ -460,8 +572,7 @@ export async function prepareFolderSwitch(): Promise<boolean> {
   if (!opened) return true;
   const saved = (await flush()) === "saved";
   if (!saved) {
-    folderSwitching = false;
-    editorCore?.setReadOnly(locked());
+    finishFolderSwitch();
   }
   return saved;
 }
@@ -469,6 +580,7 @@ export async function prepareFolderSwitch(): Promise<boolean> {
 export function finishFolderSwitch() {
   folderSwitching = false;
   editorCore?.setReadOnly(locked());
+  reloadAfterUnlock();
 }
 
 export async function reloadFolder() {
@@ -477,7 +589,7 @@ export async function reloadFolder() {
 }
 
 export function appendText(addition: string): string | undefined {
-  if (resolving || promoting || folderSwitching) return t("scratchpad.exitBusy");
+  if (locked()) return t("scratchpad.exitBusy");
   if (folderGone) return t(goneText[folderGone]);
   if (!opened)
     return t(
@@ -508,12 +620,17 @@ onMount(() => {
   });
   // Only if no later read replaced what is shown meanwhile, as after a primary change.
   const first = generation;
-  void scratchpadFolder()
-    .then((value) => {
+  void Promise.all([scratchpadFolder(), scratchpadSelected()])
+    .then(([value, pad]) => {
+      selectedPad = pad;
+      selectionReady = true;
       if (first === generation) return loadFolder(value);
+      scheduleReload();
     })
     .catch((e) => {
+      selectionReady = true;
       error = errorText(e);
+      reloadAfterUnlock();
     });
   return () => {
     clearTimeout(copyTimer);
@@ -525,6 +642,15 @@ onMount(() => {
 </script>
 
 <svelte:window
+  onkeydowncapture={(event) => {
+    if (active && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
+      !event.isComposing && (event.key === "PageUp" || event.key === "PageDown") &&
+      !document.querySelector("dialog[open], [popover]:popover-open")) {
+      event.preventDefault();
+      event.stopPropagation();
+      stepPad(event.key === "PageUp" ? -1 : 1);
+    }
+  }}
   onkeydown={(event) => {
     if (
       active &&
@@ -557,11 +683,11 @@ onMount(() => {
         <Icon name={copied ? "check" : "copy"} />
         <span>{t(copied ? "scratchpad.copied" : "scratchpad.copyAll")}</span>
       </button>
-      <button type="button" class="action" disabled={raw.length === 0 || resolving || promoting || folderSwitching} onclick={clearDraft}>
+      <button type="button" class="action" disabled={raw.length === 0 || locked()} onclick={clearDraft}>
         <Icon name="eraser" />
         <span>{t("scratchpad.clear")}</span>
       </button>
-      <button type="button" class="action" disabled={!raw.trim() || resolving || promoting || folderSwitching || folderGone !== null} onclick={promote}>
+      <button type="button" class="action" disabled={!raw.trim() || locked() || folderGone !== null} onclick={promote}>
         <Icon name="filePlus" />
         <span>{t("scratchpad.promote")}</span>
       </button>
@@ -605,10 +731,12 @@ onMount(() => {
           {/if}
         </div>
       {/if}
+      {#key opened}
       <MarkdownEditor
         bind:this={editorCore}
         initialText={opened.text}
-        label={t("scratchpad.label")}
+        {initialState}
+        label={t("scratchpad.pad", { number: selectedPad })}
         placeholder={t("scratchpad.placeholder")}
         path={null}
         frontmatter={false}
@@ -629,6 +757,24 @@ onMount(() => {
           error = errorText(e);
         }}
       />
+      {/key}
+    </div>
+    {#if selectionError}<p class="error" role="alert">{selectionError}</p>{/if}
+    <div class="pads" role="group" aria-label={t("scratchpad.label")}
+      {@attach (element) => on(element, "wheel", (event) => {
+        if (event.deltaY === 0) return;
+        event.preventDefault();
+        stepPad(event.deltaY > 0 ? 1 : -1);
+      }, { passive: false })}>
+      {#each pads as pad}
+        <button type="button" class="pad" class:current={pad === selectedPad}
+          class:filled={pad === selectedPad ? Boolean(raw.trim()) : contents[pad - 1]}
+          aria-label={t("scratchpad.pad", { number: pad })}
+          title={status === "conflict" || status === "error" ? t("scratchpad.switchBlocked") : t("scratchpad.pad", { number: pad })}
+          aria-current={pad === selectedPad ? "true" : undefined}
+          disabled={locked() || folderGone !== null || status === "conflict" || status === "error"}
+          onclick={() => void switchPad(pad)}><span></span>{#if pad === selectedPad}<i class="tail" aria-hidden="true"><i></i></i>{/if}</button>
+      {/each}
     </div>
   {:else if ready}
     {#if error}<p class="error standalone" role="alert">{error}</p>{/if}
@@ -753,7 +899,7 @@ onMount(() => {
     flex: 1;
     flex-direction: column;
     min-height: 0;
-    margin: 0 var(--panel-inset-right) var(--space-3) var(--panel-inset-left);
+    margin: 0 var(--panel-inset-right) 0 var(--panel-inset-left);
     border: 1px solid var(--color-line);
     border-radius: var(--radius-sm);
     background: var(--color-surface);
@@ -761,6 +907,80 @@ onMount(() => {
     --editor-pad-right: var(--space-3);
     --editor-pad-bottom: var(--space-3);
     --editor-pad-left: var(--space-3);
+  }
+
+  .pads {
+    display: flex;
+    flex: none;
+    justify-content: center;
+    padding: var(--space-1) var(--panel-inset-right) var(--space-1) var(--panel-inset-left);
+  }
+
+  /* Narrow buttons keep the dots close; the full height stays easy to click. */
+  .pad {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: var(--space-4);
+    height: var(--size-control);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-muted);
+  }
+
+  .pad:hover:not(:disabled) {
+    color: var(--color-fg);
+  }
+
+  .pad span {
+    box-sizing: border-box;
+    width: var(--space-2);
+    height: var(--space-2);
+    border: 1px solid currentColor;
+    border-radius: var(--radius-full);
+  }
+
+  .pad.filled span {
+    background: currentColor;
+  }
+
+  .pad.current {
+    color: var(--color-accent);
+  }
+
+  .pad.current span {
+    width: var(--space-3);
+    height: var(--space-3);
+  }
+
+  /*
+   * A speech bubble's tail from the editor card down toward the current dot: a square turned 45°,
+   * in the card's colors, its upper half clipped away so it opens the card's bottom border.
+   */
+  .tail {
+    position: absolute;
+    z-index: 1;
+    top: calc(-1 * var(--space-1) - 1px);
+    left: 50%;
+    width: calc(var(--space-3) * 1.5);
+    height: var(--space-3);
+    overflow: hidden;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+
+  .tail i {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    box-sizing: border-box;
+    width: var(--space-3);
+    height: var(--space-3);
+    border-right: 1px solid var(--color-line);
+    border-bottom: 1px solid var(--color-line);
+    background: var(--color-surface);
+    transform: translate(-50%, -50%) rotate(45deg);
   }
 
   .empty {

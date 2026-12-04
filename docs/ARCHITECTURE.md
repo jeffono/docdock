@@ -399,8 +399,8 @@ at the first or the active space.
   The editor takes edits only once the latest load completed, and a load never clears unsaved
   text: it saves it first to the folder it was read from, or keeps it with its notice.
 - A primary change sets `primary_space_id` and moves the space first in the order: each folder
-  keeps its own `.docdock/scratchpad.md`, none moved or overwritten. The UI saves the Scratchpad
-  first and asks when either space may hold one (`spaces_has_scratchpad`, null when it cannot tell,
+  keeps its own five Scratchpad files, none moved or overwritten. The UI saves the current Scratchpad
+  first and asks when either space may hold any of them (`spaces_has_scratchpad`, null when it cannot tell,
   which the question names as unavailable).
 - Removing a space only forgets it; the active and primary spaces are refused (`spaceInUse`), as is
   adding a folder that is already a space, or a copy carrying another space's marker id
@@ -474,11 +474,25 @@ actions use a fresh dry-run count before confirmation, then display the write re
   dates use filesystem creation time, falling back to modification time, supplied with `OpenNote`
   for both editors. A floating edit receives the preference in its lease grant, without extending
   its IPC permissions. A blur flush cannot complete a later guarded leave.
-- **Scratchpad** (`features/scratchpad/Scratchpad.svelte`): backed by `.docdock/scratchpad.md`
-  inside the primary space's folder (`scratchpad_open`, `scratchpad_save`; see "Spaces"), sharing `ReplaceFileW` conflict
+- **Scratchpad** (`features/scratchpad/Scratchpad.svelte`): five fixed pads inside the primary
+  space's folder. Pad 1 keeps `.docdock/scratchpad.md`; pads 2–5 use `scratchpad-2.md` through
+  `scratchpad-5.md` in the same directory. `scratchpad_open` and `scratchpad_save` validate the
+  numeric pad index (1–5) in Rust; no draft filename comes from the UI (see "Spaces"). All share `ReplaceFileW` conflict
   handling, vault protection (`0009`: missing files create nothing until non-empty content is
   written) and the exit gate. `watch.rs` emits `scratchpad-changed` without triggering a note
   relist, while external edits reload a clean Scratchpad as `Updated from disk`.
+  `scratchpad_contents` returns five content flags with the folder identity, using the same protected
+  reads; whitespace-only and missing files count as empty, while unreadable files count as content.
+  Indicator refreshes are best-effort and never block the current pad's load or reload. The selected
+  pad's dot follows live text.
+  Switching locks editing and flushes the old autosave before opening the next pad; a failed flush
+  retains the old text and undo history. Each autosave captures its pad, folder and base, and each
+  pad's CodeMirror state (including history and selection) is cached in memory with its saved disk
+  version. Returning restores that state only if the folder and disk version still match, with fresh
+  view callbacks and compartments; otherwise it opens from disk. Folder changes and restarts clear
+  the cache. Watcher events during a load or folder switch defer one reload until unlocked. The last
+  selected index is a per-user `settings.json` preference (`selected_scratchpad`, via `scratchpad_selected` / `scratchpad_select`), defaulting to
+  1 if absent or invalid; InPrivate WebView storage would not survive restarts.
 - **External changes:** `watch.rs` groups `notify` events into one `notes-changed` with the renames it
   could pair. The UI follows renames, then rereads the listing, `_pinned.md` and the notes it shows;
   only a clean editor takes new text. Reads started before a folder change or rename are dropped.

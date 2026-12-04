@@ -90,6 +90,11 @@ struct Settings {
     /// Spell checking is on unless turned off.
     #[serde(default, deserialize_with = "lenient")]
     spelling_off: bool,
+    #[serde(
+        default = "first_scratchpad",
+        deserialize_with = "scratchpad_or_default"
+    )]
+    selected_scratchpad: u8,
     /// Wins over `group_by_date`; two flags keep settings written before folder grouping valid.
     #[serde(default, deserialize_with = "lenient")]
     group_by_folder: bool,
@@ -162,6 +167,7 @@ impl Default for Settings {
             task_order: Default::default(),
             task_completed: Default::default(),
             spelling_off: Default::default(),
+            selected_scratchpad: first_scratchpad(),
             group_by_folder: Default::default(),
             spaces: Default::default(),
             active_space_id: Default::default(),
@@ -1434,9 +1440,11 @@ fn set_primary_in(settings: &mut Settings, id: &str) -> Result<(), Error> {
 /// Whether the space `id` holds a Scratchpad file, for the question before it becomes primary;
 /// `None` when its folder cannot be read or is not the one chosen, so it may.
 pub fn space_has_scratchpad(app: &AppHandle, id: &str) -> Result<Option<bool>, Error> {
-    Ok(space_root(&config(app)?, Which::Id(id))
-        .ok()
-        .map(|root| exists(&root.join(DERIVED).join(SCRATCHPAD_FILE))))
+    Ok(space_root(&config(app)?, Which::Id(id)).ok().map(|root| {
+        SCRATCHPAD_FILES
+            .iter()
+            .any(|file| exists(&root.join(DERIVED).join(file)))
+    }))
 }
 /// A note of a space other than the active one, for one cross-space search (decision 0017).
 #[derive(Serialize, Debug, PartialEq)]
@@ -3504,15 +3512,49 @@ fn remap_collapsed_folders(keys: &mut BTreeSet<String>, from: &str, to: Option<&
         .collect();
 }
 
-/// In `DERIVED`: the floating scratchpad/draft file inside the notes folder, kept out of the note
+/// In `DERIVED`: five fixed drafts inside the notes folder, kept out of the note
 /// listing while sharing vault encryption, atomic saves and conflict checks (`0009`).
 const SCRATCHPAD_FILE: &str = "scratchpad.md";
+const SCRATCHPAD_FILES: [&str; 5] = [
+    SCRATCHPAD_FILE,
+    "scratchpad-2.md",
+    "scratchpad-3.md",
+    "scratchpad-4.md",
+    "scratchpad-5.md",
+];
+
+fn scratchpad_file(pad: u8) -> Result<&'static str, Error> {
+    pad.checked_sub(1)
+        .and_then(|index| SCRATCHPAD_FILES.get(usize::from(index)))
+        .copied()
+        .ok_or(Error::InvalidPath)
+}
+
+fn first_scratchpad() -> u8 {
+    1
+}
+
+fn scratchpad_or_default<'de, D: Deserializer<'de>>(value: D) -> Result<u8, D::Error> {
+    let pad = lenient(value)?;
+    Ok(if scratchpad_file(pad).is_ok() { pad } else { 1 })
+}
+
+pub fn scratchpad_selected(app: &AppHandle) -> u8 {
+    config(app)
+        .map(|path| load(&path).selected_scratchpad)
+        .unwrap_or(1)
+}
+
+pub fn scratchpad_select(app: &AppHandle, pad: u8) -> Result<(), Error> {
+    scratchpad_file(pad)?;
+    update(app, |settings| settings.selected_scratchpad = pad)
+}
 
 /// Where `root` keeps what it derives, for the watch of a primary space's Scratchpad.
 pub fn derived_dir(root: &Path) -> PathBuf {
     root.join(DERIVED)
 }
-/// Whether `path` inside `root` is `.docdock/scratchpad.md`, ignoring case.
+/// Whether `path` inside `root` is one of the five Scratchpad files, ignoring case.
 pub fn scratchpad_change(root: &Path, path: &Path) -> bool {
     let Ok(relative) = path.strip_prefix(root) else {
         return false;
@@ -3523,10 +3565,14 @@ pub fn scratchpad_change(root: &Path, path: &Path) -> bool {
     else {
         return false;
     };
-    dir.eq_ignore_ascii_case(DERIVED) && file.eq_ignore_ascii_case(SCRATCHPAD_FILE)
+    dir.eq_ignore_ascii_case(DERIVED)
+        && SCRATCHPAD_FILES
+            .iter()
+            .any(|name| file.eq_ignore_ascii_case(name))
 }
 
-fn scratchpad_open_at(root: &Path) -> Result<OpenNote, Error> {
+fn scratchpad_open_at(root: &Path, pad: u8) -> Result<OpenNote, Error> {
+    let name = scratchpad_file(pad)?;
     let real = root.canonicalize()?;
     let derived = real.join(DERIVED);
     match fs::symlink_metadata(&derived) {
@@ -3548,7 +3594,7 @@ fn scratchpad_open_at(root: &Path) -> Result<OpenNote, Error> {
     if !derived_real.starts_with(&real) {
         return Err(Error::OutsideFolder);
     }
-    let candidate = derived_real.join(SCRATCHPAD_FILE);
+    let candidate = derived_real.join(name);
     match fs::symlink_metadata(&candidate) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(OpenNote {
@@ -3663,22 +3709,47 @@ pub struct ScratchpadNote {
     note: OpenNote,
     folder: String,
 }
-pub fn scratchpad_open(app: &AppHandle) -> Result<ScratchpadNote, Error> {
+pub fn scratchpad_open(app: &AppHandle, pad: u8) -> Result<ScratchpadNote, Error> {
+    scratchpad_file(pad)?;
     let root = scratchpad_root(app, None)?;
     Ok(ScratchpadNote {
-        note: scratchpad_open_at(&root.real()?)?,
+        note: scratchpad_open_at(&root.real()?, pad)?,
         folder: root.path.to_string_lossy().into_owned(),
     })
 }
 
-fn scratchpad_save_in(root: &Path, content: &str, base: &str) -> Result<Saved, Error> {
+#[derive(Serialize)]
+pub struct ScratchpadContents {
+    folder: String,
+    contents: [bool; 5],
+}
+
+fn scratchpad_contents_at(root: &Path) -> [bool; 5] {
+    let mut contents = [false; 5];
+    for pad in 1..=5 {
+        // An unreadable draft may contain user content; do not hide it or fail the other dots.
+        contents[usize::from(pad - 1)] = scratchpad_open_at(root, pad)
+            .map(|note| !note.text.trim().is_empty())
+            .unwrap_or(true);
+    }
+    contents
+}
+
+/// Reads only the five drafts, with the same folder and file protections as opening one.
+pub fn scratchpad_contents(app: &AppHandle) -> Result<ScratchpadContents, Error> {
+    let root = scratchpad_root(app, None)?;
+    Ok(ScratchpadContents {
+        contents: scratchpad_contents_at(&root.real()?),
+        folder: root.path.to_string_lossy().into_owned(),
+    })
+}
+
+fn scratchpad_save_in(root: &Path, pad: u8, content: &str, base: &str) -> Result<Saved, Error> {
+    let name = scratchpad_file(pad)?;
     too_large(content.len() as u64)?;
     let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let real_root = root.canonicalize()?;
-    if content.is_empty()
-        && base.is_empty()
-        && !exists(&real_root.join(DERIVED).join(SCRATCHPAD_FILE))
-    {
+    if content.is_empty() && base.is_empty() && !exists(&real_root.join(DERIVED).join(name)) {
         return Ok(Saved::Saved {
             version: String::new(),
         });
@@ -3688,7 +3759,7 @@ fn scratchpad_save_in(root: &Path, content: &str, base: &str) -> Result<Saved, E
     if !real_dir.starts_with(&real_root) {
         return Err(Error::OutsideFolder);
     }
-    let target = real_dir.join(SCRATCHPAD_FILE);
+    let target = real_dir.join(name);
     let create_new = |path: &Path| -> Result<Saved, Error> {
         let temp = write_temp(path, content.as_bytes())?;
         if let Err(error) = platform::move_new(&temp, path) {
@@ -3737,12 +3808,14 @@ fn scratchpad_save_in(root: &Path, content: &str, base: &str) -> Result<Saved, E
 /// Saves the Scratchpad read from `folder`, refused once the primary space is elsewhere.
 pub fn scratchpad_save(
     app: &AppHandle,
+    pad: u8,
     folder: &str,
     content: &str,
     base: &str,
 ) -> Result<Saved, Error> {
+    scratchpad_file(pad)?;
     let root = scratchpad_root(app, Some(Path::new(folder)))?;
-    scratchpad_save_in(&root.real()?, content, base)
+    scratchpad_save_in(&root.real()?, pad, content, base)
 }
 
 /// The floating windows open on the notes folder (`floats.rs`), derived from it like the rest of
@@ -8266,14 +8339,91 @@ otes",
     }
 
     #[test]
+    fn scratchpad_indices_map_to_only_the_five_fixed_files() {
+        assert_eq!(scratchpad_file(1).unwrap(), "scratchpad.md");
+        for pad in 2..=5 {
+            assert_eq!(
+                scratchpad_file(pad).unwrap(),
+                format!("scratchpad-{pad}.md")
+            );
+        }
+        for pad in [0, 6, u8::MAX] {
+            assert_eq!(scratchpad_file(pad), Err(Error::InvalidPath));
+        }
+    }
+
+    #[test]
+    fn scratchpad_selection_defaults_without_losing_other_preferences() {
+        assert_eq!(Settings::default().selected_scratchpad, 1);
+        for value in [
+            serde_json::json!(null),
+            serde_json::json!("5"),
+            serde_json::json!(0),
+            serde_json::json!(6),
+            serde_json::json!(-1),
+        ] {
+            let settings: Settings = serde_json::from_value(serde_json::json!({
+                "selected_scratchpad": value, "theme": "dark"
+            }))
+            .unwrap();
+            assert_eq!(settings.selected_scratchpad, 1);
+            assert_eq!(settings.theme, Theme::Dark);
+        }
+    }
+
+    #[test]
+    fn invalid_scratchpad_indices_cannot_read_or_create_files() {
+        let t = Temp::new();
+        for pad in [0, 6, u8::MAX] {
+            assert_eq!(
+                scratchpad_open_at(&t.0, pad).err(),
+                Some(Error::InvalidPath)
+            );
+            assert_eq!(
+                scratchpad_save_in(&t.0, pad, "draft", ""),
+                Err(Error::InvalidPath)
+            );
+        }
+        assert!(!t.0.join(DERIVED).exists());
+    }
+
+    #[test]
+    fn scratchpad_contents_distinguish_missing_whitespace_and_written_pads() {
+        let t = Temp::new();
+        assert_eq!(scratchpad_contents_at(&t.0), [false; 5]);
+        assert!(!t.0.join(DERIVED).exists());
+        scratchpad_save_in(&t.0, 2, " \n\t\u{2003}", "").unwrap();
+        scratchpad_save_in(&t.0, 5, "draft", "").unwrap();
+        assert_eq!(
+            scratchpad_contents_at(&t.0),
+            [false, false, false, false, true]
+        );
+        let fifth = scratchpad_open_at(&t.0, 5).unwrap();
+        scratchpad_save_in(&t.0, 5, "", &fifth.version).unwrap();
+        assert_eq!(scratchpad_contents_at(&t.0), [false; 5]);
+    }
+
+    #[test]
+    fn unreadable_scratchpad_counts_as_content_without_hiding_other_pads() {
+        let t = Temp::new();
+        scratchpad_save_in(&t.0, 1, "current draft", "").unwrap();
+        fs::write(t.0.join(DERIVED).join("scratchpad-2.md"), [0xff]).unwrap();
+        assert_eq!(
+            scratchpad_contents_at(&t.0),
+            [true, true, false, false, false]
+        );
+        assert_eq!(scratchpad_open_at(&t.0, 1).unwrap().text, "current draft");
+    }
+
+    #[test]
     fn scratchpad_open_missing_returns_empty_without_creating_files() {
         let t = Temp::new();
-        let opened = scratchpad_open_at(&t.0).unwrap();
+        let opened = scratchpad_open_at(&t.0, 1).unwrap();
         assert_eq!(opened.text, "");
         assert_eq!(opened.version, "");
         assert!(!t.0.join(DERIVED).exists());
         assert_eq!(
-            scratchpad_save_in(&t.0, "", "").unwrap(),
+            scratchpad_save_in(&t.0, 1, "", "").unwrap(),
             Saved::Saved {
                 version: String::new()
             }
@@ -8285,14 +8435,14 @@ otes",
     fn scratchpad_save_creates_and_preserves_exact_bytes() {
         let t = Temp::new();
         let first = "draft line 1\r\ndraft line 2\n";
-        let Saved::Saved { version: v1 } = scratchpad_save_in(&t.0, first, "").unwrap() else {
+        let Saved::Saved { version: v1 } = scratchpad_save_in(&t.0, 1, first, "").unwrap() else {
             panic!("expected initial scratchpad save");
         };
         assert_eq!(
             fs::read_to_string(t.0.join(DERIVED).join(SCRATCHPAD_FILE)).unwrap(),
             first
         );
-        let opened = scratchpad_open_at(&t.0).unwrap();
+        let opened = scratchpad_open_at(&t.0, 1).unwrap();
         assert_eq!(opened.text, first);
         assert_eq!(opened.version, v1);
     }
@@ -8300,11 +8450,11 @@ otes",
     #[test]
     fn scratchpad_save_updates_version_and_keeps_file_when_cleared() {
         let t = Temp::new();
-        let Saved::Saved { version: v1 } = scratchpad_save_in(&t.0, "first\r\n", "").unwrap()
+        let Saved::Saved { version: v1 } = scratchpad_save_in(&t.0, 1, "first\r\n", "").unwrap()
         else {
             panic!("expected initial scratchpad save");
         };
-        let Saved::Saved { version: v2 } = scratchpad_save_in(&t.0, "updated\r\n", &v1).unwrap()
+        let Saved::Saved { version: v2 } = scratchpad_save_in(&t.0, 1, "updated\r\n", &v1).unwrap()
         else {
             panic!("expected scratchpad update");
         };
@@ -8314,11 +8464,11 @@ otes",
             "updated\r\n"
         );
         // Clearing saves an empty file rather than deleting, keeping a valid non-empty version.
-        let Saved::Saved { version: v3 } = scratchpad_save_in(&t.0, "", &v2).unwrap() else {
+        let Saved::Saved { version: v3 } = scratchpad_save_in(&t.0, 1, "", &v2).unwrap() else {
             panic!("expected scratchpad clear");
         };
         assert!(!v3.is_empty());
-        let reopened = scratchpad_open_at(&t.0).unwrap();
+        let reopened = scratchpad_open_at(&t.0, 1).unwrap();
         assert_eq!(reopened.text, "");
         assert_eq!(reopened.version, v3);
     }
@@ -8326,16 +8476,33 @@ otes",
     #[test]
     fn scratchpad_save_detects_conflict_and_keeps_external_content() {
         let t = Temp::new();
-        let Saved::Saved { version: v1 } = scratchpad_save_in(&t.0, "one", "").unwrap() else {
+        let Saved::Saved { version: v1 } = scratchpad_save_in(&t.0, 1, "one", "").unwrap() else {
             panic!("expected initial save");
         };
         let path = t.0.join(DERIVED).join(SCRATCHPAD_FILE);
         fs::write(&path, "external").unwrap();
         assert_eq!(
-            scratchpad_save_in(&t.0, "mine", &v1).unwrap(),
+            scratchpad_save_in(&t.0, 1, "mine", &v1).unwrap(),
             Saved::Conflict
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+    }
+
+    #[test]
+    fn scratchpad_save_on_another_pad_detects_conflict_and_leaves_pad_one() {
+        let t = Temp::new();
+        scratchpad_save_in(&t.0, 1, "first pad", "").unwrap();
+        let Saved::Saved { version } = scratchpad_save_in(&t.0, 2, "two", "").unwrap() else {
+            panic!("expected initial save");
+        };
+        let path = t.0.join(DERIVED).join("scratchpad-2.md");
+        fs::write(&path, "external").unwrap();
+        assert_eq!(
+            scratchpad_save_in(&t.0, 2, "mine", &version).unwrap(),
+            Saved::Conflict
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+        assert_eq!(scratchpad_open_at(&t.0, 1).unwrap().text, "first pad");
     }
 
     #[test]
@@ -8346,7 +8513,7 @@ otes",
         let path = dir.join(SCRATCHPAD_FILE);
         fs::write(&path, "created outside").unwrap();
         assert_eq!(
-            scratchpad_save_in(&t.0, "mine", "").unwrap(),
+            scratchpad_save_in(&t.0, 1, "mine", "").unwrap(),
             Saved::Conflict
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "created outside");
@@ -8356,8 +8523,8 @@ otes",
     fn scratchpad_refuses_unavailable_missing_and_unrecognized_folders() {
         let t = Temp::new();
         let missing = t.0.join("vault").join("notes");
-        assert!(scratchpad_open_at(&missing).is_err());
-        assert!(scratchpad_save_in(&missing, "secret", "").is_err());
+        assert!(scratchpad_open_at(&missing, 1).is_err());
+        assert!(scratchpad_save_in(&missing, 1, "secret", "").is_err());
         assert!(!t.0.join("vault").exists());
 
         let notes = t.0.join("notes");
@@ -8368,7 +8535,7 @@ otes",
     }
 
     #[test]
-    fn scratchpad_change_only_matches_scratchpad_md() {
+    fn scratchpad_change_only_matches_the_five_scratchpad_files() {
         let root = Path::new(r"C:\notes");
         assert!(scratchpad_change(
             root,
@@ -8378,6 +8545,17 @@ otes",
             root,
             &root.join(".DOCDOCK").join("Scratchpad.MD")
         ));
+        for file in SCRATCHPAD_FILES {
+            assert!(scratchpad_change(root, &root.join(DERIVED).join(file)));
+        }
+        for file in [
+            "scratchpad-1.md",
+            "scratchpad-0.md",
+            "scratchpad-6.md",
+            "scratchpad-2.md.1-0.docdock-tmp",
+        ] {
+            assert!(!scratchpad_change(root, &root.join(DERIVED).join(file)));
+        }
         assert!(!scratchpad_change(root, &root.join("scratchpad.md")));
         assert!(!scratchpad_change(
             root,
@@ -8469,8 +8647,8 @@ otes",
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join(SCRATCHPAD_FILE), "secret").unwrap();
         assert!(mklink(&["/J"], &notes.join(DERIVED), &outside));
-        assert!(scratchpad_open_at(&notes).is_err());
-        assert!(scratchpad_save_in(&notes, "mine", "").is_err());
+        assert!(scratchpad_open_at(&notes, 1).is_err());
+        assert!(scratchpad_save_in(&notes, 1, "mine", "").is_err());
         assert_eq!(
             fs::read_to_string(outside.join(SCRATCHPAD_FILE)).unwrap(),
             "secret"
@@ -8580,7 +8758,7 @@ otes",
         assert_eq!(space_root(&settings, Which::Active).unwrap().path, b);
         let primary = space_root(&settings, Which::Primary).unwrap();
         assert_eq!(primary.path, a);
-        scratchpad_save_in(&primary.real().unwrap(), "draft", "").unwrap();
+        scratchpad_save_in(&primary.real().unwrap(), 1, "draft", "").unwrap();
         assert!(exists(&a.join(DERIVED).join(SCRATCHPAD_FILE)));
         assert!(!exists(&b.join(DERIVED).join(SCRATCHPAD_FILE)));
     }

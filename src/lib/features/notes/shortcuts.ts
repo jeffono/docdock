@@ -5,6 +5,7 @@ import { formattingShortcuts } from "./formatting";
 export const panelShortcuts: [string, MessageKey][] = [
   ["Ctrl+Tab / Ctrl+Shift+Tab", "shortcut.mode"],
   ["Ctrl+1…5", "shortcut.tab"],
+  ["Ctrl+PgUp / Ctrl+PgDn", "shortcut.scratchpad"],
   ["Ctrl+,", "shortcut.preferences"],
   ["Ctrl+Shift+D", "shortcut.panelPin"],
   ["Ctrl+/", "shortcut.sheet"],

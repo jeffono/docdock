@@ -153,6 +153,7 @@ const en = {
   "shortcut.global": "Open panel and focus search; press again in search to close",
   "shortcut.mode": "Cycle tabs: Notes / Tasks / Scratchpad / Clipboard / Browser",
   "shortcut.tab": "Go to tab: Notes / Tasks / Scratchpad / Clipboard / Browser",
+  "shortcut.scratchpad": "Previous / next Scratchpad (wraps at either end)",
   "shortcut.preferences": "Open / close Preferences",
   "shortcut.panelPin": "Pin / unpin panel",
   "shortcut.sheet": "Open / close shortcut sheet",
@@ -546,6 +547,8 @@ const en = {
   "tasks.unsupported":
     "This repeat rule is not supported here; complete the task in the note's other app or change the rule.",
   "scratchpad.label": "Scratchpad",
+  "scratchpad.pad": "Scratchpad {number}",
+  "scratchpad.switchBlocked": "Resolve the save error or conflict before switching scratchpads.",
   "scratchpad.placeholder": "Draft a prompt or message…",
   "scratchpad.copyAll": "Copy all",
   "scratchpad.copied": "Copied",
@@ -865,6 +868,7 @@ const ptBR: Record<MessageKey, string> = {
   "shortcut.global": "Abrir painel e focar busca; pressionar na busca para fechar",
   "shortcut.mode": "Alternar abas: Notas / Tarefas / Scratchpad / Clipboard / Navegador",
   "shortcut.tab": "Ir para a aba: Notas / Tarefas / Scratchpad / Clipboard / Navegador",
+  "shortcut.scratchpad": "Scratchpad anterior / seguinte (volta ao início ou ao fim)",
   "shortcut.preferences": "Abrir / fechar Preferências",
   "shortcut.panelPin": "Fixar / desafixar painel",
   "shortcut.sheet": "Abrir / fechar lista de atalhos",
@@ -1260,6 +1264,9 @@ const ptBR: Record<MessageKey, string> = {
   "tasks.unsupported":
     "Esta regra de repetição não é suportada aqui; conclua a tarefa no outro app da nota ou mude a regra.",
   "scratchpad.label": "Scratchpad",
+  "scratchpad.pad": "Scratchpad {number}",
+  "scratchpad.switchBlocked":
+    "Resolva o erro ao salvar ou o conflito antes de trocar de Scratchpad.",
   "scratchpad.placeholder": "Escreva um rascunho ou mensagem…",
   "scratchpad.copyAll": "Copiar tudo",
   "scratchpad.copied": "Copiado",
