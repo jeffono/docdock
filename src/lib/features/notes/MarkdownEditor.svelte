@@ -11,7 +11,9 @@ import contentCssUrl from "./content.css?url";
 import { type Counts, countSelection, countText, noteBodyStart } from "./count";
 import { editorExtensions, editorState, restoreEditorState } from "./editor";
 import cssUrl from "./editor.css?url";
+import { applyFolds, docSections, foldedKeys, sectionFolding } from "./editor-folds";
 import { editorLinkAt, editorLinkClick } from "./editor-links";
+import { openTo, sectionAt } from "./folds";
 import { keepInPlace } from "./keep-in-place";
 import { linkAction, linkMenuKey } from "./link-actions";
 import { notePath } from "./live-formatting";
@@ -19,6 +21,8 @@ import NoteStats from "./NoteStats.svelte";
 import type { LinkChoice } from "./note-completion";
 import type { EditStart } from "./reading-position";
 import { diskReload, exactText, rawHistory, rawText } from "./reload";
+import SectionRail from "./SectionRail.svelte";
+import type { Section } from "./sections";
 import { learned, type Misspelling, spelling } from "./spelling";
 import { loadSpelling, spellingOn } from "./spelling-store";
 
@@ -48,6 +52,7 @@ let {
   ondropcapture,
   onspellerror,
   start,
+  folds,
 }: {
   initialText: string;
   initialState?: EditorState;
@@ -84,7 +89,34 @@ let {
   onspellerror?: (error: unknown) => void;
   /** Where a double click on the reading view asked to start. */
   start?: EditStart;
+  /**
+   * Folds heading sections: the keys folded at the start, where changes go and whether opening a
+   * section folds its siblings. Without it, nothing folds.
+   */
+  folds?: {
+    initial: ReadonlySet<string>;
+    onchange: (keys: Set<string>) => void;
+    accordion: () => boolean;
+  };
 } = $props();
+
+// The navigation rail, when the editor scrolls itself (`fill`): three headings or more that overflow.
+let railSections = $state<Section[]>([]);
+let railCurrent = $state<string>();
+let railShown = $state(false);
+function measureRail(editor: EditorView) {
+  const list = docSections(editor.state);
+  const scroller = editor.scrollDOM;
+  railShown = list.length >= 3 && scroller.scrollHeight > scroller.clientHeight + 1;
+  railSections = list;
+  const top = scroller.getBoundingClientRect().top - editor.documentTop + 1;
+  railCurrent = sectionAt(list, editor.lineBlockAtHeight(Math.max(0, top)).from)?.key;
+}
+function jump(section: Section) {
+  if (!view) return;
+  applyFolds(view, openTo(docSections(view.state), foldedKeys(view.state), section.key));
+  view.dispatch({ effects: EditorView.scrollIntoView(section.from, { y: "start" }) });
+}
 
 let host: HTMLDivElement;
 let view: EditorView | undefined;
@@ -245,6 +277,7 @@ function extensions() {
       ? [EditorView.domEventHandlers({ paste: (event, editorView) => onpaste(event, editorView) })]
       : []),
     privateCut(untrack(() => copy)),
+    ...foldExtensions(),
     ...editorExtensions(
       onleave,
       (focused) => {
@@ -260,6 +293,27 @@ function extensions() {
         taskDetails,
       },
     ),
+  ];
+}
+
+function foldExtensions() {
+  const options = untrack(() => folds);
+  if (!options) return [];
+  const rail = untrack(() => fill)
+    ? [
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged || update.viewportChanged || update.geometryChanged)
+            measureRail(update.view);
+        }),
+        EditorView.domEventHandlers({ scroll: (_event, editor) => measureRail(editor) }),
+      ]
+    : [];
+  return [
+    sectionFolding({
+      ...options,
+      labels: { fold: t("section.fold"), unfold: t("section.unfold") },
+    }),
+    ...rail,
   ];
 }
 
@@ -421,7 +475,7 @@ onMount(() => {
 });
 </script>
 
-<div class="editor-core" class:fill>
+<div class="editor-core" class:fill class:railed={railShown}>
   <div
     class="surface"
     class:fill
@@ -430,6 +484,9 @@ onMount(() => {
     {ondragover}
     {ondropcapture}
   ></div>
+  {#if railShown}
+    <SectionRail sections={railSections} current={railCurrent} onjump={jump} />
+  {/if}
   {#if stats && total}
     <div class="stats">
       <NoteStats {total} {selected} />
@@ -448,10 +505,16 @@ onMount(() => {
 
 <style>
 .editor-core.fill {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+
+/* Room for the navigation rail at the right edge. */
+.editor-core.railed {
+  --editor-pad-right: calc(var(--space-4) + var(--space-2));
 }
 
 .surface.fill {

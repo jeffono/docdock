@@ -89,6 +89,9 @@ export function sections(text: string): Section[] {
   return result;
 }
 
+/** Line breaks as the reading view counts them, so sections line up with its source ranges. */
+export const normalize = (text: string) => text.replace(/\r\n?/g, "\n");
+
 export function liveKeys(text: string, keys: Iterable<string>): string[] {
   const present = new Set(sections(text).map((section) => section.key));
   return Array.from(keys).filter((key) => present.has(key));

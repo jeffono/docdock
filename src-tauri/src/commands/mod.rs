@@ -979,6 +979,36 @@ pub fn float_note(
 ) -> Result<Option<crate::notes::OpenNote>, Error> {
     crate::floating::note(&app, window.label())
 }
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FloatFolds {
+    keys: Vec<String>,
+    auto_collapse: bool,
+}
+/// The post-it's folded headings and whether opening one folds its siblings.
+#[tauri::command(async)]
+pub fn float_folds(app: AppHandle, window: tauri::WebviewWindow) -> Result<FloatFolds, Error> {
+    Ok(FloatFolds {
+        keys: crate::floating::folds(&app, window.label())?,
+        auto_collapse: crate::notes::auto_collapse_sections(&app)?,
+    })
+}
+#[tauri::command(async)]
+pub fn float_set_folds(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    keys: Vec<String>,
+) -> Result<(), Error> {
+    crate::floating::set_folds(&app, window.label(), keys)
+}
+#[tauri::command(async)]
+pub fn notes_auto_collapse_sections(app: AppHandle) -> Result<bool, Error> {
+    crate::notes::auto_collapse_sections(&app)
+}
+#[tauri::command(async)]
+pub fn notes_set_auto_collapse_sections(app: AppHandle, enabled: bool) -> Result<(), Error> {
+    crate::notes::set_auto_collapse_sections(&app, enabled)
+}
 /// The post-it begins editing its note, which nobody else edits, and takes focus: the note with
 /// its version and the edit granted, or `null` if it may not edit now.
 #[tauri::command(async)]

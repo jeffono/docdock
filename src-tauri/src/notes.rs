@@ -64,6 +64,9 @@ struct Settings {
     group_by_date: bool,
     #[serde(default, deserialize_with = "lenient")]
     relative_dates: bool,
+    /// Opening a note section folds its siblings.
+    #[serde(default, deserialize_with = "lenient")]
+    auto_collapse_sections: bool,
     #[serde(
         default = "enabled_by_default",
         deserialize_with = "enabled_or_default"
@@ -158,6 +161,7 @@ impl Default for Settings {
             note_order: Default::default(),
             group_by_date: Default::default(),
             relative_dates: Default::default(),
+            auto_collapse_sections: false,
             record_frontmatter_dates: true,
             note_search_suggestions: Default::default(),
             escape_clears_search: false,
@@ -408,6 +412,12 @@ pub fn relative_dates(app: &AppHandle) -> Result<bool, Error> {
 }
 pub fn set_relative_dates(app: &AppHandle, enabled: bool) -> Result<(), Error> {
     update(app, |settings| settings.relative_dates = enabled)
+}
+pub fn auto_collapse_sections(app: &AppHandle) -> Result<bool, Error> {
+    Ok(load(&config(app)?).auto_collapse_sections)
+}
+pub fn set_auto_collapse_sections(app: &AppHandle, enabled: bool) -> Result<(), Error> {
+    update(app, |settings| settings.auto_collapse_sections = enabled)
 }
 pub fn search_escape_clears(app: &AppHandle) -> Result<bool, Error> {
     Ok(load(&config(app)?).escape_clears_search)
@@ -3939,6 +3949,23 @@ fn floating_note_in(real: &Path, path: &str) -> Result<Option<OpenNote>, Error> 
         text,
     }))
 }
+/// The folded headings of a post-it's note, only in the notes folder `identity` while it is still
+/// the configured one.
+pub fn floating_folds(
+    app: &AppHandle,
+    identity: &FolderIdentity,
+    path: &str,
+) -> Result<Vec<String>, Error> {
+    folds::get_in(&root_matching(&config(app)?, identity)?.real()?, path)
+}
+pub fn floating_set_folds(
+    app: &AppHandle,
+    identity: &FolderIdentity,
+    path: &str,
+    keys: Vec<String>,
+) -> Result<(), Error> {
+    folds::set_in(&root_matching(&config(app)?, identity)?.real()?, path, keys)
+}
 /// Saves the note a post-it edits, as `write_note_in` does, only into the notes folder `identity`
 /// while it is still the configured one, at the path `current_path` names under `SAVING`, which may
 /// refuse: the post-it's note now, after any rename, while it still edits it. Lock order: `SAVING`,
@@ -5025,6 +5052,7 @@ mod tests {
             ("note_order", &["null", "42", "{}", r#""future-order""#]),
             ("group_by_date", flags),
             ("relative_dates", flags),
+            ("auto_collapse_sections", flags),
             ("record_frontmatter_dates", flags),
             ("note_search_suggestions", flags),
             ("escape_clears_search", flags),

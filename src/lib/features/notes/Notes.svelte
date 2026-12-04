@@ -247,6 +247,7 @@ import {
   toggleFilterToken,
 } from "./query";
 import { datePresets } from "./query-date";
+import { revealTarget } from "./reading-folds";
 import type { EditStart } from "./reading-position";
 import { noteName } from "./render";
 import SpaceSwitcher from "./SpaceSwitcher.svelte";
@@ -3782,7 +3783,9 @@ function linkClick(event: MouseEvent, note?: string): boolean {
     if (event.type === "auxclick") return true;
     // The sanitizer only adds the prefix when it is not already present.
     const id = href.slice(1);
-    document.getElementById(id.startsWith("note-") ? id : `note-${id}`)?.scrollIntoView();
+    const target = document.getElementById(id.startsWith("note-") ? id : `note-${id}`);
+    if (target) revealTarget(target);
+    target?.scrollIntoView();
   } else {
     const url = systemLink(href);
     if (url) {

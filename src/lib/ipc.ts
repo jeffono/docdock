@@ -814,6 +814,9 @@ export const floatSaveNote = (content: string, base: string, lease: number, recr
 export const floatSaveTask = (path: string, base: string, offset: number) =>
   invoke<SaveResult>("float_save_task", { path, base, offset });
 export const floatFocusTask = (take: boolean) => invoke<boolean>("float_focus_task", { take });
+/** The post-it note's folded section keys and the auto-collapse preference. */
+export const floatFolds = () => invoke<{ keys: string[]; autoCollapse: boolean }>("float_folds");
+export const floatSetFolds = (keys: string[]) => invoke<void>("float_set_folds", { keys });
 /**
  * The post-it stops editing and gives focus back to the window that had it, unless `handOff`: the
  * panel takes the note next. A parked post-it then closes, keeping its place for when its folder
@@ -897,6 +900,9 @@ export const notesSetRecordFrontmatterDates = (enabled: boolean) =>
 export const notesRelativeDates = () => invoke<boolean>("notes_relative_dates");
 export const notesSetRelativeDates = (enabled: boolean) =>
   invoke<void>("notes_set_relative_dates", { enabled });
+export const notesAutoCollapseSections = () => invoke<boolean>("notes_auto_collapse_sections");
+export const notesSetAutoCollapseSections = (enabled: boolean) =>
+  invoke<void>("notes_set_auto_collapse_sections", { enabled });
 export type Grouping = "none" | "date" | "folder";
 export const notesGrouping = () => invoke<Grouping>("notes_grouping");
 export const notesSetGrouping = (grouping: Grouping) =>

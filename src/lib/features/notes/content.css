@@ -80,6 +80,64 @@
   font-size: var(--font-size-md);
 }
 
+/* Section folding: a chevron in the heading's left gutter, as the note list's, shown on hover and
+   while folded; a folded heading ends in a muted ellipsis. The editor reuses both. */
+.note-content :is(h1, h2, h3, h4, h5, h6),
+.note-content .fold-line {
+  position: relative;
+}
+
+.note-content .fold-toggle {
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--space-3));
+  width: var(--space-3);
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: calc(var(--font-size-sm) * 0.65);
+  line-height: inherit;
+  opacity: 0;
+  cursor: default;
+  transition:
+    opacity var(--duration),
+    color var(--duration);
+}
+
+.note-content :is(.folded, .fold-line-folded) .fold-toggle,
+.note-content :is(h1, h2, h3, h4, h5, h6, .fold-line):hover .fold-toggle {
+  opacity: 1;
+}
+
+.note-content .fold-toggle::before {
+  content: "\25bc";
+}
+
+.note-content :is(.folded, .fold-line-folded) .fold-toggle::before {
+  content: "\25b6";
+}
+
+.note-content .fold-toggle:hover {
+  color: var(--color-fg);
+}
+
+.note-content .folded::after {
+  content: " …";
+}
+
+.note-content .folded::after,
+.note-content .fold-ellipsis {
+  color: var(--color-muted);
+  font-weight: normal;
+}
+
+.note-content .fold-hidden {
+  display: none;
+}
+
 .note-content :is(p),
 .note-content :is(ul),
 .note-content :is(ol),

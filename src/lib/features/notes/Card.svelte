@@ -1,19 +1,31 @@
 <script lang="ts">
-import type { Snippet } from "svelte";
+import { type Snippet, untrack } from "svelte";
 import { date, dateTime, t } from "../../i18n";
 import IconButton from "../../ui/IconButton.svelte";
+import Menu from "../../ui/Menu.svelte";
 import TextField from "../../ui/TextField.svelte";
 import { badgeImage, decorate, imageTarget, markFloating, normalizePath } from "../floating/detach";
 import { countNote } from "./count";
+import { cachedFolds, loadFolds, saveFolds } from "./fold-store";
+import { openTo, reveal, toggle } from "./folds";
 import { folderOf } from "./grouping";
 import Highlight from "./Highlight.svelte";
 import { linkMenuKey } from "./link-actions";
 import { type Card, fileLabel, pageHost } from "./list";
 import NoteStats from "./NoteStats.svelte";
-import { relativeDates } from "./order-store";
+import { autoCollapseSections, relativeDates } from "./order-store";
+import {
+  currentHeading,
+  foldClick,
+  foldedBlockStart,
+  headingOf,
+  markFolds,
+  REVEAL,
+} from "./reading-folds";
 import { type EditStart, editStart } from "./reading-position";
 import { relativeDate } from "./relative-date";
 import { renderNote, replaceReading } from "./render";
+import { normalize, type Section, sections } from "./sections";
 import "./content.css";
 
 // Card dates use the effective modification time supplied by the search index.
@@ -106,6 +118,75 @@ const stats = $derived(text === undefined ? null : countNote(text));
 let body = $state<HTMLElement>();
 let clipped = $state(false);
 
+// Sections fold in the expanded card only; a preview or a saved page's card shows the whole text.
+const folding = $derived(level === "expanded" && !card.url && text !== undefined);
+// Reading offsets count normalized line breaks, as the rendered blocks' source ranges do.
+const noteSections = $derived(folding ? sections(normalize(text ?? "")) : []);
+let folds = $state<ReadonlySet<string>>(new Set());
+const foldLabels = $derived({ fold: t("section.fold"), unfold: t("section.unfold") });
+$effect(() => {
+  if (!folding) return;
+  const at = path;
+  folds = cachedFolds(at);
+  let current = true;
+  void untrack(() => loadFolds(at, text ?? "")).then((keys) => {
+    if (current) folds = keys;
+  });
+  return () => {
+    current = false;
+  };
+});
+$effect(() => {
+  if (body && folding) markFolds(body, noteSections, folds, foldLabels);
+});
+$effect(() => {
+  const element = body;
+  element?.addEventListener(REVEAL, foldReveal);
+  return () => element?.removeEventListener(REVEAL, foldReveal);
+});
+function setFolds(keys: ReadonlySet<string>) {
+  if (keys === folds) return;
+  folds = keys;
+  saveFolds(path, keys);
+  // At once, so whatever revealed a block can scroll to it in the same task.
+  if (body) markFolds(body, noteSections, keys, foldLabels);
+}
+// The expanded card scrolls inside the list: past a heading, a line stuck under the card's header
+// names the current section, for notes with three headings or more; it opens a heading menu.
+let stuck = $state<Section>();
+let headingMenu = $state<Menu>();
+let stuckButton = $state<HTMLButtonElement>();
+$effect(() => {
+  const element = body;
+  const root = cardEl;
+  if (!element || !root || !folding || noteSections.length < 3) {
+    stuck = undefined;
+    return;
+  }
+  const list = noteSections;
+  const measure = () => {
+    const header = root.querySelector<HTMLElement>(":scope > header");
+    const bottom = header?.getBoundingClientRect().bottom ?? 0;
+    // Jumps land below the header and this line.
+    root.style.setProperty("--card-stuck-top", `${header?.offsetHeight ?? 0}px`);
+    const key = currentHeading(element, bottom + 1);
+    stuck = key === undefined ? undefined : list.find((s) => s.key === key);
+  };
+  measure();
+  document.addEventListener("scroll", measure, { capture: true, passive: true });
+  return () => document.removeEventListener("scroll", measure, { capture: true });
+});
+function jumpTo(section: Section) {
+  setFolds(openTo(noteSections, folds, section.key));
+  if (body) headingOf(body, section.key)?.scrollIntoView({ block: "start" });
+}
+
+/** A link to an anchor, or a task taking focus, unfolds the section hiding its target. */
+function foldReveal(event: Event) {
+  const start = body && foldedBlockStart(body, event.target as Element);
+  if (start !== undefined) setFolds(reveal(noteSections, folds, start));
+}
+
 /**
  * A preview grows past its usual height to show whole any image grid that starts within it, its
  * thumbnails smaller there, and a faded line of what follows. Through the CSSOM: the CSP forbids
@@ -150,6 +231,13 @@ $effect(() => {
 });
 
 function bodyClick(event: MouseEvent) {
+  const fold = foldClick(event);
+  if (fold) {
+    setFolds(
+      toggle(noteSections, folds, fold.key, { alt: fold.alt, accordion: $autoCollapseSections }),
+    );
+    return;
+  }
   if ((event.target as Element).closest(".pdf-card, audio, video")) return;
   const badged = badgeImage(event.target);
   if (badged) {
@@ -196,7 +284,7 @@ function bodyDoubleClick(event: MouseEvent) {
     editing ||
     card.url ||
     (event.target as Element).closest(
-      "a, .image-thumb, img, .float-badge, .note-embed, input, summary",
+      "a, .image-thumb, img, .float-badge, .note-embed, input, summary, .fold-toggle",
     )
   )
     return;
@@ -326,6 +414,16 @@ function middleClickFloats(event: MouseEvent): boolean {
   {:else if open}
     <!-- Built from the editor's parser as DOM nodes; note text never becomes HTML. -->
     <div class="reading">
+      {#if stuck && card.level === "expanded"}
+        <div class="stuck">
+          <button bind:this={stuckButton} type="button" tabindex="-1" class="h{Math.min(stuck.level, 3)}" aria-haspopup="menu" title={t("section.headings")} onclick={() => headingMenu?.show({ at: { x: stuckButton!.getBoundingClientRect().left, y: stuckButton!.getBoundingClientRect().bottom }, from: stuckButton })}>{stuck.title}</button>
+        </div>
+        <Menu bind:this={headingMenu} label={t("section.headings")}>
+          {#each noteSections as section (section.key)}
+            <button role="menuitem" class="heading-item level-{Math.min(section.level, 3)}" aria-current={section.key === stuck?.key || undefined} onclick={() => jumpTo(section)}>{section.title}</button>
+          {/each}
+        </Menu>
+      {/if}
       <div
         bind:this={body}
         class="body note-content"
@@ -357,6 +455,11 @@ function middleClickFloats(event: MouseEvent): boolean {
             for (const stop of fragment.querySelectorAll<HTMLElement>("a, .image-thumb, summary, .pdf-card, audio, video"))
               stop.tabIndex = -1;
             replaceReading(element, fragment);
+            // The editor may have changed them meanwhile, in this window's store.
+            if (expanded && !card.url) {
+              folds = cachedFolds(path);
+              markFolds(element, noteSections, folds, foldLabels);
+            }
             decorate(element);
             markFloating(element, floating, floatLabels);
           });
@@ -675,6 +778,53 @@ function middleClickFloats(event: MouseEvent): boolean {
   .body {
     padding: var(--space-1) var(--space-3) var(--space-3);
     overflow-wrap: anywhere;
+  }
+
+  /* Takes no room: it shows over the text it scrolled past, under the card's stuck header. */
+  .stuck {
+    position: sticky;
+    z-index: 1;
+    top: var(--card-stuck-top, 0);
+    height: 0;
+  }
+
+  .stuck button {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    overflow: hidden;
+    border: 0;
+    border-bottom: 1px solid var(--color-line);
+    padding: var(--space-1) var(--space-3);
+    background: var(--color-surface);
+    color: var(--color-fg);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .stuck button:hover {
+    color: var(--color-accent);
+  }
+
+  .body :global(:is(h1, h2, h3, h4, h5, h6)) {
+    scroll-margin-top: calc(var(--card-stuck-top, 0px) + var(--space-2));
+  }
+
+  :global(.menu) .heading-item.level-2 {
+    padding-left: calc(var(--space-2) + var(--space-3));
+  }
+
+  :global(.menu) .heading-item.level-3 {
+    padding-left: calc(var(--space-2) + 2 * var(--space-3));
+  }
+
+  :global(.menu) .heading-item[aria-current="true"] {
+    color: var(--color-accent);
   }
 
   .body.preview {

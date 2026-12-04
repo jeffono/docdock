@@ -13,7 +13,7 @@ fn note_key(root: &Path, path: &str) -> Result<String, Error> {
     Ok(relative(&canonical, &note))
 }
 
-fn get_in(root: &Path, path: &str) -> Result<Vec<String>, Error> {
+pub(super) fn get_in(root: &Path, path: &str) -> Result<Vec<String>, Error> {
     let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let path = note_key(root, path)?;
     let (dir, _held) = held_derived_dir(root)?;
@@ -39,7 +39,7 @@ fn update(root: &Path, change: impl FnOnce(&mut Folds)) -> Result<(), Error> {
     Ok(())
 }
 
-fn set_in(root: &Path, path: &str, keys: Vec<String>) -> Result<(), Error> {
+pub(super) fn set_in(root: &Path, path: &str, keys: Vec<String>) -> Result<(), Error> {
     // Order the write with DocDock's file moves and deletes, so a late write to an old path fails.
     let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let path = note_key(root, path)?;

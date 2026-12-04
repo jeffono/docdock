@@ -1933,6 +1933,26 @@ pub fn note(app: &AppHandle, label: &str) -> Result<Option<OpenNote>, Error> {
     Ok(text)
 }
 
+/// The post-it's note's folded headings, read from its own notes folder.
+pub fn folds(app: &AppHandle, label: &str) -> Result<Vec<String>, Error> {
+    let (path, folder) = live_note(label)?;
+    crate::notes::floating_folds(app, &folder, &path)
+}
+/// Stores the post-it's note's folded headings; a post-it reaches no other note's.
+pub fn set_folds(app: &AppHandle, label: &str, keys: Vec<String>) -> Result<(), Error> {
+    let (path, folder) = live_note(label)?;
+    crate::notes::floating_set_folds(app, &folder, &path, keys)
+}
+fn live_note(label: &str) -> Result<(String, crate::notes::FolderIdentity), Error> {
+    let (kind, path, folder) = with_live(label, |live| {
+        (live.kind, live.path.clone(), live.folder.clone())
+    })?;
+    if kind != Kind::Note {
+        return Err(Error::unexpected("command restricted to post-its"));
+    }
+    Ok((path, folder))
+}
+
 /// Sizes the post-it's text against the panel's.
 pub fn set_text_scale(label: &str, scale: f64) -> Result<(), Error> {
     with_live(label, |live| {
