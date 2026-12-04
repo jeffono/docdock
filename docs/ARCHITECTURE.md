@@ -692,6 +692,10 @@ sheets under the CSP. It tracks raw text apart from CodeMirror's offsets so mixe
 edits, reloads, undo and redo; no Markdown is serialized. Code fences load local Lezer grammars on
 demand (`code-colors.ts`) for both views.
 
+`notes/sections.ts` derives folding and navigation ranges from the shared parser's top-level
+headings and thematic breaks. Ranges index the original note string, including mixed line endings.
+Fold keys encode the heading titles along the section path and the occurrence of that path.
+
 The Markdown extensions recognize highlights, fold markers on callouts and dollar-delimited TeX.
 Reading loads Temml on demand and builds detached MathML with trust disabled. The reader accepts
 only allowlisted MathML elements and strips attributes outside the presentation allowlist. The note
