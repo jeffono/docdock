@@ -422,6 +422,7 @@ notes differ only in section and starting state.
 | ------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Ctrl+Tab / Ctrl+Shift+Tab | Cycle Notes / Tasks / Scratchpad / Clipboard / Browser                                                      |
 | Ctrl+1…5                  | Select Notes / Tasks / Scratchpad / Clipboard / Browser                                                     |
+| Ctrl+PgUp / Ctrl+PgDn     | Cycle the five Scratchpads, including from their editor (wraps at either end)                               |
 | ↑ / ↓                     | Select a card, folder/date label or row; on a long expanded card, first scroll about three lines to its end |
 | Alt+↑ / Alt+↓             | Select the previous / next item directly                                                                    |
 | Alt+Shift+↑ / Alt+Shift+↓ | Move the selected pinned item up / down                                                                     |
@@ -635,9 +636,18 @@ tasks in quotes and code blocks are not gathered.
 
 ## Scratchpad
 
-A dedicated tab for drafting prompts and messages before pasting elsewhere, backed by
-`.docdock/scratchpad.md` inside the primary space's folder, whichever space is active (excluded from
-the note list, with atomic saves, conflict handling, exit gate and vault protection).
+A dedicated tab with five fixed pads for drafting prompts and messages before pasting elsewhere.
+Pad 1 stays in `.docdock/scratchpad.md`; pads 2–5 use `.docdock/scratchpad-2.md` through
+`scratchpad-5.md` inside the primary space's folder, whichever space is active. All are excluded from
+the note list, with atomic saves, conflict handling, exit gate and vault protection. A missing file
+is an empty pad.
+
+- **Navigation:** five small dots centered below the editor card. An outlined dot means empty
+  (including whitespace-only text); a filled dot means content. The current pad has an accent ring.
+  Each dot is labeled and titled "Scratchpad N" in both languages. Click a dot, scroll over the row,
+  or press Ctrl+PgUp / Ctrl+PgDn anywhere in the tab, including the editor, to switch; stepping wraps.
+  The current pad saves first; a failed save keeps its editor and notice. The last selected pad is
+  remembered per user across restarts. External changes also refresh the other dots.
 
 - **Primary space away:** the usual unavailable, missing or unrecognized state with the primary's
   path, Unlock for its vault file and "Use this folder" when unrecognized. While another space is
@@ -647,7 +657,8 @@ the note list, with atomic saves, conflict handling, exit gate and vault protect
 - **Action bar:** quiet `Copy all` (switches briefly to `Copied`; writes through private clipboard),
   `Clear` (one undoable edit that leaves focus in the editor so Ctrl+Z restores it) and `Promote to
   note` (saves a new note named from the text without overwriting, clears Scratchpad as one undoable
-  edit and opens the new note in the Notes editor), plus `Saving…` / `Saved` at the right.
+  edit and opens the new note in the Notes editor), plus `Saving…` / `Saved` at the right. All act on
+  the current pad, as does Clipboard's "Send to Scratchpad".
 - **Editor:** full-height `MarkdownEditor` framed in a `--color-surface` card inside the panel's
   content column (1 px `--color-line` border, `--radius-sm`, keeping `--color-bg` continuous into
   the edge tab), with live Markdown formatting, slash commands, find and replace, spelling,
