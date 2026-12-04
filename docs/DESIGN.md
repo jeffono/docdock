@@ -647,7 +647,11 @@ is an empty pad.
   Each dot is labeled and titled "Scratchpad N" in both languages. Click a dot, scroll over the row,
   or press Ctrl+PgUp / Ctrl+PgDn anywhere in the tab, including the editor, to switch; stepping wraps.
   The current pad saves first; a failed save keeps its editor and notice. The last selected pad is
-  remembered per user across restarts. External changes also refresh the other dots.
+  remembered per user across restarts. Each pad keeps its undo history while the app is open in the
+  same folder, unless its file changed externally while away. During a save error or conflict, the
+  dots are disabled with a tooltip asking to resolve it before switching. A failure to remember the
+  selection shows an error without a Discard action. External changes also refresh the other dots;
+  an unreadable pad counts as filled.
 
 - **Primary space away:** the usual unavailable, missing or unrecognized state with the primary's
   path, Unlock for its vault file and "Use this folder" when unrecognized. While another space is

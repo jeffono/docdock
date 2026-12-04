@@ -548,6 +548,7 @@ const en = {
     "This repeat rule is not supported here; complete the task in the note's other app or change the rule.",
   "scratchpad.label": "Scratchpad",
   "scratchpad.pad": "Scratchpad {number}",
+  "scratchpad.switchBlocked": "Resolve the save error or conflict before switching scratchpads.",
   "scratchpad.placeholder": "Draft a prompt or message…",
   "scratchpad.copyAll": "Copy all",
   "scratchpad.copied": "Copied",
@@ -1264,6 +1265,8 @@ const ptBR: Record<MessageKey, string> = {
     "Esta regra de repetição não é suportada aqui; conclua a tarefa no outro app da nota ou mude a regra.",
   "scratchpad.label": "Scratchpad",
   "scratchpad.pad": "Scratchpad {number}",
+  "scratchpad.switchBlocked":
+    "Resolva o erro ao salvar ou o conflito antes de trocar de Scratchpad.",
   "scratchpad.placeholder": "Escreva um rascunho ou mensagem…",
   "scratchpad.copyAll": "Copiar tudo",
   "scratchpad.copied": "Copiado",

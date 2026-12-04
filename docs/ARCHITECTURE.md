@@ -482,11 +482,16 @@ actions use a fresh dry-run count before confirmation, then display the write re
   written) and the exit gate. `watch.rs` emits `scratchpad-changed` without triggering a note
   relist, while external edits reload a clean Scratchpad as `Updated from disk`.
   `scratchpad_contents` returns five content flags with the folder identity, using the same protected
-  reads; whitespace-only and missing files count as empty. The selected pad's dot follows live text.
+  reads; whitespace-only and missing files count as empty, while unreadable files count as content.
+  Indicator refreshes are best-effort and never block the current pad's load or reload. The selected
+  pad's dot follows live text.
   Switching locks editing and flushes the old autosave before opening the next pad; a failed flush
   retains the old text and undo history. Each autosave captures its pad, folder and base, and each
-  new pad gets its own editor history. The last selected index is a per-user `settings.json`
-  preference (`selected_scratchpad`, via `scratchpad_selected` / `scratchpad_select`), defaulting to
+  pad's CodeMirror state (including history and selection) is cached in memory with its saved disk
+  version. Returning restores that state only if the folder and disk version still match, with fresh
+  view callbacks and compartments; otherwise it opens from disk. Folder changes and restarts clear
+  the cache. Watcher events during a load or folder switch defer one reload until unlocked. The last
+  selected index is a per-user `settings.json` preference (`selected_scratchpad`, via `scratchpad_selected` / `scratchpad_select`), defaulting to
   1 if absent or invalid; InPrivate WebView storage would not survive restarts.
 - **External changes:** `watch.rs` groups `notify` events into one `notes-changed` with the renames it
   could pair. The UI follows renames, then rereads the listing, `_pinned.md` and the notes it shows;

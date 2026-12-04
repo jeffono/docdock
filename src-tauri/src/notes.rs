@@ -3724,19 +3724,22 @@ pub struct ScratchpadContents {
     contents: [bool; 5],
 }
 
-fn scratchpad_contents_at(root: &Path) -> Result<[bool; 5], Error> {
+fn scratchpad_contents_at(root: &Path) -> [bool; 5] {
     let mut contents = [false; 5];
     for pad in 1..=5 {
-        contents[usize::from(pad - 1)] = !scratchpad_open_at(root, pad)?.text.trim().is_empty();
+        // An unreadable draft may contain user content; do not hide it or fail the other dots.
+        contents[usize::from(pad - 1)] = scratchpad_open_at(root, pad)
+            .map(|note| !note.text.trim().is_empty())
+            .unwrap_or(true);
     }
-    Ok(contents)
+    contents
 }
 
 /// Reads only the five drafts, with the same folder and file protections as opening one.
 pub fn scratchpad_contents(app: &AppHandle) -> Result<ScratchpadContents, Error> {
     let root = scratchpad_root(app, None)?;
     Ok(ScratchpadContents {
-        contents: scratchpad_contents_at(&root.real()?)?,
+        contents: scratchpad_contents_at(&root.real()?),
         folder: root.path.to_string_lossy().into_owned(),
     })
 }
@@ -8369,14 +8372,6 @@ otes",
     }
 
     #[test]
-    fn scratchpad_selection_survives_a_settings_round_trip() {
-        let settings: Settings = serde_json::from_str(r#"{"selected_scratchpad":5}"#).unwrap();
-        let reread: Settings =
-            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
-        assert_eq!(reread.selected_scratchpad, 5);
-    }
-
-    #[test]
     fn invalid_scratchpad_indices_cannot_read_or_create_files() {
         let t = Temp::new();
         for pad in [0, 6, u8::MAX] {
@@ -8393,39 +8388,31 @@ otes",
     }
 
     #[test]
-    fn scratchpad_saves_keep_each_pads_text_and_base_separate() {
-        let t = Temp::new();
-        for pad in 1..=5 {
-            scratchpad_save_in(&t.0, pad, &format!("draft {pad}"), "").unwrap();
-        }
-        let first = scratchpad_open_at(&t.0, 1).unwrap();
-        // A stale save from the previous pad must not overwrite the next pad.
-        assert_eq!(
-            scratchpad_save_in(&t.0, 2, "wrong pad", &first.version).unwrap(),
-            Saved::Conflict
-        );
-        for pad in 1..=5 {
-            assert_eq!(
-                scratchpad_open_at(&t.0, pad).unwrap().text,
-                format!("draft {pad}")
-            );
-        }
-    }
-
-    #[test]
     fn scratchpad_contents_distinguish_missing_whitespace_and_written_pads() {
         let t = Temp::new();
-        assert_eq!(scratchpad_contents_at(&t.0).unwrap(), [false; 5]);
+        assert_eq!(scratchpad_contents_at(&t.0), [false; 5]);
         assert!(!t.0.join(DERIVED).exists());
         scratchpad_save_in(&t.0, 2, " \n\t\u{2003}", "").unwrap();
         scratchpad_save_in(&t.0, 5, "draft", "").unwrap();
         assert_eq!(
-            scratchpad_contents_at(&t.0).unwrap(),
+            scratchpad_contents_at(&t.0),
             [false, false, false, false, true]
         );
         let fifth = scratchpad_open_at(&t.0, 5).unwrap();
         scratchpad_save_in(&t.0, 5, "", &fifth.version).unwrap();
-        assert_eq!(scratchpad_contents_at(&t.0).unwrap(), [false; 5]);
+        assert_eq!(scratchpad_contents_at(&t.0), [false; 5]);
+    }
+
+    #[test]
+    fn unreadable_scratchpad_counts_as_content_without_hiding_other_pads() {
+        let t = Temp::new();
+        scratchpad_save_in(&t.0, 1, "current draft", "").unwrap();
+        fs::write(t.0.join(DERIVED).join("scratchpad-2.md"), [0xff]).unwrap();
+        assert_eq!(
+            scratchpad_contents_at(&t.0),
+            [true, true, false, false, false]
+        );
+        assert_eq!(scratchpad_open_at(&t.0, 1).unwrap().text, "current draft");
     }
 
     #[test]

@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { EditorState } from "@codemirror/state";
 import { onMount, tick } from "svelte";
 import { on } from "svelte/events";
 import { errorText, type MessageKey, t } from "../../i18n";
@@ -21,7 +22,7 @@ import {
 import Button from "../../ui/Button.svelte";
 import Icon from "../../ui/Icon.svelte";
 import Menu from "../../ui/Menu.svelte";
-import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
+import { type Autosave, type AutosaveState } from "../notes/autosave";
 import { type FolderGone, folderNotice } from "../notes/folder-state";
 import { systemLink } from "../notes/link-actions";
 import MarkdownEditor from "../notes/MarkdownEditor.svelte";
@@ -29,6 +30,7 @@ import { spaces } from "../notes/spaces-store";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { appendDraftEdit } from "./draft";
 import { scratchpadSyncAction } from "./folder-sync";
+import { createPadSession, type PadSession, switchPadAfterFlush } from "./session";
 
 let {
   active = false,
@@ -58,7 +60,12 @@ const pads = [1, 2, 3, 4, 5];
 let selectedPad = $state(1);
 let contents = $state<boolean[]>(pads.map(() => false));
 let raw = $state("");
-let version = "";
+let session: PadSession | null = null;
+const editorStates = new Map<number, { version: string; folder: string; state: EditorState }>();
+let initialState = $state.raw<EditorState>();
+let selectionError = $state("");
+let selectionReady = false;
+let syncAfterUnlock = false;
 let status = $state<AutosaveState>("saved");
 let error = $state("");
 let resolving = $state(false);
@@ -87,7 +94,7 @@ let generation = 0;
 let revision = 0;
 
 function dirty(): boolean {
-  return saving?.unsaved() !== null;
+  return saving !== null && saving.unsaved() !== null;
 }
 
 function failure(cause: unknown): string {
@@ -139,7 +146,9 @@ function clearState() {
   saving = null;
   opened = null;
   raw = "";
-  version = "";
+  session = null;
+  initialState = undefined;
+  selectionError = "";
   status = "saved";
   error = "";
   updated = false;
@@ -149,30 +158,18 @@ function clearState() {
   closeLinkMenu();
 }
 
-/** The folder the autosave's text was read from (`setupAutosave`). */
-let savingFrom = "";
-/** `from`: the folder the text was read from, the only one its saves go to. */
+/** Each autosave binds its pad, folder and evolving disk version for its whole lifetime. */
 function setupAutosave(baseVersion: string, from: string) {
   saving?.stop();
-  const pad = selectedPad;
-  savingFrom = from;
-  version = baseVersion;
   status = "saved";
   error = "";
-  saving = createAutosave({
-    version: baseVersion,
-    save: async (text, base) => {
-      const result = await scratchpadSave(pad, from, text, base);
-      if (result.status === "saved") version = result.version;
-      return result;
-    },
-    onState: (next, cause) => {
-      revision++;
-      status = next;
-      if (next === "saved") folderGone = null;
-      error = cause ? failure(cause) : "";
-    },
+  session = createPadSession(selectedPad, from, baseVersion, scratchpadSave, (next, cause) => {
+    revision++;
+    status = next;
+    if (next === "saved") folderGone = null;
+    error = cause ? failure(cause) : "";
   });
+  saving = session.saving;
 }
 
 /** The latest load while it is under way: the editor takes no edits until it completed; older ones
@@ -184,34 +181,68 @@ function locked() {
 
 async function refreshContents() {
   const current = generation;
-  const result = await scratchpadContents();
-  if (current === generation && result.folder === folder?.path) contents = result.contents;
+  try {
+    const result = await scratchpadContents();
+    if (current === generation && result.folder === folder?.path) contents = result.contents;
+  } catch {
+    // Indicators are best-effort; they must never block opening or saving the current draft.
+  }
 }
 
 async function switchPad(pad: number) {
-  if (pad === selectedPad || locked() || !opened || folderGone) return;
+  if (
+    pad === selectedPad ||
+    locked() ||
+    !opened ||
+    folderGone ||
+    status === "conflict" ||
+    status === "error"
+  )
+    return;
   const current = ++generation;
   loading = current;
   closeLinkMenu();
   try {
     // The old autosave keeps its pad and base until all pending writes finish. A failure leaves
     // the old editor (including its undo history) in place, with the existing save notice.
-    if ((await flush()) !== "saved" || current !== generation) return;
-    const note = await scratchpadOpen(pad);
-    if (current !== generation) return;
+    const note = await switchPadAfterFlush(
+      session,
+      pad,
+      scratchpadOpen,
+      () => current === generation,
+    );
+    if (!note) return;
+    const state = editorCore?.getView()?.state;
+    if (state && session)
+      editorStates.set(selectedPad, {
+        state,
+        version: session.version,
+        folder: session.folder,
+      });
+    if (note.folder !== folder?.path) editorStates.clear();
+    const remembered = editorStates.get(pad);
     contents[selectedPad - 1] = Boolean(raw.trim());
     clearState();
     selectedPad = pad;
     opened = note;
     raw = note.text;
     setupAutosave(note.version, note.folder);
-    await scratchpadSelect(pad);
+    initialState =
+      remembered?.version === note.version && remembered.folder === note.folder
+        ? remembered.state
+        : undefined;
+    try {
+      await scratchpadSelect(pad);
+    } catch (e) {
+      selectionError = errorText(e);
+    }
     if (note.folder !== folder?.path) scheduleReload();
-    else await refreshContents();
+    else void refreshContents();
   } catch (e) {
     if (current === generation) error = failure(e);
   } finally {
     if (loading === current) loading = 0;
+    reloadAfterUnlock();
     await tick();
     if (active && current === generation) editorCore?.focus();
   }
@@ -232,6 +263,7 @@ async function loadFolder(value: ScratchpadFolder | null) {
     if (pending && (await pending.flush()) !== "saved") return;
     if (current !== generation) return;
     folder = value;
+    editorStates.clear();
     clearState();
     contents = pads.map(() => false);
     if (value?.state !== "available") return;
@@ -242,11 +274,19 @@ async function loadFolder(value: ScratchpadFolder | null) {
     setupAutosave(note.version, note.folder);
     // The primary changed between the two reads: read the folder again, so both agree.
     if (note.folder !== value.path) scheduleReload();
-    else await refreshContents();
+    else void refreshContents();
   } catch (e) {
     if (current === generation) error = failure(e);
   } finally {
     if (loading === current) loading = 0;
+    reloadAfterUnlock();
+  }
+}
+
+function reloadAfterUnlock() {
+  if (!locked() && syncAfterUnlock) {
+    syncAfterUnlock = false;
+    scheduleReload();
   }
 }
 
@@ -273,6 +313,10 @@ function scheduleReload() {
 }
 
 async function syncWithDisk() {
+  if (!selectionReady || locked()) {
+    syncAfterUnlock = true;
+    return;
+  }
   const current = generation;
   const editRevision = revision;
   const stale = () => {
@@ -280,6 +324,10 @@ async function syncWithDisk() {
     return current !== generation;
   };
   const value = await scratchpadFolder();
+  if (locked()) {
+    syncAfterUnlock = true;
+    return;
+  }
   if (stale()) return;
   switch (scratchpadSyncAction(folder, folderGone, value, opened !== null, dirty())) {
     case "switch":
@@ -311,9 +359,17 @@ async function syncWithDisk() {
     await loadFolder(value);
     return;
   }
-  await refreshContents();
-  if (stale() || dirty() || locked() || status !== "saved") return;
+  void refreshContents();
+  if (locked()) {
+    syncAfterUnlock = true;
+    return;
+  }
+  if (stale() || dirty() || status !== "saved") return;
   const note = await scratchpadOpen(selectedPad);
+  if (locked()) {
+    syncAfterUnlock = true;
+    return;
+  }
   if (
     stale() ||
     editRevision !== revision ||
@@ -324,7 +380,7 @@ async function syncWithDisk() {
   )
     return;
   // Another folder with the same text, as after a primary change back and forth, rebinds the saves.
-  if (note.version !== version || note.folder !== savingFrom) {
+  if (note.version !== session?.version || note.folder !== session?.folder) {
     const changed = note.text !== raw;
     revision++;
     setupAutosave(note.version, note.folder);
@@ -355,6 +411,7 @@ async function resolve(keep: boolean) {
     error = failure(e);
   } finally {
     resolving = false;
+    reloadAfterUnlock();
   }
 }
 
@@ -445,6 +502,7 @@ async function promote() {
   } finally {
     promoting = false;
     editorCore?.setReadOnly(locked());
+    reloadAfterUnlock();
   }
 }
 
@@ -492,7 +550,7 @@ export async function flush(): Promise<AutosaveState> {
 }
 
 export async function prepareExit(): Promise<boolean> {
-  if (locked()) {
+  if (promoting || resolving || folderSwitching) {
     error = t("scratchpad.exitBusy");
     return false;
   }
@@ -501,7 +559,7 @@ export async function prepareExit(): Promise<boolean> {
 }
 
 export async function prepareFolderSwitch(): Promise<boolean> {
-  if (locked()) {
+  if (promoting || resolving || folderSwitching) {
     error = t("scratchpad.exitBusy");
     return false;
   }
@@ -510,8 +568,7 @@ export async function prepareFolderSwitch(): Promise<boolean> {
   if (!opened) return true;
   const saved = (await flush()) === "saved";
   if (!saved) {
-    folderSwitching = false;
-    editorCore?.setReadOnly(locked());
+    finishFolderSwitch();
   }
   return saved;
 }
@@ -519,6 +576,7 @@ export async function prepareFolderSwitch(): Promise<boolean> {
 export function finishFolderSwitch() {
   folderSwitching = false;
   editorCore?.setReadOnly(locked());
+  reloadAfterUnlock();
 }
 
 export async function reloadFolder() {
@@ -560,13 +618,15 @@ onMount(() => {
   const first = generation;
   void Promise.all([scratchpadFolder(), scratchpadSelected()])
     .then(([value, pad]) => {
-      if (first === generation) {
-        selectedPad = pad;
-        return loadFolder(value);
-      }
+      selectedPad = pad;
+      selectionReady = true;
+      if (first === generation) return loadFolder(value);
+      scheduleReload();
     })
     .catch((e) => {
+      selectionReady = true;
       error = errorText(e);
+      reloadAfterUnlock();
     });
   return () => {
     clearTimeout(copyTimer);
@@ -671,6 +731,7 @@ onMount(() => {
       <MarkdownEditor
         bind:this={editorCore}
         initialText={opened.text}
+        {initialState}
         label={t("scratchpad.pad", { number: selectedPad })}
         placeholder={t("scratchpad.placeholder")}
         path={null}
@@ -694,6 +755,7 @@ onMount(() => {
       />
       {/key}
     </div>
+    {#if selectionError}<p class="error" role="alert">{selectionError}</p>{/if}
     <div class="pads" role="group" aria-label={t("scratchpad.label")}
       {@attach (element) => on(element, "wheel", (event) => {
         if (event.deltaY === 0) return;
@@ -704,9 +766,9 @@ onMount(() => {
         <button type="button" class="pad" class:current={pad === selectedPad}
           class:filled={pad === selectedPad ? Boolean(raw.trim()) : contents[pad - 1]}
           aria-label={t("scratchpad.pad", { number: pad })}
-          title={t("scratchpad.pad", { number: pad })}
+          title={status === "conflict" || status === "error" ? t("scratchpad.switchBlocked") : t("scratchpad.pad", { number: pad })}
           aria-current={pad === selectedPad ? "true" : undefined}
-          disabled={locked() || folderGone !== null}
+          disabled={locked() || folderGone !== null || status === "conflict" || status === "error"}
           onclick={() => void switchPad(pad)}><span></span></button>
       {/each}
     </div>

@@ -3,7 +3,7 @@ import { isolateHistory, redo, undo } from "@codemirror/commands";
 import { Compartment, EditorState, type Transaction } from "@codemirror/state";
 import { type EditorView, keymap } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
-import { applyTextChanges, editorExtensions, editorState } from "./editor";
+import { applyTextChanges, editorExtensions, editorState, restoreEditorState } from "./editor";
 import { grids, notePath } from "./live-formatting";
 import { addProperty } from "./properties";
 import { rawHistory, rawText } from "./reload";
@@ -194,4 +194,42 @@ describe("decoupled editor options", () => {
     });
     expect(ranges).toEqual([]);
   });
+});
+
+it("restores Clear's undo history with fresh editor compartments after switching away", () => {
+  const original = "first\r\nsecond\n";
+  const oldReadOnly = new Compartment();
+  const baseExtensions = () => [
+    ...editorExtensions(
+      () => {},
+      () => {},
+      "Scratchpad",
+      () => [],
+      { frontmatter: false },
+    ),
+    rawText.init(() => original),
+    rawHistory,
+  ];
+  let state = editorState(original, [
+    ...baseExtensions(),
+    oldReadOnly.of(EditorState.readOnly.of(false)),
+  ]);
+  state = state.update({
+    changes: { from: 0, to: state.doc.length },
+    annotations: isolateHistory.of("full"),
+  }).state;
+  state = state.update({ effects: oldReadOnly.reconfigure(EditorState.readOnly.of(true)) }).state;
+  const newReadOnly = new Compartment();
+  state = restoreEditorState(state, [
+    ...baseExtensions(),
+    newReadOnly.of(EditorState.readOnly.of(false)),
+  ]);
+  expect(state.readOnly).toBe(false);
+  const dispatch = (transaction: Transaction) => {
+    state = transaction.state;
+  };
+  expect(undo({ state, dispatch })).toBe(true);
+  expect(state.field(rawText)).toBe(original);
+  state = state.update({ effects: newReadOnly.reconfigure(EditorState.readOnly.of(true)) }).state;
+  expect(state.readOnly).toBe(true);
 });
