@@ -8489,6 +8489,23 @@ otes",
     }
 
     #[test]
+    fn scratchpad_save_on_another_pad_detects_conflict_and_leaves_pad_one() {
+        let t = Temp::new();
+        scratchpad_save_in(&t.0, 1, "first pad", "").unwrap();
+        let Saved::Saved { version } = scratchpad_save_in(&t.0, 2, "two", "").unwrap() else {
+            panic!("expected initial save");
+        };
+        let path = t.0.join(DERIVED).join("scratchpad-2.md");
+        fs::write(&path, "external").unwrap();
+        assert_eq!(
+            scratchpad_save_in(&t.0, 2, "mine", &version).unwrap(),
+            Saved::Conflict
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+        assert_eq!(scratchpad_open_at(&t.0, 1).unwrap().text, "first pad");
+    }
+
+    #[test]
     fn scratchpad_save_with_empty_base_conflicts_when_file_exists() {
         let t = Temp::new();
         let dir = t.0.join(DERIVED);

@@ -176,7 +176,11 @@ function setupAutosave(baseVersion: string, from: string) {
  * that never answer do not hold it. */
 let loading = $state(0);
 function locked() {
-  return promoting || resolving || folderSwitching || loading !== 0;
+  return busy() || folderSwitching;
+}
+/** What defers a sync. A folder switch does not: its reload is the sync that brings the new text in. */
+function busy() {
+  return promoting || resolving || loading !== 0;
 }
 
 async function refreshContents() {
@@ -214,7 +218,7 @@ async function switchPad(pad: number) {
     if (!note) return;
     const state = editorCore?.getView()?.state;
     if (state && session)
-      editorStates.set(selectedPad, {
+      editorStates.set(session.pad, {
         state,
         version: session.version,
         folder: session.folder,
@@ -313,7 +317,7 @@ function scheduleReload() {
 }
 
 async function syncWithDisk() {
-  if (!selectionReady || locked()) {
+  if (!selectionReady || busy()) {
     syncAfterUnlock = true;
     return;
   }
@@ -324,7 +328,7 @@ async function syncWithDisk() {
     return current !== generation;
   };
   const value = await scratchpadFolder();
-  if (locked()) {
+  if (busy()) {
     syncAfterUnlock = true;
     return;
   }
