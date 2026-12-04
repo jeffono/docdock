@@ -186,10 +186,12 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   exception, see [0014](decisions/0014-app-windows.md). Dragging and resizing go
   through Tauri's `start_dragging` and `start_resize_dragging`, from the window's own commands.
   A drag, an opacity change or a click on a revealed window with Alt held calls
-  `platform::mask_alt_release`: until Alt is up, a low-level keyboard hook on its own thread holds
-  back Alt's release and replays it after the unassigned key 0xE8, so the app in use, which saw
-  Alt alone, does not open its menu bar. Tapping 0xE8 at once is not enough: Alt's autorepeat
-  re-arms Electron's and Chromium's menus. Every floating window also suppresses `SC_KEYMENU`
+  `platform::mask_alt_release`: until Alt is up, a low-level keyboard hook on its own thread
+  replaces the user's Alt release, from inside the hook, with the unassigned key 0xE8 followed by
+  a copy of that release, so the app in use, which saw Alt alone, does not open its menu bar.
+  Tapping 0xE8 at once is not enough: Alt's autorepeat re-arms Electron's and Chromium's menus.
+  The release is held back only once `SendInput` confirms its copy is in; otherwise it goes on,
+  and Alt never stays down. Every floating window also suppresses `SC_KEYMENU`
   (`platform::suppress_key_menu`), as `main` does, for when it has focus.
   The window is the image plus a transparent `floats::SHADOW_PAD` gutter on every side, and keeps
   the image's aspect ratio: from the natural size on opening, from the saved size on restoring,
