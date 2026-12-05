@@ -6,6 +6,8 @@ git history (`git log --merges`) and releases in the tags.
 
 ## In progress
 
+- Stage 1 (a section in a post-it) is on branch `section-postit`, detailed below.
+
 ## Next
 
 Long notes, then appearance, in this order.
@@ -32,6 +34,25 @@ Long notes, then appearance, in this order.
 5. **Reorder sections** (standard, S–M): press and hold a rail line (~300 ms) until it lifts, then
    drag; no modifier, since Alt+drag moves post-its. Alt+Shift+↑/↓ with the caret in a heading moves
    its section. Each move is one undoable edit.
+
+### Stage 1 detail: a section in a post-it
+
+- **Opening:** in the expanded card's reading view, a heading's context menu (right click, Shift+F10,
+  Menu) has "Open section as floating window"; dragging a heading out of the panel opens it at the
+  drop point, as dragging a card does, the ghost showing the section. A note keeps one post-it: one
+  already open shows the section instead, moved there when dragged.
+- **Showing:** the post-it opens with the section unfolded and scrolled to its heading, every other
+  section folded; the rail reaches the rest. The title bar names the note and the section. Its folds
+  are its own, kept with the window, apart from the note's shared `folds.json`; a whole-note post-it
+  keeps using that store.
+- **State:** `floating.json` entries gain an optional `section` (the fold key) and their own fold
+  keys, absent for whole notes, so older builds read the same file. A renamed or deleted heading
+  falls back to the whole note with a quiet notice, and the entry forgets the section.
+- **Editing** edits the whole note, scrolled to the section; leaving editing returns to the section.
+- **Tests:** entry round trip and fallback in Rust; section opening rules in TypeScript. Manual
+  script for the menu, the drag, reuse of an open post-it and the fallback; screenshots for
+  approval. Cross-provider review before the `floating.json` change lands.
+- **Docs:** `DESIGN.md` (floating notes), `ARCHITECTURE.md` (floating state).
 
 ## Later
 
