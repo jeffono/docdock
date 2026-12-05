@@ -92,6 +92,8 @@ pub fn run() {
         commands::app_note_text,
         commands::app_set_note_text,
         commands::app_fonts,
+        commands::app_imported_schemes,
+        commands::app_set_imported_schemes,
         commands::app_autostart,
         commands::app_set_autostart,
         commands::shortcut_record,

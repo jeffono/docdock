@@ -1431,6 +1431,19 @@ pub fn app_set_note_text(
     crate::floating::note_text_changed();
     Ok(text)
 }
+/// The base16 schemes imported from files, offered beside the bundled catalog.
+#[tauri::command]
+pub fn app_imported_schemes(app: AppHandle) -> Vec<crate::note_text::Scheme> {
+    crate::notes::imported_schemes(&app)
+}
+/// Replaces the imported schemes and answers them as kept.
+#[tauri::command]
+pub fn app_set_imported_schemes(
+    app: AppHandle,
+    schemes: Vec<crate::note_text::Scheme>,
+) -> Result<Vec<crate::note_text::Scheme>, Error> {
+    crate::notes::set_imported_schemes(&app, schemes)
+}
 /// The installed font families, for the note font choices.
 #[tauri::command(async)]
 pub fn app_fonts() -> Result<Vec<String>, String> {

@@ -122,6 +122,26 @@ struct Settings {
     color_palette: Option<Vec<crate::note_text::PaletteColor>>,
     #[serde(default, deserialize_with = "lenient")]
     html_colors: bool,
+    /// The base16 schemes for each theme (decision 0022); absent while the identity's.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    light_scheme: Option<crate::note_text::Scheme>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    dark_scheme: Option<crate::note_text::Scheme>,
+    /// base16 schemes imported from files, offered beside the bundled catalog.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    imported_schemes: Vec<crate::note_text::Scheme>,
     #[serde(
         default = "first_scratchpad",
         deserialize_with = "scratchpad_or_default"
@@ -205,6 +225,9 @@ impl Default for Settings {
             note_text_size: Default::default(),
             color_palette: Default::default(),
             html_colors: Default::default(),
+            light_scheme: Default::default(),
+            dark_scheme: Default::default(),
+            imported_schemes: Default::default(),
             selected_scratchpad: first_scratchpad(),
             group_by_folder: Default::default(),
             spaces: Default::default(),
@@ -572,6 +595,8 @@ impl Settings {
             size: self.note_text_size,
             palette: self.color_palette.clone(),
             html_colors: self.html_colors,
+            light_scheme: self.light_scheme.clone(),
+            dark_scheme: self.dark_scheme.clone(),
         }
         .normalized()
     }
@@ -596,9 +621,26 @@ pub fn set_note_text(
         settings.note_text_size = text.size;
         settings.color_palette = text.palette.clone();
         settings.html_colors = text.html_colors;
+        settings.light_scheme = text.light_scheme.clone();
+        settings.dark_scheme = text.dark_scheme.clone();
     })?;
     crate::note_text::cache(&text);
     Ok(text)
+}
+/// The base16 schemes imported from files (decision 0022).
+pub fn imported_schemes(app: &AppHandle) -> Vec<crate::note_text::Scheme> {
+    let schemes = config(app)
+        .map(|p| load(&p).imported_schemes)
+        .unwrap_or_default();
+    crate::note_text::imported(schemes)
+}
+pub fn set_imported_schemes(
+    app: &AppHandle,
+    schemes: Vec<crate::note_text::Scheme>,
+) -> Result<Vec<crate::note_text::Scheme>, Error> {
+    let schemes = crate::note_text::imported(schemes);
+    update(app, |settings| settings.imported_schemes = schemes.clone())?;
+    Ok(schemes)
 }
 pub fn spelling(app: &AppHandle) -> Result<bool, Error> {
     Ok(!load(&config(app)?).spelling_off)

@@ -4,6 +4,10 @@ Each stage shows its model level (see `AGENTS.md`) and cost: S (up to a day), M 
 weeks), XL (several weeks, high risk). Detail a stage before starting it. Completed stages are in the
 git history (`git log --merges`) and releases in the tags.
 
+## In progress
+
+- Stage 1 (base16 themes) is on branch `base16-themes`.
+
 ## Next
 
 Appearance, then reordering sections, in this order.

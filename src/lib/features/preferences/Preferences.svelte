@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import { applyNoteText } from "../../fonts";
 import { dateTime, errorText, type MessageKey, t } from "../../i18n";
 import {
   type ActiveFolder,
@@ -98,6 +99,7 @@ import {
   loadEscapeClearsSearch,
   setEscapeClearsSearch,
 } from "./search-clear-store";
+import ThemeSchemes from "./ThemeSchemes.svelte";
 import { loadTabWheelMode, setTabWheelMode, tabWheelMode } from "./tab-wheel-store";
 import UnlockVault from "./UnlockVault.svelte";
 import { loadVault } from "./vault-store";
@@ -307,7 +309,11 @@ function setNoteText(change: Partial<NoteTextStyle>) {
   if (!noteText) return;
   const next = { ...noteText, ...change };
   return action(async () => {
-    noteText = await appSetNoteText(next);
+    const text = await appSetNoteText(next);
+    // Before the palette editor reads its default hues again, whichever arrives first of this
+    // answer and the panel's `note-text` event.
+    applyNoteText(text);
+    noteText = text;
   }).finally(resetTextSize);
 }
 /**
@@ -615,6 +621,11 @@ onMount(() => {
         {/each}
       </fieldset>
       <fieldset disabled={busy || !noteText}>
+        <legend>{t("themes.title")}</legend>
+        <p class="hint">{t("themes.hint")}</p>
+        <ThemeSchemes light={noteText?.lightScheme ?? null} dark={noteText?.darkScheme ?? null} disabled={busy || !noteText} onchange={(change) => setNoteText(change)} />
+      </fieldset>
+      <fieldset disabled={busy || !noteText}>
         <legend>{t("preferences.noteText")}</legend>
         <p class="hint">{t("preferences.noteTextHint")}</p>
         <div class="font">
@@ -639,7 +650,10 @@ onMount(() => {
       <fieldset disabled={!noteText}>
         <legend>{t("palette.title")}</legend>
         <p class="hint">{t("palette.hint")}</p>
-        <PaletteEditor palette={noteText?.palette ?? null} disabled={!noteText} onchange={savePalette} />
+        <!-- The default hues come from the schemes' tokens: read again when they change. -->
+        {#key `${noteText?.lightScheme?.name}|${noteText?.darkScheme?.name}`}
+          <PaletteEditor palette={noteText?.palette ?? null} disabled={!noteText} onchange={savePalette} />
+        {/key}
         <label class="html-colors"><input type="checkbox" checked={noteText?.htmlColors ?? false} disabled={busy || !noteText} onchange={(event) => { const htmlColors = event.currentTarget.checked; event.currentTarget.checked = noteText?.htmlColors ?? false; void setNoteText({ htmlColors }); }} />{t("palette.html")}</label>
       </fieldset>
       <div class="setting">
