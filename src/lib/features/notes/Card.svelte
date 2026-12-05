@@ -229,7 +229,7 @@ $effect(() => {
       const next = stackAt(depth);
       if (next.length <= depth || depth > 6) {
         const now = untrack(() => stuck);
-        if (next.length !== now.length || next.some((s, i) => s !== now[i])) stuck = next;
+        if (next.length !== now.length || next.some((s, i) => s.key !== now[i].key)) stuck = next;
         return;
       }
     }
