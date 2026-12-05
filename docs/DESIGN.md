@@ -519,6 +519,7 @@ notes differ only in section and starting state.
 | Ctrl+;                                        | Add a frontmatter property: a new line in the block, created if needed, with keys offered  |
 | /                                             | Open slash commands at the start of a line or after whitespace                             |
 | Alt+Shift+A                                   | Cycle lowercase → Sentence case → Capitalize Each Word → UPPERCASE                         |
+| Ctrl+Shift+[ / Ctrl+Shift+]                   | Fold / unfold the section around the cursor; by the character, so `{` / `}` count too      |
 | Ctrl+E                                        | Toggle reading and editing from anywhere in the panel                                      |
 | Ctrl+F / Ctrl+H                               | Find / replace in the note, starting from the selection; Ctrl+F again goes to the bar      |
 | Enter / Shift+Enter, F3 / Shift+F3            | Next / previous match                                                                      |
@@ -696,6 +697,34 @@ writing history to disk.
 
 - Reading and editing share `features/notes/content.css`, scoped by `.note-content`. List paragraphs
   stay tight, like editor lines.
+- **Sections:** a heading's section runs to the next heading of the same or a higher level, or to a
+  thematic break, which stays visible; text before the first heading never folds. In the expanded
+  card, post-its and the editor, a heading with something below it has a small muted ▼ in its left
+  gutter, centered on its first line, as the note list's chevrons: shown on hover, and as ▶ while
+  folded, when the heading ends in a muted "…". Notes leave a wider left padding (`--space-4` plus
+  `--space-3`) so the chevron clears both the heading and the edge. A click toggles the section;
+  Alt+click folds every other section at its level and opens it, or, on the only one open there,
+  opens the others again; either way the clicked heading keeps its place on screen. With "Fold other
+  sections when opening one" (Preferences, off by default), opening a section folds its siblings.
+  Links to an anchor, focusing a task, the double click that starts editing and the editor's cursor
+  (find, typing) unfold what hides their target. Folds are kept per note in the notes folder and
+  shared by reading and editing.
+- **Navigation rail:** post-its and their editor, for notes with three headings or more that
+  overflow, show short 2 px lines at the right edge, vertically centered, one per heading (H1
+  `--space-4` wide, H2 `--space-3`, H3+ `--space-2`): the current section in `--color-fg`, the
+  rest `--color-line`. Under the pointer the lines swell as a wave, up to 1.6 times as long for the
+  nearest, which also grows to 3 px in `--color-muted`; at once a speech bubble (`--color-surface`,
+  1 px `--color-line` border, `--radius-sm`) names its heading, centered on that line with its
+  tail pointing to it. A click opens that section and its parents and scrolls to it. The text keeps
+  room for the rail.
+- **Current heading:** the panel's expanded card scrolls inside the list, so instead of the rail,
+  lines stuck under the card's header name the sections of the text in sight, outermost first, one
+  row each indented by depth with no rule between them (`--font-size-sm`, semibold, parents in
+  `--color-muted` and the innermost in `--color-fg`, accent on hover, `--color-surface`, 1 px
+  `--color-line` below the stack). A section gets its row once its heading scrolls under the
+  stack. Any row opens a menu of the note's headings hanging from the stack with no gap, indented
+  by level, the current one in accent; choosing one opens it and scrolls it below its parents'
+  rows.
 - Images load lazily. Consecutive lines of a paragraph holding only two or more local images,
   separated by whitespace or line breaks, show a grid of square thumbnails; a line of text between
   them splits the grid, and a lone image stays in its text; in a preview they are smaller (at least twice
@@ -918,7 +947,8 @@ tab label.
   adding skipped editors and conflicts only when nonzero (a dismissible list notice or nearby status
   in General). The list notice is green with a check when nothing was skipped or conflicted, amber
   with an alert otherwise.
-- **General:** Spaces, note order, date grouping, relative dates, frontmatter date recording,
+- **General:** Spaces, note order, date grouping, relative dates, "Fold other sections when opening
+  one" (off by default, with a hint), frontmatter date recording,
   closed note preview (`Off`, `Hover or focus` default, or `Alt + hover or focus` where mouse hover
   also works unfocused),
   "Web suggestions while searching notes" (off by default, with a hint that typed searches go to the

@@ -2,10 +2,12 @@ import { get, type Writable, writable } from "svelte/store";
 import {
   type Grouping,
   type NoteOrder,
+  notesAutoCollapseSections,
   notesGrouping,
   notesOrder,
   notesRecordFrontmatterDates,
   notesRelativeDates,
+  notesSetAutoCollapseSections,
   notesSetGrouping,
   notesSetOrder,
   notesSetRecordFrontmatterDates,
@@ -14,6 +16,8 @@ import {
 export const noteOrder = writable<NoteOrder>("modified-desc");
 export const recordFrontmatterDates = writable(true);
 export const relativeDates = writable(false);
+/** Opening a section folds its siblings, as an accordion. */
+export const autoCollapseSections = writable(false);
 export const grouping = writable<Grouping>("none");
 export const noteOrderBusy = writable(false);
 let loaded: Promise<void> | undefined;
@@ -23,8 +27,10 @@ export function loadNoteOrder() {
     notesGrouping(),
     notesRelativeDates(),
     notesRecordFrontmatterDates(),
+    notesAutoCollapseSections(),
   ])
-    .then(([value, grouped, relative, record]) => {
+    .then(([value, grouped, relative, record, accordion]) => {
+      autoCollapseSections.set(accordion);
       relativeDates.set(relative);
       recordFrontmatterDates.set(record);
       noteOrder.set(value);
@@ -54,3 +60,6 @@ export const setNoteOrder = (value: NoteOrder) => setPreference(value, notesSetO
 
 export const setRecordFrontmatterDates = (enabled: boolean) =>
   setPreference(enabled, notesSetRecordFrontmatterDates, recordFrontmatterDates);
+
+export const setAutoCollapseSections = (enabled: boolean) =>
+  setPreference(enabled, notesSetAutoCollapseSections, autoCollapseSections);

@@ -39,7 +39,7 @@
 }
 :host .cm-editor .cm-content {
   /* The card body's padding, so entering editing does not move the text. */
-  padding: var(--space-1) var(--space-3) var(--space-3);
+  padding: var(--space-1) var(--space-3) var(--space-3) calc(var(--space-4) + var(--space-3));
   caret-color: var(--color-fg);
 }
 :host .cm-editor .cm-cursor {
@@ -87,6 +87,15 @@
 
 :host .cm-editor .cm-line.h1 {
   padding-top: 0;
+}
+
+/* The fold chevron sits on the heading's text, below the line's top padding. */
+:host .cm-editor .cm-line.heading .fold-toggle {
+  top: var(--space-2);
+}
+
+:host .cm-editor .cm-line.h1 .fold-toggle {
+  top: 0;
 }
 
 :host .cm-editor .cm-line.list-item {

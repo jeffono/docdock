@@ -19,6 +19,7 @@ import {
   floatEndEdit,
   floatFinished,
   floatFocusTask,
+  floatFolds,
   floatNote,
   floatNoteAction,
   floatPinned,
@@ -26,6 +27,7 @@ import {
   floatSaveNote,
   floatSaveTask,
   floatSetCollapsed,
+  floatSetFolds,
   floatSetOpacity,
   floatSetTextScale,
 } from "../../ipc";
@@ -34,14 +36,25 @@ import Menu from "../../ui/Menu.svelte";
 import Notice from "../../ui/Notice.svelte";
 import { isArchived } from "../notes/archive";
 import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
+import { openTo, reveal, toggle } from "../notes/folds";
 import { DateSession } from "../notes/frontmatter-dates";
+import { holdPlace } from "../notes/hold-place";
 import { linkAction } from "../notes/link-actions";
 import type MarkdownEditor from "../notes/MarkdownEditor.svelte";
 import { repairTags, taskMarkerOffset } from "../notes/markdown";
 import NoteMenu, { type NoteMenuAction } from "../notes/NoteMenu.svelte";
+import {
+  currentHeading,
+  foldClick,
+  foldedBlockStart,
+  headingOf,
+  markFolds,
+} from "../notes/reading-folds";
 import { type EditStart, editStart } from "../notes/reading-position";
 import { renderNote, replaceReading } from "../notes/render";
+import SectionRail from "../notes/SectionRail.svelte";
 import { missesDates } from "../notes/search";
+import { liveKeys, normalize, type Section, sections } from "../notes/sections";
 import "../notes/content.css";
 import { type EditEvent, type EditState, type Effect, reading, step } from "./edit-state";
 import FloatEdges from "./FloatEdges.svelte";
@@ -68,6 +81,13 @@ let opacityOpen = $state(false);
 /** The note is gone, as after a rename the post-it did not see: only that shows, until it returns. */
 let gone = $state(false);
 let edit = $state<EditState>(reading);
+/** The shown note's sections, folded keys and the auto-collapse preference, read with the note. */
+let noteSections = $state<Section[]>([]);
+let folds = $state<ReadonlySet<string>>(new Set());
+let accordion = false;
+/** The section the reader is in, and whether the note overflows: the rail shows then. */
+let currentSection = $state<string>();
+let overflows = $state(false);
 /** The editor shows: being edited, saving on the way out, in a conflict or parked (hidden). */
 const editing = $derived(edit.mode !== "read" && edit.mode !== "entering");
 // While editing the window is active: its controls and save state stay in sight.
@@ -448,16 +468,61 @@ async function read() {
     return;
   }
   const snapshot = { ...note, path: at };
-  const fragment = await renderNote(note.text, at, {
-    task: (offset) => void saveTask(snapshot, offset),
-    fences: true,
-  });
+  const [fragment, stored] = await Promise.all([
+    renderNote(note.text, at, {
+      task: (offset) => void saveTask(snapshot, offset),
+      fences: true,
+    }),
+    // Folds are derived: an unreadable store folds nothing.
+    floatFolds().catch(() => null),
+  ]);
   if (current !== reads) return;
+  const normalized = normalize(note.text);
+  noteSections = sections(normalized);
+  if (stored) {
+    accordion = stored.autoCollapse;
+    const live = new Set(liveKeys(normalized, stored.keys));
+    folds = live;
+    if (live.size !== stored.keys.length) void floatSetFolds([...live]).catch(() => {});
+  }
   if (snapshot.version !== shown?.version) taskNotice = "";
   shown = snapshot;
   for (const element of fragment.querySelectorAll<HTMLElement>("a, button")) element.tabIndex = -1;
   replaceReading(body, fragment);
+  markFolds(body, noteSections, folds, foldLabels());
+  measureRail();
   markReady();
+}
+
+const foldLabels = () => ({ fold: t("section.fold"), unfold: t("section.unfold") });
+function setFolds(keys: ReadonlySet<string>) {
+  if (keys === folds) return;
+  folds = keys;
+  markFolds(body, noteSections, keys, foldLabels());
+  measureRail();
+  void floatSetFolds([...keys]).catch(() => {});
+}
+/** A chevron folds its section; Alt folds the others at its level. */
+function foldToggle(event: MouseEvent) {
+  const fold = foldClick(event);
+  if (!fold || edit.mode !== "read") return;
+  event.preventDefault();
+  const heading = (event.target as Element).closest("[data-section]");
+  holdPlace(
+    body,
+    () => heading?.getBoundingClientRect().top,
+    () => setFolds(toggle(noteSections, folds, fold.key, { alt: fold.alt, accordion })),
+  );
+}
+/** The rail shows for notes with three headings or more that overflow the post-it. */
+function measureRail() {
+  overflows = noteSections.length >= 3 && scroller.scrollHeight > scroller.clientHeight + 1;
+  currentSection = currentHeading(body, scroller.getBoundingClientRect().top + 1);
+}
+function jump(section: Section) {
+  setFolds(openTo(noteSections, folds, section.key));
+  headingOf(body, section.key)?.scrollIntoView({ block: "start" });
+  measureRail();
 }
 
 async function saveTask(snapshot: NonNullable<typeof shown>, from: number) {
@@ -625,7 +690,7 @@ function doubleClick(event: MouseEvent) {
   if (edit.mode !== "read" || theirs(event) || altGr(event)) return;
   event.preventDefault();
   if (event.ctrlKey) setTextScale(1);
-  else if (!gone && !(event.target as Element).closest("a[data-note-link]")) {
+  else if (!gone && !(event.target as Element).closest("a[data-note-link], .fold-toggle")) {
     asked = shown ? editStart(body, shown.text, event) : undefined;
     dispatch({ type: "begin" });
   }
@@ -766,10 +831,12 @@ function keydown(event: KeyboardEvent) {
 function focusReadingTask() {
   // Focus taken for a selection stays with it.
   if (!body || edit.mode !== "read" || collapsed || !document.hasFocus() || selectedText()) return;
-  const control = Array.from(body.querySelectorAll<HTMLInputElement>("input:enabled")).find(
-    (input) => input.getClientRects().length,
-  );
-  control?.focus({ preventScroll: true });
+  // The first task, unfolding its section when a fold hides it.
+  const control = body.querySelector<HTMLInputElement>("input:enabled");
+  if (!control) return;
+  const start = foldedBlockStart(body, control);
+  if (start !== undefined) setFolds(reveal(noteSections, folds, start));
+  control.focus({ preventScroll: true });
 }
 
 $effect(() => {
@@ -792,6 +859,7 @@ onMount(() => {
   apply(session.state);
   session.listen(apply);
   body.addEventListener("click", readingLink);
+  body.addEventListener("click", foldToggle);
   body.addEventListener("auxclick", readingLink);
   // Images, links and selected text never drag out: they could carry note addresses elsewhere.
   body.addEventListener("dragstart", noDrag);
@@ -801,6 +869,7 @@ onMount(() => {
     clearTimeout(busyTimer);
     saving?.stop();
     body.removeEventListener("click", readingLink);
+    body.removeEventListener("click", foldToggle);
     body.removeEventListener("auxclick", readingLink);
     body.removeEventListener("dragstart", noDrag);
     sheet.parentElement?.removeEventListener("wheel", wheel);
@@ -808,7 +877,7 @@ onMount(() => {
 });
 </script>
 
-<svelte:window onkeydown={keydown} onpointerup={pointerup} onpointercancel={pointerup} onfocus={focusReadingTask} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
+<svelte:window onresize={measureRail} onkeydown={keydown} onpointerup={pointerup} onpointercancel={pointerup} onfocus={focusReadingTask} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
 
 <div
   class="float"
@@ -825,13 +894,16 @@ onMount(() => {
   oncontextmenu={contextMenu}
 >
   <div class="sheet" class:collapsed bind:this={sheet}>
-    <div class="scroller" hidden={collapsed || editing} bind:this={scroller}>
+    <div class="scroller" hidden={collapsed || editing} bind:this={scroller} class:railed={overflows} onscroll={measureRail}>
       {#if busy}<div class="notices"><Notice icon="alert">{labels.busy}</Notice></div>{/if}
       {#if taskNotice}<div class="notices"><Notice icon="alert">{taskNotice}</Notice></div>{/if}
       {#if gone}<p class="gone" role="status">{labels.gone}</p>{/if}
       <!-- Built from the editor's parser as DOM nodes; note text never becomes HTML. -->
       <div class="body note-content" hidden={gone} bind:this={body} aria-label={name}></div>
     </div>
+    {#if overflows && !collapsed && !editing && !gone}
+      <SectionRail sections={noteSections} current={currentSection} onjump={jump} />
+    {/if}
     {#if Editor && opened !== null && editing}
       <div class="edit" hidden={collapsed}>
         {#if edit.mode === "parked"}
@@ -868,6 +940,14 @@ onMount(() => {
             fill
             spelling={false}
             stats={false}
+            folds={{
+              initial: folds,
+              onchange: (keys) => {
+                folds = keys;
+                void floatSetFolds([...keys]).catch(() => {});
+              },
+              accordion: () => accordion,
+            }}
             copy={floatClipboardWrite}
             onleave={() => dispatch({ type: "leave", after: "read" })}
             onblur={() => queueMicrotask(() => dispatch({ type: "blur" }))}
@@ -975,7 +1055,13 @@ onMount(() => {
   .scroller {
     height: 100%;
     overflow: auto;
-    padding: 0 var(--space-3);
+    /* Wider on the left: a heading's fold chevron sits there. */
+    padding: 0 var(--space-3) 0 calc(var(--space-4) + var(--space-3));
+  }
+
+  /* Room for the navigation rail at the right edge. */
+  .scroller.railed {
+    padding-right: calc(var(--space-4) + var(--space-2));
   }
 
   .scroller[hidden],
@@ -1000,7 +1086,7 @@ onMount(() => {
     --editor-pad-top: 0;
     --editor-pad-right: var(--space-3);
     --editor-pad-bottom: 0;
-    --editor-pad-left: var(--space-3);
+    --editor-pad-left: calc(var(--space-4) + var(--space-3));
     display: flex;
     flex-direction: column;
     height: 100%;

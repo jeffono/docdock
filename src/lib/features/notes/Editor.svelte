@@ -2,6 +2,7 @@
 import { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { onMount, untrack } from "svelte";
+import { get } from "svelte/store";
 import { errorText, type MessageKey, t } from "../../i18n";
 import { notesOpen, notesPasteImage, notesSave, type OpenNote } from "../../ipc";
 import Button from "../../ui/Button.svelte";
@@ -11,12 +12,13 @@ import { taskPreferences } from "../tasks/preferences-store";
 import TaskDialog from "../tasks/TaskDialog.svelte";
 import { updateTask } from "../tasks/tasks";
 import { type AutosaveState, createAutosave } from "./autosave";
+import { cachedFolds, loadFolds, saveFolds } from "./fold-store";
 import type { FolderGone } from "./folder-state";
 import { DateSession } from "./frontmatter-dates";
 import { imageInsertion } from "./image-paste";
 import MarkdownEditor from "./MarkdownEditor.svelte";
 import type { LinkChoice } from "./note-completion";
-import { loadNoteOrder, recordFrontmatterDates } from "./order-store";
+import { autoCollapseSections, loadNoteOrder, recordFrontmatterDates } from "./order-store";
 import type { EditStart } from "./reading-position";
 
 let {
@@ -378,6 +380,11 @@ function discardAndLeave() {
 }
 
 onMount(() => {
+  // Opened before the reading view read them (Ctrl+E after a restart): the stored folds arrive now.
+  const at = path;
+  void loadFolds(at, note.text).then((keys) => {
+    if (!disposed && at === path) core?.setFolds(keys);
+  });
   return () => {
     disposed = true;
     saving.stop();
@@ -488,6 +495,11 @@ async function editTask(view: EditorView) {
       error = errorText(e);
     }}
     {start}
+    folds={{
+      initial: cachedFolds(path),
+      onchange: (keys) => saveFolds(path, keys),
+      accordion: () => get(autoCollapseSections),
+    }}
   />
   <TaskDialog bind:this={taskDialog} />
 </div>

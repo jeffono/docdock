@@ -678,8 +678,11 @@ hidden unpinned notes across descendants, and keeps an active editor mounted. Fo
 are navigation keys; section jumps include collapsed groups. `notes.rs` atomically stores the set of
 collapse keys in `.docdock/collapsed-groups.json`, beside pinned `collapsed.json`, under a dedicated
 mutex and the trusted root guard (0009). Folder deletion drops descendant keys; a folder move and
-watcher folder rename pairs remap them, including empty folders. Global settings hold no folder names. The edited card keeps a
-fixed key, so pinning, a `_pinned.md` change or a rename moves it instead of rebuilding the editor.
+watcher folder rename pairs remap them, including empty folders. `.docdock/folds.json` atomically
+stores each note's folded heading keys under its relative path, with the same folder guards. The
+entries follow note and folder renames and moves and are dropped on deletion. Global settings hold no
+folder names. The edited card keeps a fixed key, so pinning, a `_pinned.md` change or a rename moves it
+instead of rebuilding the editor.
 `tauri.conf.json` disables native file-drop interception so HTML drag and drop works.
 
 ### Rendering and editing
@@ -691,6 +694,20 @@ image paths, and `Scratchpad.svelte` without them), because its styles must load
 sheets under the CSP. It tracks raw text apart from CodeMirror's offsets so mixed line endings survive
 edits, reloads, undo and redo; no Markdown is serialized. Code fences load local Lezer grammars on
 demand (`code-colors.ts`) for both views.
+
+`notes/sections.ts` derives folding and navigation ranges from the shared parser's top-level
+headings and thematic breaks. Ranges index the original note string, including mixed line endings.
+Fold keys encode the heading titles along the section path and the occurrence of that path.
+`folds.ts` holds the pure fold rules (toggle, Alt, accordion, reveal, jump); `reading-folds.ts`
+marks rendered blocks hidden and adds the chevrons, and `editor-folds.ts` maps the same sections onto
+CodeMirror's fold state, so the editor's own rules unfold a range the cursor enters. The panel keeps
+fold keys per window in `fold-store.ts` over `notes_folds`, bound to the folder choice (`issued`):
+a switch empties the cache and refuses older reads and writes, and nothing is written for a note
+before its stored set was read. A post-it reaches only its own note's through `float_folds` and
+`float_set_folds`, which confirm under `SAVING` that the window still shows the note it named.
+Keys whose heading is gone are dropped when a view loads them; an edit that moves an editor fold
+off its heading puts it back on that section. The editor's fold shortcut matches the typed
+character, not CodeMirror's US key names, so it works on layouts such as ABNT2.
 
 The Markdown extensions recognize highlights, fold markers on callouts and dollar-delimited TeX.
 Reading loads Temml on demand and builds detached MathML with trust disabled. The reader accepts
