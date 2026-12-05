@@ -481,9 +481,10 @@ async function read() {
   noteSections = sections(normalized);
   if (stored) {
     accordion = stored.autoCollapse;
-    const live = new Set(liveKeys(normalized, stored.keys));
+    const keys = stored.keys ?? [];
+    const live = new Set(liveKeys(normalized, keys));
     folds = live;
-    if (live.size !== stored.keys.length) void floatSetFolds([...live]).catch(() => {});
+    if (live.size !== keys.length) void floatSetFolds([...live]).catch(() => {});
   }
   if (snapshot.version !== shown?.version) taskNotice = "";
   shown = snapshot;

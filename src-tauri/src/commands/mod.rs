@@ -830,9 +830,10 @@ pub async fn floating_open_note(
     requests: State<'_, Sender<Request>>,
     path: String,
     rect: [i32; 4],
+    section: Option<String>,
 ) -> Result<(), Error> {
     let _issued = crate::notes::issued(chosen)?;
-    crate::floating::open_note(&app, &requests, path, rect)
+    crate::floating::open_note(&app, &requests, path, rect, section)
 }
 
 /// Gives keyboard focus to the named post-it while it is reading.
@@ -850,9 +851,10 @@ pub async fn floating_drag_start(
     requests: State<'_, Sender<Request>>,
     id: u64,
     path: String,
+    section: Option<String>,
 ) -> Result<(), Error> {
     let _issued = crate::notes::issued(chosen)?;
-    crate::floating::start_drag_note(&app, &requests, id, path)
+    crate::floating::start_drag_note(&app, &requests, id, path, section)
 }
 
 /// Finishes the active note drag, opening or keeping the post-it at the drop spot if committed.
@@ -982,7 +984,7 @@ pub fn float_note(
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FloatFolds {
-    keys: Vec<String>,
+    keys: Option<Vec<String>>,
     auto_collapse: bool,
 }
 /// The post-it's folded headings and whether opening one folds its siblings.
@@ -1000,6 +1002,10 @@ pub fn float_set_folds(
     keys: Vec<String>,
 ) -> Result<(), Error> {
     crate::floating::set_folds(&app, window.label(), keys)
+}
+#[tauri::command(async)]
+pub fn float_forget_section(window: tauri::WebviewWindow) -> Result<(), Error> {
+    crate::floating::forget_section(window.label())
 }
 #[tauri::command(async)]
 pub fn notes_auto_collapse_sections(app: AppHandle) -> Result<bool, Error> {

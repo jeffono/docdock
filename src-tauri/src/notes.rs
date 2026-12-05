@@ -6801,6 +6801,8 @@ mod tests {
             height: 100,
             opacity: 1.0,
             text_scale: None,
+            section: None,
+            section_folds: None,
             collapsed: false,
         }
     }

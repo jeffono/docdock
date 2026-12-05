@@ -118,12 +118,14 @@ pub enum DragHandoffEnd {
 pub enum NoteDragTarget {
     Ghost {
         path: String,
+        section: Option<String>,
         generation: u64,
         epoch: u64,
         folder: crate::notes::FolderIdentity,
     },
     Existing {
         label: String,
+        section: Option<String>,
         raw: isize,
         origin: Rect,
     },
@@ -135,9 +137,11 @@ pub enum EndDragOutcome {
     Cancelled,
     Moved {
         label: String,
+        section: Option<String>,
     },
     Spawn {
         path: String,
+        section: Option<String>,
         rect: Rect,
         generation: u64,
         epoch: u64,
@@ -766,11 +770,12 @@ impl Dock {
                         {
                             let rect = drag.last_rect.unwrap();
                             match drag.target {
-                                NoteDragTarget::Existing { label, .. } => {
-                                    EndDragOutcome::Moved { label }
+                                NoteDragTarget::Existing { label, section, .. } => {
+                                    EndDragOutcome::Moved { label, section }
                                 }
                                 NoteDragTarget::Ghost {
                                     path,
+                                    section,
                                     generation,
                                     epoch,
                                     folder,
@@ -782,6 +787,7 @@ impl Dock {
                                     });
                                     EndDragOutcome::Spawn {
                                         path,
+                                        section,
                                         rect,
                                         generation,
                                         epoch,

@@ -252,6 +252,7 @@ pub fn run() {
         commands::float_focus_task,
         commands::float_folds,
         commands::float_set_folds,
+        commands::float_forget_section,
         commands::float_clipboard_write,
         commands::float_set_text_scale,
         commands::float_set_collapsed,

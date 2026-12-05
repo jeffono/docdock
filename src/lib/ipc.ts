@@ -632,6 +632,7 @@ export type ImagePreviewUpdate = {
   version: number;
   kind: "image" | "note" | "postit";
   path: string | null;
+  section: string | null;
   side: "left" | "right";
   arrowY: number;
 };
@@ -660,12 +661,17 @@ export const floatingOpenNote = (
   chosen: number,
   path: string,
   rect: [number, number, number, number],
-) => invoke<void>("floating_open_note", { chosen, path, rect });
+  section: string | null = null,
+) => invoke<void>("floating_open_note", { chosen, path, rect, section });
 export const floatingFocusNote = (chosen: number, path: string) =>
   invoke<void>("floating_focus_note", { chosen, path });
 /** Starts a live pointer drag for `path`, showing its post-it ghost or moving its open window. */
-export const floatingDragStart = (chosen: number, id: number, path: string) =>
-  invoke<void>("floating_drag_start", { chosen, id, path });
+export const floatingDragStart = (
+  chosen: number,
+  id: number,
+  path: string,
+  section: string | null = null,
+) => invoke<void>("floating_drag_start", { chosen, id, path, section });
 /** Finishes the active note drag; `commit` opens or moves the post-it when outside the panel. */
 export const floatingDragEnd = (
   id: number,
@@ -736,6 +742,7 @@ export type FloatUpdate = {
   /** A floating image, or a post-it showing a note. */
   kind: "image" | "note";
   path: string | null;
+  section: string | null;
   /** Changes whenever a post-it's note may have changed: read it again with `floatNote`. */
   revision: number;
   /** From 0.15 to 1. */
@@ -815,8 +822,10 @@ export const floatSaveTask = (path: string, base: string, offset: number) =>
   invoke<SaveResult>("float_save_task", { path, base, offset });
 export const floatFocusTask = (take: boolean) => invoke<boolean>("float_focus_task", { take });
 /** The post-it note's folded section keys and the auto-collapse preference. */
-export const floatFolds = () => invoke<{ keys: string[]; autoCollapse: boolean }>("float_folds");
+export const floatFolds = () =>
+  invoke<{ keys: string[] | null; autoCollapse: boolean }>("float_folds");
 export const floatSetFolds = (keys: string[]) => invoke<void>("float_set_folds", { keys });
+export const floatForgetSection = () => invoke<void>("float_forget_section");
 /**
  * The post-it stops editing and gives focus back to the window that had it, unless `handOff`: the
  * panel takes the note next. A parked post-it then closes, keeping its place for when its folder

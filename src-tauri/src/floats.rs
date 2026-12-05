@@ -97,6 +97,12 @@ pub struct Entry {
     /// A post-it's text size against the panel's; absent for images and at the panel's own size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_scale: Option<f64>,
+    /// The opaque heading key shown by a section post-it; absent for whole notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    /// Its own folded headings; `None` with a section means its initial folds are not applied yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_folds: Option<Vec<String>>,
     /// A post-it shows only its title bar; `height` stays its expanded height. Absent when
     /// expanded, so older builds read the same file, and open it expanded.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -268,6 +274,16 @@ impl Store {
             && entry.kind == kind
         {
             entry.path = path.to_owned();
+        }
+    }
+
+    /// Saves a post-it's section and private folds; closed windows and images stay unchanged.
+    pub fn set_section(&mut self, id: &str, section: Option<String>, folds: Option<Vec<String>>) {
+        if let Some(entry) = self.entry_mut(id)
+            && entry.kind == Kind::Note
+        {
+            entry.section_folds = section.as_ref().and(folds);
+            entry.section = section;
         }
     }
 
@@ -772,6 +788,8 @@ mod tests {
             height: 200,
             opacity: 0.6,
             text_scale: None,
+            section: None,
+            section_folds: None,
             collapsed: false,
         }
     }
@@ -915,6 +933,39 @@ mod tests {
             kind: Kind::Note,
             ..entry(id, "a.md")
         }
+    }
+
+    // Catches private section folds disappearing when a saved post-it is reopened.
+    #[test]
+    fn a_section_post_it_round_trips_with_its_private_folds() {
+        let mut store = Store::default();
+        store.add(note(ID));
+        store.set_section(
+            ID,
+            Some("heading-key".into()),
+            Some(vec!["other-key".into()]),
+        );
+        assert_eq!(parse(&store.to_bytes()).unwrap(), store);
+        let json: Value = serde_json::from_slice(&store.to_bytes()).unwrap();
+        assert_eq!(json["entries"][0]["section"], "heading-key");
+        assert_eq!(
+            json["entries"][0]["sectionFolds"],
+            serde_json::json!(["other-key"])
+        );
+    }
+
+    // Catches existing whole-note entries gaining private folds or becoming unreadable.
+    #[test]
+    fn an_entry_without_a_section_loads_and_writes_without_section_fields() {
+        let old = serde_json::json!({"version": 1, "entries": [{
+            "id": ID, "kind": "note", "path": "a.md", "x": 10, "y": 20,
+            "width": 300, "height": 200, "opacity": 0.6
+        }]});
+        let store = parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(store.entries().next(), Some(&note(ID)));
+        let json: Value = serde_json::from_slice(&store.to_bytes()).unwrap();
+        assert!(json["entries"][0].get("section").is_none());
+        assert!(json["entries"][0].get("sectionFolds").is_none());
     }
 
     // Catches a file an older build wrote opening its post-its collapsed, or unreadable.
