@@ -53,7 +53,7 @@ const labels = $derived.by(() => {
   return {
     edit: t("postIt.edit"),
     panel: t("postIt.openInPanel"),
-    fit: t("postIt.fitHeight"),
+    fit: t("postIt.fit"),
     toggle: t(collapsed ? "postIt.expand" : "postIt.collapse"),
   };
 });

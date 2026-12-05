@@ -641,6 +641,20 @@ pub fn expand_rect(bar: Rect, expanded_height: i32, work: Rect) -> Rect {
     }
 }
 
+/// The post-it `window` resized to `width` by `height` pixels, what its text asks for: its top
+/// left corner stays where the work area allows, moved left and up as far as needed to stay
+/// within `work`, each side at least `min` and no larger than the work area's.
+pub fn fit_rect(window: Rect, width: i32, height: i32, min: i32, work: Rect) -> Rect {
+    let width = width.clamp(min, (work.right - work.left).max(min));
+    let left = window.left.min(work.right - width).max(work.left);
+    let tall = expand_rect(window, height.max(min), work);
+    Rect {
+        left,
+        right: left + width,
+        ..tall
+    }
+}
+
 /// The rectangle saved for a window at `window`: a collapsed post-it's is its expanded one,
 /// `expanded_height` pixels tall from the bar's top.
 pub fn saved_rect(window: Rect, collapsed: bool, expanded_height: i32) -> Rect {
@@ -1376,6 +1390,23 @@ mod tests {
         let bar = collapsed_rect(rect(100, 1000, 316, 340), 96, 8);
         assert_eq!(expand_rect(bar, 340, work), rect(100, 700, 316, 340));
         assert_eq!(expand_rect(bar, 5000, work), rect(100, 0, 316, 1040));
+    }
+
+    // Catches a post-it fitted to a long or wide section growing off the screen, or under the
+    // minimum side for a short one.
+    #[test]
+    fn a_fitted_post_it_stays_in_the_work_area() {
+        let work = rect(0, 0, 1920, 1040);
+        let window = rect(1700, 900, 316, 340);
+        assert_eq!(
+            fit_rect(window, 500, 400, 96, work),
+            rect(1420, 640, 500, 400)
+        );
+        assert_eq!(fit_rect(window, 10, 10, 96, work), rect(1700, 900, 96, 96));
+        assert_eq!(
+            fit_rect(window, 9000, 9000, 96, work),
+            rect(0, 0, 1920, 1040)
+        );
     }
 
     #[test]

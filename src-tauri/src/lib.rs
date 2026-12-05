@@ -256,7 +256,7 @@ pub fn run() {
         commands::float_clipboard_write,
         commands::float_set_text_scale,
         commands::float_set_collapsed,
-        commands::float_fit_height,
+        commands::float_fit,
         commands::float_note_action,
         commands::float_pinned,
         commands::float_drag,

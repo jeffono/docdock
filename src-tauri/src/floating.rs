@@ -2202,24 +2202,25 @@ pub fn set_collapsed(label: &str, collapsed: bool) -> Result<(), Error> {
     Ok(())
 }
 
-/// Fits the expanded post-it to `height` CSS pixels, what its content takes: growing or shrinking
-/// down from its top, moved up to stay within its monitor's work area and no taller than it, at
-/// least the minimum side; the width stays. A collapsed post-it stays as it is.
-pub fn fit_height(label: &str, height: f64) -> Result<(), Error> {
+/// Fits the expanded post-it to `width` by `height` CSS pixels, what its text asks for, within
+/// its monitor's work area (`floats::fit_rect`). A collapsed post-it stays as it is.
+pub fn fit(label: &str, width: f64, height: f64) -> Result<(), Error> {
     let _collapsing = COLLAPSING.lock().unwrap_or_else(|e| e.into_inner());
     let (kind, collapsed) = with_live(label, |live| (live.kind, live.collapse.get()))?;
     if kind != Kind::Note {
         return Err(Error::unexpected("command restricted to post-its"));
     }
-    if collapsed || !height.is_finite() || height <= 0.0 {
+    let valid = |value: f64| value.is_finite() && value > 0.0;
+    if collapsed || !valid(width) || !valid(height) {
         return Ok(());
     }
     let (raw, _) = shown(label)?;
     let (window, monitor, _, min) = measured(raw)?;
     let scale = f64::from(monitor.dpi) / f64::from(platform::BASE_DPI);
     // Saturates on absurd input; the work area bounds it anyway.
-    let wanted = ((height * scale).ceil() as i32).max(min);
-    platform::move_window(raw, floats::expand_rect(window, wanted, monitor.work));
+    let physical = |value: f64| (value * scale).ceil() as i32;
+    let rect = floats::fit_rect(window, physical(width), physical(height), min, monitor.work);
+    platform::move_window(raw, rect);
     send(Message::Changed(label.to_owned()));
     Ok(())
 }

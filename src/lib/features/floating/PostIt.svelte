@@ -18,7 +18,7 @@ import {
   floatDrag,
   floatEndEdit,
   floatFinished,
-  floatFitHeight,
+  floatFit,
   floatFocusTask,
   floatFolds,
   floatForgetSection,
@@ -543,7 +543,7 @@ async function read() {
   markFolds(body, noteSections, folds, foldLabels());
   if (fitPending) {
     fitPending = false;
-    void fitHeight();
+    void fitWindow();
   }
   scrollToSection();
   measureRail();
@@ -551,30 +551,71 @@ async function read() {
 }
 
 let fitPending = false;
+/** Window height over width a fitted post-it aims for: a little taller than wide, as a card. */
+const FIT_RATIO = 1.2;
+/** The narrowest a fitted post-it gets: a new one's width, `floats::NOTE_SIZE`. */
+const FIT_MIN_WIDTH = 300;
+/** The widest a fitted post-it grows for its text alone, in CSS pixels; a long title widens it more. */
+const FIT_MAX_WIDTH = 560;
 /**
- * Fits the window's height to the section it shows, from its heading to the next heading outside
- * it, or to the whole text as it shows now, folds included; only while reading. A second pass
- * catches the text rewrapping as the rail comes or goes with the new height.
+ * Fits the window to the section it shows, from its heading to the next heading outside it, or to
+ * the whole text as it shows now, folds included; only while reading. The width keeps the heading
+ * on one line with room to spare and the window near `FIT_RATIO`, never under the default post-it.
+ * The text rewraps at each new width: a second pass refines the width from it, a last one only
+ * the height.
  */
-async function fitHeight(pass = 0) {
+async function fitWindow(pass = 0) {
   if (edit.mode !== "read" || collapsed || scroller.hidden) return;
-  const height = innerHeight - scroller.clientHeight + textHeight();
-  if (Math.abs(height - innerHeight) < 2) {
+  const text = textHeight();
+  const chromeHeight = innerHeight - scroller.clientHeight;
+  const width = pass < 2 ? fitWidth(text, chromeHeight) : innerWidth;
+  const height = chromeHeight + text;
+  if (Math.abs(height - innerHeight) < 2 && Math.abs(width - innerWidth) < 2) {
     scrollToSection();
     return;
   }
   try {
-    await floatFitHeight(height);
+    await floatFit(width, height);
   } catch {
     return;
   }
-  if (pass > 0) return;
+  if (pass >= 2) return;
   // The window's resize reaches the WebView a frame or two later.
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   measureRail();
   await tick();
-  void fitHeight(pass + 1);
+  void fitWindow(pass + 1);
   scrollToSection();
+}
+/** The window width for `text` pixels of text now `body.clientWidth` wide, as `fitWindow` describes. */
+function fitWidth(text: number, chromeHeight: number) {
+  const chrome = innerWidth - body.clientWidth;
+  // The text's area stays about the same as it rewraps: the width that gives the window its ratio.
+  const area = text * body.clientWidth;
+  const ratio = (w: number) => (chromeHeight + area / w) / (w + chrome);
+  let low = 1;
+  let high = FIT_MAX_WIDTH;
+  for (let step = 0; step < 20; step++) {
+    const mid = (low + high) / 2;
+    if (ratio(mid) > FIT_RATIO) low = mid;
+    else high = mid;
+  }
+  const balanced = Math.min(high + chrome, FIT_MAX_WIDTH);
+  return Math.ceil(Math.max(balanced, titleWidth() + chrome, FIT_MIN_WIDTH));
+}
+/**
+ * The section heading's width on one line, with room after it as wide as the text's left gutter;
+ * 0 without one.
+ */
+function titleWidth() {
+  const heading = section ? headingOf(body, section) : undefined;
+  if (!heading) return 0;
+  const style = getComputedStyle(heading);
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return 0;
+  context.font = style.font;
+  const room = Number.parseFloat(getComputedStyle(scroller).paddingLeft);
+  return context.measureText(heading.textContent ?? "").width + room;
 }
 /** The height the shown section, or all the text, takes in the scroller, its padding included. */
 function textHeight() {
@@ -585,9 +626,12 @@ function textHeight() {
   if (target && heading) {
     const after = noteSections.find((s) => s.from > target.to);
     const next = after && headingOf(body, after.key);
-    const bottom = next?.getClientRects().length
-      ? next.getBoundingClientRect().top - Number.parseFloat(getComputedStyle(next).marginTop)
-      : body.getBoundingClientRect().bottom;
+    // The section ends at its last visible block: not at the next heading's margin, nor at a
+    // `---` closing it, which separates it from the next one.
+    let bottom = heading.getBoundingClientRect().bottom;
+    for (let el = heading.nextElementSibling; el && el !== next; el = el.nextElementSibling)
+      if (el.tagName !== "HR" && el.getClientRects().length)
+        bottom = Math.max(bottom, el.getBoundingClientRect().bottom);
     return bottom - heading.getBoundingClientRect().top + padding;
   }
   const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
@@ -1100,7 +1144,7 @@ onMount(() => {
     onpanel={() => dispatch({ type: "leave", after: "panel" })}
     onfit={() => {
       toSection = true;
-      void fitHeight();
+      void fitWindow();
     }}
     onclose={() => dispatch({ type: "leave", after: "close" })}
   />

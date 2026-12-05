@@ -811,9 +811,11 @@ writing history to disk.
   post-it opens scrolled to the heading with the section, its parents and its own sections open and
   every other section folded; the rail reaches the rest. Its folds are its own, kept with the
   window, while whole-note post-its, the card and the editor share the note's. The title bar reads
-  "Note › Section". It opens sized to its text: its width stays, its height grows to what the
-  text takes, folds included, within the monitor's work area. Any expanded post-it reading has the
-  same "Fit height to content" (`fitHeight`) among its title bar's hover actions. Editing edits the
+  "Note › Section". It opens sized to its text, within the monitor's work area: wide enough for the
+  heading on one line with a gutter's room after it, never narrower than a new post-it, and
+  otherwise as wide as keeps the window a little taller than wide (1.2:1, up to 560 px); the height
+  ends at the section's last line, folds included, a closing `---` left out. Any expanded post-it
+  reading has the same "Fit to content" (`fitHeight` icon) among its title bar's hover actions. Editing edits the
   whole note from the heading, and reading returns to it. When
   the heading is renamed or deleted, the post-it shows the whole note with an amber notice and
   forgets the section.
