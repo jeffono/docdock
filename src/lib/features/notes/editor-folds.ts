@@ -85,7 +85,11 @@ export function realign(state: EditorState) {
     effects.push(unfoldEffect.of({ from, to }));
     let owner: Section | undefined;
     for (const s of list) if (s.headingTo < from) owner = s;
-    if (owner && foldable(owner) && !refolded.has(owner.headingTo)) {
+    // A caret in the section, as after Enter at the heading's end, keeps it open.
+    const caret = state.selection.ranges.some(
+      (r) => owner && r.head > owner.headingTo && r.head <= owner.to,
+    );
+    if (owner && foldable(owner) && !caret && !refolded.has(owner.headingTo)) {
       refolded.add(owner.headingTo);
       effects.push(foldEffect.of({ from: owner.headingTo, to: owner.to }));
     }

@@ -22,4 +22,13 @@ describe("realign", () => {
     state = state.update({ effects: realign(state) }).state;
     expect(ranges(state)).toEqual([[9, 15]]);
   });
+
+  it("leaves the section open when the caret is inside it, as after Enter at the heading's end", () => {
+    const doc = "# Heading\nbody\n# Next\nmore";
+    let state = EditorState.create({ doc, extensions: codeFolding() });
+    state = state.update({ effects: foldEffect.of({ from: 9, to: 14 }) }).state;
+    state = state.update({ changes: { from: 9, insert: "\n" }, selection: { anchor: 10 } }).state;
+    state = state.update({ effects: realign(state) }).state;
+    expect(ranges(state)).toEqual([]);
+  });
 });

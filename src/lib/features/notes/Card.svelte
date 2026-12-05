@@ -161,6 +161,11 @@ let stuckRows = $state<HTMLElement>();
 // Measured from the rows once they show; until then, close to what they will be.
 let rowHeight = 22;
 let padding = 8;
+let headerHeight = 0;
+/** Where a jump lands a heading: below the header and its parents' rows, the padding as a gap. */
+const below = (depth: number) => (depth ? padding + depth * rowHeight : 0);
+const marginFor = (section: Section) =>
+  `${headerHeight + below(ancestors.get(section.key)?.length ?? 0) + padding}px`;
 /** Each section's enclosing sections, outermost first. */
 const ancestors = $derived.by(() => {
   const found = new Map<string, Section[]>();
@@ -183,7 +188,7 @@ $effect(() => {
   void stuckRows;
   const measure = () => {
     const header = root.querySelector<HTMLElement>(":scope > header");
-    const headerHeight = header?.offsetHeight ?? 0;
+    headerHeight = header?.offsetHeight ?? 0;
     const top = header?.getBoundingClientRect().bottom ?? 0;
     root.style.setProperty("--card-stuck-top", `${headerHeight}px`);
     const rows = stuckRows?.children;
@@ -191,15 +196,12 @@ $effect(() => {
       rowHeight = (rows[0] as HTMLElement).offsetHeight;
       padding = stuckRows.offsetHeight - rows.length * rowHeight;
     }
-    // A jump lands below its section's stacked parents, with the stack's padding as a gap.
-    const below = (depth: number) => (depth ? padding + depth * rowHeight : 0);
     const shown: { section: Section; top: number }[] = [];
     for (const heading of element.querySelectorAll<HTMLElement>(":scope > [data-section]")) {
       const section = list.find((s) => s.key === heading.dataset.section);
       const box = heading.getClientRects()[0];
       if (!section || !box) continue;
-      const depth = chains.get(section.key)?.length ?? 0;
-      heading.style.scrollMarginTop = `${headerHeight + below(depth) + padding}px`;
+      heading.style.scrollMarginTop = marginFor(section);
       shown.push({ section, top: box.top });
     }
     // The stack for a bottom edge `depth` rows down: the sections of the text there, a section's
@@ -242,7 +244,11 @@ function showHeadings(from: HTMLElement) {
 }
 function jumpTo(section: Section) {
   setFolds(openTo(noteSections, folds, section.key));
-  if (body) headingOf(body, section.key)?.scrollIntoView({ block: "start" });
+  const heading = body && headingOf(body, section.key);
+  if (!heading) return;
+  // A heading a fold hid until now has no margin yet.
+  heading.style.scrollMarginTop = marginFor(section);
+  heading.scrollIntoView({ block: "start" });
 }
 
 /** A link to an anchor, or a task taking focus, unfolds the section hiding its target. */
