@@ -90,6 +90,7 @@ import {
 import { blockingRevision } from "../web/blocking-store";
 import ActivationShortcut from "./ActivationShortcut.svelte";
 import FontChoice from "./FontChoice.svelte";
+import PaletteEditor from "./PaletteEditor.svelte";
 import SearchProvider from "./SearchProvider.svelte";
 import {
   escapeClearsSearch,
@@ -619,6 +620,12 @@ onMount(() => {
         </div>
         <Button variant="neutral" disabled={busy || !noteText || (noteText.font === null && noteText.mono === null && noteText.size === "default")} onclick={() => setNoteText({ font: null, mono: null, size: "default" })}>{t("preferences.noteTextReset")}</Button>
       </fieldset>
+      <fieldset disabled={busy || !noteText}>
+        <legend>{t("palette.title")}</legend>
+        <p class="hint">{t("palette.hint")}</p>
+        <PaletteEditor palette={noteText?.palette ?? null} disabled={busy || !noteText} onchange={(palette) => setNoteText({ palette })} />
+        <label class="html-colors"><input type="checkbox" checked={noteText?.htmlColors ?? false} disabled={busy || !noteText} onchange={(event) => { const htmlColors = event.currentTarget.checked; event.currentTarget.checked = noteText?.htmlColors ?? false; void setNoteText({ htmlColors }); }} />{t("palette.html")}</label>
+      </fieldset>
       <div class="setting">
         <h3>{t("preferences.width")}</h3>
         <p>{t("preferences.widthValue", { width })}</p>
@@ -772,6 +779,7 @@ fieldset { border: 0; padding: 0; margin: var(--space-4) 0; }
 fieldset .hint { margin: var(--space-2) 0 0; }
 fieldset .font, fieldset .sizes { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-3) 0; }
 fieldset .sizes + :global(button) { margin-top: var(--space-1); }
+.html-colors { margin-top: var(--space-3); }
 label { display: inline-flex; align-items: center; gap: var(--space-1); margin-right: var(--space-4); }
 input { accent-color: var(--color-accent); }
 .trash { list-style: none; margin: 0 0 var(--space-3); padding: 0; border-top: 1px solid var(--color-line); }

@@ -5,6 +5,8 @@ import { fenceRenderer, MAX_SOURCE, type Manifest } from "../../plugins/contract
 import { fenceFrames, keepFrameHeights } from "../../plugins/host";
 import { attachmentKind, noteAssetUrl } from "./asset-url";
 import { codeLanguage, codeSpans } from "./code-colors";
+import { colorClass } from "./color-sheet";
+import { htmlColor, spanAttributes } from "./colors";
 import { type Embed, fillEmbed } from "./embeds";
 import { notePath } from "./links";
 import { MADE_NAME } from "./list";
@@ -534,6 +536,20 @@ class Renderer {
         return [whole(el("del", {}, all()))];
       case "Highlight":
         return [whole(el("mark", {}, all()))];
+      case "ColorSpan":
+      case "HtmlColor": {
+        const marks = node.getChildren(node.name === "ColorSpan" ? "ColorMark" : "HtmlColorMark");
+        if (marks.length !== 2) return [this.slice(node.from, node.to)];
+        const colors =
+          node.name === "ColorSpan"
+            ? spanAttributes(this.slice(marks[1].from + 1, node.to))?.colors
+            : htmlColor(this.slice(node.from, node.to))?.colors;
+        const label = this.inline(node, marks[0].to, marks[1].from);
+        const classes = colors ? colorClass(colors) : "";
+        return classes
+          ? [this.at(el("span", { class: classes }, label), marks[0].to, marks[1].from)]
+          : label;
+      }
       case "InlineMath":
         return [this.formula(node, false)];
       case "InlineCode": {
@@ -612,6 +628,8 @@ class Renderer {
       case "EmphasisMark":
       case "StrikethroughMark":
       case "HighlightMark":
+      case "ColorMark":
+      case "HtmlColorMark":
       case "HeaderMark":
       case "QuoteMark":
       case "LinkMark":

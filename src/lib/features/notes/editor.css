@@ -386,6 +386,70 @@
   margin: var(--space-1) 0;
 }
 
+:host .cm-tooltip.color-picker {
+  display: grid;
+  gap: var(--space-1);
+  margin-block: var(--space-1);
+  padding: var(--space-2);
+  width: max-content;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-fg);
+  font-size: var(--font-size-sm);
+}
+
+/* The color picker: rows of text and background swatches, each an "A" in its color. */
+:host .color-picker .color-heading {
+  color: var(--color-muted);
+}
+
+:host .color-picker .swatches {
+  display: flex;
+  gap: var(--space-1);
+}
+
+:host .color-picker button {
+  border: 0;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Swatches take their color and background from the palette's classes, adopted after this
+   sheet: these defaults stay at the same specificity, so the classes win. */
+:host :where(.color-picker .swatch) {
+  background: transparent;
+  color: var(--color-fg);
+}
+
+:host .color-picker .swatch {
+  width: var(--size-control);
+  height: var(--size-control);
+  font-weight: 600;
+  outline: 1px solid var(--color-line);
+  outline-offset: -1px;
+}
+
+:host .color-picker .swatch:hover,
+:host .color-picker .swatch[data-active] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+:host .color-picker .remove {
+  min-height: var(--size-control);
+  padding: var(--space-1) var(--space-2);
+  background: transparent;
+  color: var(--color-fg);
+  text-align: start;
+}
+
+:host .color-picker .remove:hover,
+:host .color-picker .remove[data-active] {
+  background: var(--color-bg);
+}
+
 :host .cm-editor .cm-tag-problem {
   text-decoration: underline wavy var(--color-muted);
 }

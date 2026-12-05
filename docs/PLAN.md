@@ -4,6 +4,10 @@ Each stage shows its model level (see `AGENTS.md`) and cost: S (up to a day), M 
 weeks), XL (several weeks, high risk). Detail a stage before starting it. Completed stages are in the
 git history (`git log --merges`) and releases in the tags.
 
+## In progress
+
+- Stage 1 (colored text) is on branch `colored-text`, detailed below.
+
 ## Next
 
 Appearance, then reordering sections, in this order.
@@ -23,6 +27,23 @@ Appearance, then reordering sections, in this order.
 3. **Reorder sections** (standard, S–M): press and hold a rail line (~300 ms) until it lifts, then
    drag; no modifier, since Alt+drag moves post-its. Alt+Shift+↑/↓ with the caret in a heading moves
    its section. Each move is one undoable edit.
+
+### Stage 1 detail: colored text
+
+- **Format:** [0021](decisions/0021-colored-text.md): `[text]{.name}` for text color,
+  `[text]{.bg-name}` for background, both in one span; Obsidian's exact `<span style="color:#hex">`
+  and `<mark style="background:#hex">` are read too, and written instead when chosen.
+- **Palette** (Preferences, Appearance): name, light and dark value, a contrast warning against the
+  page in each theme, add, edit and remove; "Restore default" returns the eight base16 hues. A
+  checkbox writes colors as HTML for Obsidian. It travels with note text's font and size.
+- **Showing:** the reading view and the editor color the text, or tint the background with the
+  color at a low share; the editor hides `[` and `]{…}` away from the cursor, as it does for links.
+  Rules come from a stylesheet built from the palette (the CSP forbids style attributes).
+- **Applying:** a color button in the selection's formatting bar and a "/color" command open the
+  palette (text and background, and "Remove color"); with no selection it colors the word at the
+  cursor. Each application is one undoable edit.
+- **Tests:** parsing (nesting, escapes, links inside, invalid attributes, HTML forms), applying and
+  removing, palette validation in Rust. Screenshots for approval.
 
 ## Later
 

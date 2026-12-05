@@ -1,0 +1,170 @@
+// Colored text (decision 0021): `[text]{.name .bg-name}` spans and Obsidian's exact HTML forms.
+// Pure syntax rules shared by the parser, the reading view, the editor and the writers; the
+// palette's stylesheet lives in `color-sheet.ts`.
+
+import type { PaletteColor } from "../../ipc";
+
+export type { PaletteColor };
+
+const defaultNames = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "brown"];
+
+/** The eight base16 hues, from the `--palette-*` tokens; values are empty without a page. */
+export function defaultPalette(): PaletteColor[] {
+  const tokens =
+    typeof document === "undefined" ? null : getComputedStyle(document.documentElement);
+  const token = (name: string) => tokens?.getPropertyValue(name).trim().toLowerCase() ?? "";
+  return defaultNames.map((name) => ({
+    name,
+    light: token(`--palette-${name}-light`),
+    dark: token(`--palette-${name}-dark`),
+  }));
+}
+
+/** A palette name: lowercase letters, digits and hyphens, from a letter, never `bg-` first. */
+export const validName = (name: string) =>
+  /^[a-z][a-z0-9-]*$/.test(name) && !name.startsWith("bg-");
+
+/** What a span colors: its text, its background, or both; names or `#hex` values. */
+export type SpanColors = { text?: string; background?: string };
+
+/** The longest attribute block read, so a scan never runs through a long line. */
+const ATTRIBUTES_LIMIT = 200;
+
+/**
+ * The colors in a span's `{…}` at the start of `rest`, and its length; `null` unless it holds only
+ * color classes, at most one of each kind.
+ */
+export function spanAttributes(rest: string): { colors: SpanColors; length: number } | null {
+  const match = /^\{([^{}\n]*)\}/.exec(rest.slice(0, ATTRIBUTES_LIMIT));
+  if (!match) return null;
+  const colors: SpanColors = {};
+  const classes = match[1].trim().split(/\s+/);
+  for (const item of classes) {
+    const name = /^\.([a-z][a-z0-9-]*)$/.exec(item)?.[1];
+    if (!name) return null;
+    const background = name.startsWith("bg-");
+    const color = background ? name.slice(3) : name;
+    if (!validName(color)) return null;
+    const kind = background ? "background" : "text";
+    if (colors[kind]) return null;
+    colors[kind] = color;
+  }
+  return { colors, length: match[0].length };
+}
+
+const hex = "#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})";
+/** Obsidian's color forms, read exactly; the tag's colors and its closing tag. */
+const htmlForms = [
+  {
+    open: new RegExp(`^<span style="color:\\s*(${hex});?">`),
+    tag: "span",
+    kind: "text" as const,
+  },
+  {
+    open: new RegExp(`^<mark style="background(?:-color)?:\\s*(${hex});?">`),
+    tag: "mark",
+    kind: "background" as const,
+  },
+];
+
+/** The longest span of text read between an HTML color tag and its closing tag. */
+const HTML_LIMIT = 4000;
+
+/**
+ * An Obsidian color tag at the start of `rest`: its colors, the length of the opening tag and where
+ * its matching closing tag starts and ends, or `null`.
+ */
+export function htmlColor(
+  rest: string,
+): { colors: SpanColors; open: number; close: number; end: number } | null {
+  for (const form of htmlForms) {
+    const match = form.open.exec(rest);
+    if (!match) continue;
+    const text = rest.slice(0, HTML_LIMIT);
+    const opening = new RegExp(`<${form.tag}[\\s>]`, "g");
+    const closing = `</${form.tag}>`;
+    let depth = 1;
+    let at = match[0].length;
+    while (depth > 0) {
+      const next = text.indexOf(closing, at);
+      if (next < 0) return null;
+      opening.lastIndex = at;
+      const inner = opening.exec(text);
+      if (inner && inner.index < next) {
+        depth++;
+        at = inner.index + 1;
+        continue;
+      }
+      depth--;
+      at = next + closing.length;
+      if (depth === 0)
+        return {
+          colors: { [form.kind]: match[1].toLowerCase() },
+          open: match[0].length,
+          close: next,
+          end: at,
+        };
+    }
+  }
+  return null;
+}
+
+/** The longest text read for a span's closing bracket. */
+const SPAN_LIMIT = 4000;
+
+/**
+ * Where the `]` that closes the `[` at the start of `text` is, or -1: brackets nest, a backslash
+ * escapes the next character and code spans hide their contents.
+ */
+export function closingBracket(text: string): number {
+  let depth = 0;
+  const end = Math.min(text.length, SPAN_LIMIT);
+  for (let at = 0; at < end; at++) {
+    const char = text[at];
+    if (char === "\\") at++;
+    else if (char === "`") {
+      const run = /^`+/.exec(text.slice(at))?.[0] ?? "`";
+      const close = text.indexOf(run, at + run.length);
+      if (close < 0) at += run.length - 1;
+      else at = close + run.length - 1;
+    } else if (char === "[") depth++;
+    else if (char === "]" && --depth === 0) return at;
+  }
+  return -1;
+}
+
+/** The `{…}` that gives a span `colors`, or "" for none. */
+export function attributesFor(colors: SpanColors): string {
+  const classes = [
+    colors.text && `.${colors.text}`,
+    colors.background && `.bg-${colors.background}`,
+  ].filter(Boolean);
+  return classes.length ? `{${classes.join(" ")}}` : "";
+}
+
+/** The WCAG contrast ratio of two colors, as `#rrggbb` or as computed styles give them; 21 when either is unreadable. */
+export function contrast(a: string, b: string): number {
+  const luminance = (color: string) => {
+    const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1];
+    const channels = hex
+      ? [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16))
+      : (/(\d+)\D+(\d+)\D+(\d+)/.exec(color)?.slice(1).map(Number) ?? null);
+    if (!channels) return null;
+    const [r, g, b] = channels.map((value) => {
+      const c = value / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [x, y] = [luminance(a), luminance(b)];
+  if (x === null || y === null) return 21;
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/** `text` colored in Obsidian's HTML form, background outside text color. */
+export function htmlFor(text: string, colors: { text?: string; background?: string }): string {
+  let out = text;
+  if (colors.text) out = `<span style="color:${colors.text}">${out}</span>`;
+  if (colors.background) out = `<mark style="background:${colors.background}">${out}</mark>`;
+  return out;
+}
