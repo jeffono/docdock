@@ -18,8 +18,10 @@ import {
   floatDrag,
   floatEndEdit,
   floatFinished,
+  floatFit,
   floatFocusTask,
   floatFolds,
+  floatForgetSection,
   floatNote,
   floatNoteAction,
   floatPinned,
@@ -36,7 +38,7 @@ import Menu from "../../ui/Menu.svelte";
 import Notice from "../../ui/Notice.svelte";
 import { isArchived } from "../notes/archive";
 import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
-import { openTo, reveal, toggle } from "../notes/folds";
+import { focusOn, openTo, reveal, toggle } from "../notes/folds";
 import { DateSession } from "../notes/frontmatter-dates";
 import { holdPlace } from "../notes/hold-place";
 import { linkAction } from "../notes/link-actions";
@@ -71,6 +73,12 @@ let body: HTMLElement;
 let scroller: HTMLElement;
 let locale = $state("en");
 let path = $state<string | null>(null);
+/** The section the post-it shows, as its fold key; null for the whole note. */
+let section = $state<string | null>(null);
+/** The section's heading went missing: the post-it fell back to the whole note. */
+let sectionNotice = $state("");
+/** The next read scrolls to the section: it is new, or editing ended. */
+let toSection = true;
 let opacity = $state(1);
 let textScale = $state(1);
 let clickThrough = $state(false);
@@ -109,7 +117,11 @@ const labels = $derived.by(() => {
     copy: t("postIt.copy"),
   };
 });
-const name = $derived(path?.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "") ?? "");
+const noteName = $derived(path?.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "") ?? "");
+const name = $derived.by(() => {
+  const title = section && noteSections.find((s) => s.key === section)?.title;
+  return title ? `${noteName} › ${title}` : noteName;
+});
 
 /** The answer and the channel may arrive in either order: only a newer version counts. */
 let latest = -1;
@@ -124,6 +136,14 @@ function apply(update: FloatUpdate) {
   latest = update.version;
   const moved = update.path !== path;
   path = update.path;
+  if (update.section !== section) {
+    section = update.section;
+    if (section) sectionNotice = "";
+    toSection = true;
+    // Read again: the section's folds replace the note's, or the other way round.
+    shown = null;
+    if (edit.mode === "read" && !moved && update.revision === revision) void read();
+  }
   if (moved) editorCore?.setNotePath(update.path);
   // While the user is still changing them, the controls keep the latest values they chose.
   if (!opacitySending.busy()) opacity = update.opacity;
@@ -143,6 +163,8 @@ function apply(update: FloatUpdate) {
   if (update.clickThrough !== clickThrough) hovered = false;
   clickThrough = update.clickThrough;
   revealed = update.revealed;
+  // A section shown while collapsed scrolls to it once the text shows.
+  if (collapsed && !update.collapsed) requestAnimationFrame(scrollToSection);
   collapsed = update.collapsed;
   if (update.parked !== parked) {
     parked = update.parked;
@@ -202,6 +224,8 @@ function dispatch(event: EditEvent) {
   const next = step(edit, event);
   edit = next.state;
   for (const effect of next.effects) run(effect);
+  // Retargeted while not reading, as during a refused edit: the reading view catches up.
+  if (edit.mode === "read" && shown === null && path && !gone) void read();
 }
 
 /** Rust's calls, in the order decided: "Open in panel" waits for the edit to end. */
@@ -226,6 +250,8 @@ function run(effect: Effect) {
       void flush();
       break;
     case "unmount":
+      // Back to reading at the section, however editing ended.
+      toSection = true;
       unmount();
       break;
     case "end":
@@ -284,10 +310,19 @@ async function begin() {
   raw = granted.text;
   dateSession = new DateSession(raw, new Date(granted.created));
   typed = false;
-  start = at;
+  start = at ?? sectionStart(granted.text);
   opened = granted.text;
   setupAutosave(granted.version);
   dispatch({ type: "granted", parked: false });
+}
+
+/** The editor of a section's post-it opens at its heading, where the reading view shows it. */
+function sectionStart(text: string): EditStart | undefined {
+  const target = section && sections(normalize(text)).find((s) => s.key === section);
+  if (!target) return undefined;
+  const heading = headingOf(body, target.key);
+  const top = heading?.getBoundingClientRect().top ?? scroller.getBoundingClientRect().top;
+  return { text, from: target.from, word: "", top };
 }
 
 function setupAutosave(base: string) {
@@ -468,30 +503,161 @@ async function read() {
     return;
   }
   const snapshot = { ...note, path: at };
+  const showing = section;
   const [fragment, stored] = await Promise.all([
     renderNote(note.text, at, {
       task: (offset) => void saveTask(snapshot, offset),
       fences: true,
     }),
     // Folds are derived: an unreadable store folds nothing.
-    floatFolds().catch(() => null),
+    floatFolds(showing).catch(() => null),
   ]);
-  if (current !== reads) return;
+  // Retargeted meanwhile: the read the new section started counts.
+  if (current !== reads || showing !== section) return;
   const normalized = normalize(note.text);
   noteSections = sections(normalized);
-  if (stored) {
+  if (showing && !noteSections.some((s) => s.key === showing)) {
+    // Renamed or deleted: the whole note, with its own folds once Rust forgets the section.
+    sectionNotice = t("section.gone");
+    folds = new Set();
+    void floatForgetSection(showing).catch(() => {});
+  } else if (stored) {
     accordion = stored.autoCollapse;
-    const live = new Set(liveKeys(normalized, stored.keys));
-    folds = live;
-    if (live.size !== stored.keys.length) void floatSetFolds([...live]).catch(() => {});
+    if (showing && stored.keys === null) {
+      // Opened on the section just now: it alone is open.
+      folds = focusOn(noteSections, showing);
+      void floatSetFolds(showing, [...folds]).catch(() => {});
+      // Sized to the section's text once it shows.
+      fitPending = true;
+    } else {
+      const keys = stored.keys ?? [];
+      const live = new Set(liveKeys(normalized, keys));
+      folds = live;
+      if (live.size !== keys.length) void floatSetFolds(showing, [...live]).catch(() => {});
+    }
   }
   if (snapshot.version !== shown?.version) taskNotice = "";
   shown = snapshot;
   for (const element of fragment.querySelectorAll<HTMLElement>("a, button")) element.tabIndex = -1;
   replaceReading(body, fragment);
   markFolds(body, noteSections, folds, foldLabels());
+  if (fitPending) {
+    fitPending = false;
+    void fitWindow();
+  }
+  scrollToSection();
   measureRail();
   markReady();
+}
+
+let fitPending = false;
+/** Window height over width a fitted post-it aims for: a little taller than wide, as a card. */
+const FIT_RATIO = 1.2;
+/** The narrowest a fitted post-it gets: a new one's width, `floats::NOTE_SIZE`. */
+const FIT_MIN_WIDTH = 300;
+/** The widest a fitted post-it grows for its text alone, in CSS pixels; a long title widens it more. */
+const FIT_MAX_WIDTH = 560;
+/**
+ * Fits the window to the section it shows, from its heading to the next heading outside it, or to
+ * the whole text as it shows now, folds included; only while reading. The width keeps the heading
+ * on one line with room to spare and the window near `FIT_RATIO`, never under the default post-it.
+ * The text rewraps at each new width: a second pass refines the width from it, a last one only
+ * the height.
+ */
+async function fitWindow(pass = 0) {
+  if (edit.mode !== "read" || collapsed || scroller.hidden) return;
+  const text = textHeight();
+  const chromeHeight = innerHeight - scroller.clientHeight;
+  const width = pass < 2 ? fitWidth(text, chromeHeight) : innerWidth;
+  const height = chromeHeight + text;
+  if (Math.abs(height - innerHeight) < 2 && Math.abs(width - innerWidth) < 2) {
+    scrollToSection();
+    return;
+  }
+  try {
+    await floatFit(width, height);
+  } catch {
+    return;
+  }
+  if (pass >= 2) return;
+  // The window's resize reaches the WebView a frame or two later.
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  measureRail();
+  await tick();
+  void fitWindow(pass + 1);
+  scrollToSection();
+}
+/** The window width for `text` pixels of text now `body.clientWidth` wide, as `fitWindow` describes. */
+function fitWidth(text: number, chromeHeight: number) {
+  const chrome = innerWidth - body.clientWidth;
+  // The text's area stays about the same as it rewraps: the width that gives the window its ratio.
+  const area = text * body.clientWidth;
+  const ratio = (w: number) => (chromeHeight + area / w) / (w + chrome);
+  let low = 1;
+  let high = FIT_MAX_WIDTH;
+  for (let step = 0; step < 20; step++) {
+    const mid = (low + high) / 2;
+    if (ratio(mid) > FIT_RATIO) low = mid;
+    else high = mid;
+  }
+  const balanced = Math.min(high + chrome, FIT_MAX_WIDTH);
+  return Math.ceil(Math.max(balanced, titleWidth() + chrome, FIT_MIN_WIDTH));
+}
+/**
+ * The section heading's width on one line, with room after it as wide as the text's left gutter;
+ * 0 without one.
+ */
+function titleWidth() {
+  const heading = section ? headingOf(body, section) : undefined;
+  if (!heading) return 0;
+  const style = getComputedStyle(heading);
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return 0;
+  context.font = style.font;
+  const room = Number.parseFloat(getComputedStyle(scroller).paddingLeft);
+  return context.measureText(heading.textContent ?? "").width + room;
+}
+/** The height the shown section, or all the text, takes in the scroller, its padding included. */
+function textHeight() {
+  const style = getComputedStyle(scroller);
+  const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+  const target = section ? noteSections.find((s) => s.key === section) : undefined;
+  const heading = target && headingOf(body, target.key);
+  if (target && heading) {
+    const after = noteSections.find((s) => s.from > target.to);
+    const next = after && headingOf(body, after.key);
+    // The section ends at its last visible block, not at the next heading's margin; a `---`
+    // closes it, as `sections` reads one, and is left out as the separator it is.
+    let bottom = heading.getBoundingClientRect().bottom;
+    for (let el = heading.nextElementSibling; el && el !== next; el = el.nextElementSibling) {
+      if (el.tagName === "HR") break;
+      bottom = Math.max(bottom, visibleBottom(el));
+    }
+    return bottom - heading.getBoundingClientRect().top + padding;
+  }
+  const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
+  return body.getBoundingClientRect().bottom - top + Number.parseFloat(style.paddingBottom);
+}
+
+/**
+ * Where `el` ends on screen, or -Infinity when hidden; a box-less wrapper (`display: contents`,
+ * as text split around images) ends where its children do.
+ */
+function visibleBottom(el: Element): number {
+  if (el.getClientRects().length) return el.getBoundingClientRect().bottom;
+  if (getComputedStyle(el).display !== "contents") return Number.NEGATIVE_INFINITY;
+  return Math.max(Number.NEGATIVE_INFINITY, ...[...el.children].map(visibleBottom));
+}
+
+/** Brings the section's heading to the top once the text shows: not while collapsed or editing. */
+function scrollToSection() {
+  if (!toSection || !section) return;
+  if (scroller.hidden || !scroller.clientHeight) return;
+  toSection = false;
+  const heading = headingOf(body, section);
+  if (heading)
+    scroller.scrollTop +=
+      heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 }
 
 const foldLabels = () => ({ fold: t("section.fold"), unfold: t("section.unfold") });
@@ -500,7 +666,7 @@ function setFolds(keys: ReadonlySet<string>) {
   folds = keys;
   markFolds(body, noteSections, keys, foldLabels());
   measureRail();
-  void floatSetFolds([...keys]).catch(() => {});
+  void floatSetFolds(section, [...keys]).catch(() => {});
 }
 /** A chevron folds its section; Alt folds the others at its level. */
 function foldToggle(event: MouseEvent) {
@@ -517,6 +683,8 @@ function foldToggle(event: MouseEvent) {
 /** The rail shows for notes with three headings or more that overflow the post-it. */
 function measureRail() {
   overflows = noteSections.length >= 3 && scroller.scrollHeight > scroller.clientHeight + 1;
+  // Through the CSSOM: the CSP forbids style attributes.
+  sheet.style.setProperty("--rail-right", `${scroller.offsetWidth - scroller.clientWidth}px`);
   currentSection = currentHeading(body, scroller.getBoundingClientRect().top + 1);
 }
 function jump(section: Section) {
@@ -897,6 +1065,7 @@ onMount(() => {
     <div class="scroller" hidden={collapsed || editing} bind:this={scroller} class:railed={overflows} onscroll={measureRail}>
       {#if busy}<div class="notices"><Notice icon="alert">{labels.busy}</Notice></div>{/if}
       {#if taskNotice}<div class="notices"><Notice icon="alert">{taskNotice}</Notice></div>{/if}
+      {#if sectionNotice}<div class="notices"><Notice icon="alert">{sectionNotice}</Notice></div>{/if}
       {#if gone}<p class="gone" role="status">{labels.gone}</p>{/if}
       <!-- Built from the editor's parser as DOM nodes; note text never becomes HTML. -->
       <div class="body note-content" hidden={gone} bind:this={body} aria-label={name}></div>
@@ -944,7 +1113,7 @@ onMount(() => {
               initial: folds,
               onchange: (keys) => {
                 folds = keys;
-                void floatSetFolds([...keys]).catch(() => {});
+                void floatSetFolds(section, [...keys]).catch(() => {});
               },
               accordion: () => accordion,
             }}
@@ -984,6 +1153,10 @@ onMount(() => {
       dispatch({ type: "begin" });
     }}
     onpanel={() => dispatch({ type: "leave", after: "panel" })}
+    onfit={() => {
+      toSection = true;
+      void fitWindow();
+    }}
     onclose={() => dispatch({ type: "leave", after: "close" })}
   />
   {#if !clickThrough || revealed}<FloatEdges horizontalOnly={collapsed} />{/if}
@@ -1033,6 +1206,7 @@ onMount(() => {
     position: absolute;
     inset: var(--pad);
     overflow: hidden;
+    --rail-top: calc(var(--title-height) + var(--space-2));
     padding: calc(var(--title-height) + var(--space-2) - 1px) 0 var(--space-2);
     border: 1px solid var(--color-line);
     border-radius: var(--radius-sm);
@@ -1061,7 +1235,7 @@ onMount(() => {
 
   /* Room for the navigation rail at the right edge. */
   .scroller.railed {
-    padding-right: calc(var(--space-4) + var(--space-2));
+    padding-right: calc(var(--space-4) + var(--space-3));
   }
 
   .scroller[hidden],

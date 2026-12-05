@@ -61,6 +61,7 @@ struct Preview {
     version: u64,
     kind: Kind,
     path: Option<String>,
+    section: Option<String>,
     /// Notes folder identity for a `Kind::Note` preview, verified when reading the note.
     folder: Option<FolderIdentity>,
     /// A show began and has not published yet.
@@ -93,6 +94,7 @@ impl Preview {
 
     /// Publishes `path` for the show started at `generation`, unless a later show, a hide or a close
     /// came since, or another notes folder was chosen since validation (`folder` then and now).
+    #[allow(clippy::too_many_arguments)]
     fn publish(
         &mut self,
         generation: u64,
@@ -101,6 +103,7 @@ impl Preview {
         kind: Kind,
         identity: Option<FolderIdentity>,
         path: String,
+        section: Option<String>,
     ) -> bool {
         if generation != self.generation {
             return false;
@@ -113,6 +116,7 @@ impl Preview {
         self.kind = kind;
         self.folder = identity;
         self.path = Some(path);
+        self.section = section;
         self.version += 1;
         true
     }
@@ -121,6 +125,7 @@ impl Preview {
     fn close(&mut self) -> Closed {
         self.generation += 1;
         self.folder = None;
+        self.section = None;
         let cleared = self.path.take().is_some();
         if cleared {
             self.version += 1;
@@ -159,6 +164,7 @@ impl Preview {
             version: self.version,
             kind: self.kind,
             path: self.path.clone(),
+            section: self.section.clone(),
             side: self.side,
             arrow_y: self.arrow_y,
         }
@@ -190,6 +196,7 @@ static SESSION: Mutex<Session> = Mutex::new(Session {
         version: 0,
         kind: Kind::Image,
         path: None,
+        section: None,
         folder: None,
         pending: false,
         pending_kind: None,
@@ -214,6 +221,7 @@ pub struct Update {
     version: u64,
     kind: Kind,
     path: Option<String>,
+    section: Option<String>,
     /// The panel's side, which the arrow faces.
     side: Side,
     /// The arrow's tip, in CSS pixels from the window's top.
@@ -449,7 +457,7 @@ pub fn show(
     let now = crate::notes::folder_choices();
     if !session
         .preview
-        .publish(generation, folder, now, Kind::Image, None, image)
+        .publish(generation, folder, now, Kind::Image, None, image, None)
     {
         return Err(Error::unexpected("image preview superseded"));
     }
@@ -476,10 +484,15 @@ pub fn show_note(
     ensure_window(app, requests)?;
     let mut session = session();
     let now = crate::notes::folder_choices();
-    if !session
-        .preview
-        .publish(generation, folder, now, Kind::Note, Some(identity), note)
-    {
+    if !session.preview.publish(
+        generation,
+        folder,
+        now,
+        Kind::Note,
+        Some(identity),
+        note,
+        None,
+    ) {
         return Err(Error::unexpected("note preview superseded"));
     }
     session.push();
@@ -499,6 +512,7 @@ pub fn begin_post_it(
     app: &AppHandle,
     requests: &Sender<Request>,
     note: String,
+    section: Option<String>,
 ) -> Result<(u64, FolderIdentity), Error> {
     let generation = session().preview.begin(Kind::PostIt);
     let (folder, identity) = crate::notes::check_note(app, &note)?;
@@ -512,6 +526,7 @@ pub fn begin_post_it(
         Kind::PostIt,
         Some(identity.clone()),
         note,
+        section,
     ) {
         return Err(Error::unexpected("post-it ghost superseded"));
     }
@@ -765,13 +780,13 @@ mod tests {
     fn only_the_current_show_moves_the_arrow() {
         let mut preview = Preview::default();
         let first = preview.begin(Kind::Image);
-        assert!(preview.publish(first, 0, 0, Kind::Image, None, "a.png".into()));
+        assert!(preview.publish(first, 0, 0, Kind::Image, None, "a.png".into(), None));
         assert!(preview.place(first, Side::Right, 40.0));
         let version = preview.version;
         let second = preview.begin(Kind::Image);
         assert!(!preview.place(first, Side::Left, 90.0));
         assert_eq!(preview.version, version);
-        assert!(preview.publish(second, 0, 0, Kind::Image, None, "b.png".into()));
+        assert!(preview.publish(second, 0, 0, Kind::Image, None, "b.png".into(), None));
         assert!(preview.place(second, Side::Left, 90.0));
         let update = preview.update();
         assert_eq!((update.side, update.arrow_y), (Side::Left, 90.0));
@@ -786,13 +801,13 @@ mod tests {
         let generation = preview.begin(Kind::Image);
         // The folder became unavailable meanwhile: the monitor closed the preview.
         assert!(preview.close().active);
-        assert!(!preview.publish(generation, 0, 0, Kind::Image, None, "a.png".into()));
+        assert!(!preview.publish(generation, 0, 0, Kind::Image, None, "a.png".into(), None));
         assert_eq!(preview.path, None);
         assert!(!preview.is_current(generation));
 
         let generation = preview.begin(Kind::Image);
         // Another folder was chosen after validation.
-        assert!(!preview.publish(generation, 0, 1, Kind::Image, None, "a.png".into()));
+        assert!(!preview.publish(generation, 0, 1, Kind::Image, None, "a.png".into(), None));
         assert_eq!(preview.path, None);
     }
 
@@ -801,8 +816,8 @@ mod tests {
         let mut preview = Preview::default();
         let first = preview.begin(Kind::Image);
         let second = preview.begin(Kind::Image);
-        assert!(!preview.publish(first, 0, 0, Kind::Image, None, "a.png".into()));
-        assert!(preview.publish(second, 0, 0, Kind::Image, None, "b.png".into()));
+        assert!(!preview.publish(first, 0, 0, Kind::Image, None, "a.png".into(), None));
+        assert!(preview.publish(second, 0, 0, Kind::Image, None, "b.png".into(), None));
         assert!(preview.is_current(second));
         assert!(!preview.is_current(first));
         assert!(preview.close().cleared);
@@ -816,7 +831,7 @@ mod tests {
         let mut preview = Preview::default();
         let generation = preview.begin(Kind::Image);
         let before = preview.update();
-        assert!(preview.publish(generation, 0, 0, Kind::Image, None, "a.png".into()));
+        assert!(preview.publish(generation, 0, 0, Kind::Image, None, "a.png".into(), None));
         let published = preview.update();
         assert!(before.version < published.version);
         assert_eq!(before.path, None);
@@ -842,7 +857,7 @@ mod tests {
             }
         );
         assert_eq!(preview.version, version);
-        assert!(!preview.publish(generation, 0, 0, Kind::Image, None, "a.png".into()));
+        assert!(!preview.publish(generation, 0, 0, Kind::Image, None, "a.png".into(), None));
         // Nothing left to close.
         assert!(!preview.close().active);
     }
@@ -862,7 +877,15 @@ mod tests {
         let mut preview = Preview::default();
         let generation = preview.begin(Kind::Note);
         let folder = FolderIdentity::default();
-        assert!(preview.publish(generation, 0, 0, Kind::Note, Some(folder), "note.md".into()));
+        assert!(preview.publish(
+            generation,
+            0,
+            0,
+            Kind::Note,
+            Some(folder),
+            "note.md".into(),
+            None
+        ));
         assert_eq!(preview.update().kind, Kind::Note);
         assert!(preview.folder.is_some());
         assert!(!preview.is_post_it());
@@ -878,6 +901,7 @@ mod tests {
             Kind::PostIt,
             Some(FolderIdentity::default()),
             "ghost.md".into(),
+            None,
         ));
         assert!(preview.is_post_it());
         assert_eq!(preview.update().kind, Kind::PostIt);

@@ -21,6 +21,7 @@ let {
   ontoggle,
   onedit,
   onpanel,
+  onfit,
   onclose,
 }: {
   name: string;
@@ -42,6 +43,8 @@ let {
   ontoggle: () => void;
   onedit: () => void;
   onpanel: () => void;
+  /** Fits the window's height to the note's content. */
+  onfit: () => void;
   onclose: () => void;
 } = $props();
 
@@ -50,6 +53,7 @@ const labels = $derived.by(() => {
   return {
     edit: t("postIt.edit"),
     panel: t("postIt.openInPanel"),
+    fit: t("postIt.fit"),
     toggle: t(collapsed ? "postIt.expand" : "postIt.collapse"),
   };
 });
@@ -91,6 +95,9 @@ function pointerdown(event: PointerEvent) {
   {#if !gone}
     {#if !editing}
       <IconButton icon="pencil" quiet label={labels.edit} tabindex={-1} onclick={onedit} />
+      {#if !collapsed}
+        <IconButton icon="fitHeight" quiet label={labels.fit} tabindex={-1} onclick={onfit} />
+      {/if}
     {/if}
     <IconButton icon="panelRight" quiet label={labels.panel} tabindex={-1} onclick={onpanel} />
   {/if}

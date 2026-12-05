@@ -97,6 +97,12 @@ pub struct Entry {
     /// A post-it's text size against the panel's; absent for images and at the panel's own size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_scale: Option<f64>,
+    /// The opaque heading key shown by a section post-it; absent for whole notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    /// Its own folded headings; `None` with a section means its initial folds are not applied yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_folds: Option<Vec<String>>,
     /// A post-it shows only its title bar; `height` stays its expanded height. Absent when
     /// expanded, so older builds read the same file, and open it expanded.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -268,6 +274,16 @@ impl Store {
             && entry.kind == kind
         {
             entry.path = path.to_owned();
+        }
+    }
+
+    /// Saves a post-it's section and private folds; closed windows and images stay unchanged.
+    pub fn set_section(&mut self, id: &str, section: Option<String>, folds: Option<Vec<String>>) {
+        if let Some(entry) = self.entry_mut(id)
+            && entry.kind == Kind::Note
+        {
+            entry.section_folds = section.as_ref().and(folds);
+            entry.section = section;
         }
     }
 
@@ -625,6 +641,20 @@ pub fn expand_rect(bar: Rect, expanded_height: i32, work: Rect) -> Rect {
     }
 }
 
+/// The post-it `window` resized to `width` by `height` pixels, what its text asks for: its top
+/// left corner stays where the work area allows, moved left and up as far as needed to stay
+/// within `work`, each side at least `min` and no larger than the work area's.
+pub fn fit_rect(window: Rect, width: i32, height: i32, min: i32, work: Rect) -> Rect {
+    let width = width.clamp(min, (work.right - work.left).max(min));
+    let left = window.left.min(work.right - width).max(work.left);
+    let tall = expand_rect(window, height.max(min), work);
+    Rect {
+        left,
+        right: left + width,
+        ..tall
+    }
+}
+
 /// The rectangle saved for a window at `window`: a collapsed post-it's is its expanded one,
 /// `expanded_height` pixels tall from the bar's top.
 pub fn saved_rect(window: Rect, collapsed: bool, expanded_height: i32) -> Rect {
@@ -772,6 +802,8 @@ mod tests {
             height: 200,
             opacity: 0.6,
             text_scale: None,
+            section: None,
+            section_folds: None,
             collapsed: false,
         }
     }
@@ -915,6 +947,39 @@ mod tests {
             kind: Kind::Note,
             ..entry(id, "a.md")
         }
+    }
+
+    // Catches private section folds disappearing when a saved post-it is reopened.
+    #[test]
+    fn a_section_post_it_round_trips_with_its_private_folds() {
+        let mut store = Store::default();
+        store.add(note(ID));
+        store.set_section(
+            ID,
+            Some("heading-key".into()),
+            Some(vec!["other-key".into()]),
+        );
+        assert_eq!(parse(&store.to_bytes()).unwrap(), store);
+        let json: Value = serde_json::from_slice(&store.to_bytes()).unwrap();
+        assert_eq!(json["entries"][0]["section"], "heading-key");
+        assert_eq!(
+            json["entries"][0]["sectionFolds"],
+            serde_json::json!(["other-key"])
+        );
+    }
+
+    // Catches existing whole-note entries gaining private folds or becoming unreadable.
+    #[test]
+    fn an_entry_without_a_section_loads_and_writes_without_section_fields() {
+        let old = serde_json::json!({"version": 1, "entries": [{
+            "id": ID, "kind": "note", "path": "a.md", "x": 10, "y": 20,
+            "width": 300, "height": 200, "opacity": 0.6
+        }]});
+        let store = parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(store.entries().next(), Some(&note(ID)));
+        let json: Value = serde_json::from_slice(&store.to_bytes()).unwrap();
+        assert!(json["entries"][0].get("section").is_none());
+        assert!(json["entries"][0].get("sectionFolds").is_none());
     }
 
     // Catches a file an older build wrote opening its post-its collapsed, or unreadable.
@@ -1325,6 +1390,23 @@ mod tests {
         let bar = collapsed_rect(rect(100, 1000, 316, 340), 96, 8);
         assert_eq!(expand_rect(bar, 340, work), rect(100, 700, 316, 340));
         assert_eq!(expand_rect(bar, 5000, work), rect(100, 0, 316, 1040));
+    }
+
+    // Catches a post-it fitted to a long or wide section growing off the screen, or under the
+    // minimum side for a short one.
+    #[test]
+    fn a_fitted_post_it_stays_in_the_work_area() {
+        let work = rect(0, 0, 1920, 1040);
+        let window = rect(1700, 900, 316, 340);
+        assert_eq!(
+            fit_rect(window, 500, 400, 96, work),
+            rect(1420, 640, 500, 400)
+        );
+        assert_eq!(fit_rect(window, 10, 10, 96, work), rect(1700, 900, 96, 96));
+        assert_eq!(
+            fit_rect(window, 9000, 9000, 96, work),
+            rect(0, 0, 1920, 1040)
+        );
     }
 
     #[test]

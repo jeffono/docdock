@@ -716,7 +716,7 @@ writing history to disk.
   nearest, which also grows to 3 px in `--color-muted`; at once a speech bubble (`--color-surface`,
   1 px `--color-line` border, `--radius-sm`) names its heading, centered on that line with its
   tail pointing to it. A click opens that section and its parents and scrolls to it. The text keeps
-  room for the rail.
+  room for the rail, which keeps `--space-1` clear of the scrollbar.
 - **Current heading:** the panel's expanded card scrolls inside the list, so instead of the rail,
   lines stuck under the card's header name the sections of the text in sight, outermost first, one
   row each indented by depth with no rule between them (`--font-size-sm`, semibold, parents in
@@ -803,6 +803,22 @@ writing history to disk.
   when the notes folder returns; one whose spot is now off every monitor moves onto the nearest. A
   locked vault, or another folder chosen, closes them at once, without forgetting them; a window
   whose image was deleted is forgotten.
+- **A section in a post-it:** in the expanded card's reading view, a heading's context menu has
+  "Open section as floating window", and Alt+dragging a heading out of the panel (as Alt+drag moves
+  a post-it; a plain drag still selects text) opens the section at the cursor, the ghost showing
+  that section alone.
+  A note keeps one post-it: an open one shows the section instead (moved there when dragged). The
+  post-it opens scrolled to the heading with the section, its parents and its own sections open and
+  every other section folded; the rail reaches the rest. Its folds are its own, kept with the
+  window, while whole-note post-its, the card and the editor share the note's. The title bar reads
+  "Note › Section". It opens sized to its text, within the monitor's work area: wide enough for the
+  heading on one line with a gutter's room after it, never narrower than a new post-it, and
+  otherwise as wide as keeps the window a little taller than wide (1.2:1, up to 560 px); the height
+  ends at the section's last line, folds included, a closing `---` left out. Any expanded post-it
+  reading has the same "Fit to content" (`fitHeight` icon) among its title bar's hover actions. Editing edits the
+  whole note from the heading, and reading returns to it. When
+  the heading is renamed or deleted, the post-it shows the whole note with an amber notice and
+  forgets the section.
 - **Floating notes (post-its):** a note card's menu has "Open as floating window", outside editing a
   middle click on a closed card or any note's header toggles it, and dragging a note's header out of
   the panel opens a new post-it at the cursor (or moves and raises an already open one there). It opens

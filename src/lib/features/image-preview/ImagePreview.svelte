@@ -7,6 +7,7 @@ import { setLocale, t } from "../../i18n";
 import { type ImagePreviewUpdate, imagePreviewNote, imagePreviewState } from "../../ipc";
 import { noteAssetUrl } from "../notes/asset-url";
 import { renderNote } from "../notes/render";
+import { sections } from "../notes/sections";
 import "../notes/content.css";
 import { bubblePath } from "./bubble";
 import { imageSwap } from "./image-swap";
@@ -22,6 +23,8 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 let frame: HTMLElement;
 let shown = $state(false);
 let kind = $state<"image" | "note" | "postit">("image");
+/** The section a dragged heading carries, shown alone in the post-it ghost. */
+let section: string | null = null;
 let side = $state<"left" | "right">("right");
 let arrowY = $state(0);
 let width = $state(0);
@@ -154,10 +157,11 @@ async function showNote(notePath: string, mine: number) {
   shown = true;
 }
 
-async function showPostIt(notePath: string, mine: number) {
+async function showPostIt(notePath: string, mine: number, key: string | null) {
   const raw = await imagePreviewNote().catch(() => null);
   if (mine !== noteRead || raw === null) return;
-  const trimmed = clipPreviewNote(raw);
+  const part = key && sections(raw).find((s) => s.key === key);
+  const trimmed = clipPreviewNote(part ? raw.slice(part.from, part.to) : raw);
   const ghost = document.createElement("div");
   ghost.className = "postit-ghost";
   const sheet = document.createElement("div");
@@ -186,10 +190,11 @@ function apply(update: ImagePreviewUpdate) {
   side = update.side;
   arrowY = update.arrowY;
   // A new placement for the same target only moves the arrow.
-  if (update.kind === kind && update.path === path) return;
+  if (update.kind === kind && update.path === path && update.section === section) return;
   const wasMarkdown = kind === "note" || kind === "postit";
   kind = update.kind;
   path = update.path;
+  section = update.section;
   noteRead++;
   clearNote();
   if (path === null) {
@@ -207,7 +212,7 @@ function apply(update: ImagePreviewUpdate) {
   const mine = noteRead;
   void show(null);
   if (kind === "postit") {
-    void showPostIt(path, mine);
+    void showPostIt(path, mine, section);
   } else {
     void showNote(path, mine);
   }

@@ -49,6 +49,7 @@ pub struct Update {
     version: u64,
     kind: Kind,
     path: Option<String>,
+    section: Option<String>,
     /// Changes whenever a post-it's note may have changed on disk: the window reads it again.
     revision: u64,
     opacity: f64,
@@ -92,6 +93,8 @@ struct Live {
     id: String,
     kind: Kind,
     path: String,
+    section: Option<String>,
+    section_folds: Option<Vec<String>>,
     /// See `Update::revision`.
     revision: u64,
     /// The window, once built and prepared; 0 before.
@@ -147,6 +150,7 @@ impl Live {
             version: self.version,
             kind: self.kind,
             path: Some(self.path.clone()),
+            section: self.section.clone(),
             revision: self.revision,
             opacity: self.opacity,
             text_scale: self.text_scale,
@@ -160,6 +164,42 @@ impl Live {
             finish: self.finish,
             close_requested: self.close_requested,
         }
+    }
+
+    /// Shows `section` instead, with its folds not applied yet; the same section, or a window
+    /// editing, closing or parked, stays as it is. Whether it changed.
+    fn set_section(&mut self, section: Option<String>) -> bool {
+        if self.section == section || self.editing || self.closing || self.parked {
+            return false;
+        }
+        self.section = section;
+        self.section_folds = None;
+        self.changed();
+        true
+    }
+
+    /// Refuses a fold command the window sent for another section than it shows now, as one sent
+    /// just before a retarget: its keys belong to that other section, or to the shared store.
+    fn showing(&self, section: Option<&str>) -> Result<(), Error> {
+        if self.section.as_deref() == section {
+            Ok(())
+        } else {
+            Err(Error::FolderChanged)
+        }
+    }
+
+    /// `Some(None)` means this section has not applied its initial folds yet.
+    fn folds(&self) -> Option<Option<Vec<String>>> {
+        self.section.as_ref().map(|_| self.section_folds.clone())
+    }
+
+    /// Returns false for whole notes, whose folds belong to the shared note store.
+    fn set_folds(&mut self, keys: Vec<String>) -> bool {
+        if self.section.is_none() {
+            return false;
+        }
+        self.section_folds = Some(keys);
+        true
     }
 
     /// Tells the window what changed.
@@ -637,6 +677,36 @@ impl Registry {
         epoch == self.epoch && self.switching == 0
     }
 
+    fn open_note(&self, path: &str) -> Option<&Live> {
+        self.live.iter().find(|live| {
+            live.kind == Kind::Note
+                && !live.closing
+                && !live.parked
+                && live.raw != 0
+                && live.shown
+                && same(&live.path, path)
+        })
+    }
+
+    /// A window for the note still being built or saved: another must not open meanwhile.
+    fn opening_note(&self, path: &str) -> bool {
+        self.live.iter().any(|live| {
+            live.kind == Kind::Note
+                && !live.closing
+                && !live.parked
+                && !live.shown
+                && same(&live.path, path)
+        })
+    }
+
+    /// Reuses the note's open window, resetting only its section's private folds.
+    fn reuse_note(&mut self, path: &str, section: Option<String>) -> Option<String> {
+        let label = self.open_note(path)?.label.clone();
+        let live = self.live.iter_mut().find(|live| live.label == label)?;
+        live.set_section(section);
+        Some(label)
+    }
+
     /// Takes a label and a place for a window still to be built for `entry`, for work started on
     /// `epoch`; answers its label and how many windows were open already.
     fn reserve(
@@ -659,6 +729,8 @@ impl Registry {
             id: entry.id.clone(),
             kind: entry.kind,
             path: entry.path.clone(),
+            section: entry.section.clone(),
+            section_folds: entry.section_folds.clone(),
             revision: 0,
             raw: 0,
             aspect: Aspect::new(1.0),
@@ -939,6 +1011,8 @@ struct Dirty {
     opacity: f64,
     text_scale: Option<f64>,
     collapsed: Option<bool>,
+    section: Option<String>,
+    section_folds: Option<Vec<String>>,
     folder: FolderIdentity,
     epoch: u64,
 }
@@ -993,6 +1067,8 @@ impl Worker {
                         opacity: live.opacity,
                         text_scale: note.then_some(live.text_scale),
                         collapsed: note.then_some(collapsed),
+                        section: live.section.clone(),
+                        section_folds: live.section_folds.clone(),
                         folder: live.folder.clone(),
                         epoch: live.epoch,
                     };
@@ -1051,6 +1127,7 @@ impl Worker {
                         dirty.text_scale,
                         dirty.collapsed,
                     );
+                    store.set_section(id, dirty.section.clone(), dirty.section_folds.clone());
                 }
                 Ok(())
             });
@@ -1336,7 +1413,7 @@ pub fn open(
     thumb: [i32; 4],
     natural: (u32, u32),
 ) -> Result<(), Error> {
-    open_kind(app, requests, Kind::Image, path, thumb, natural)
+    open_kind(app, requests, Kind::Image, path, thumb, natural, None)
 }
 
 /// Opens the note `path`, relative to the notes folder, as a post-it beside its card at `card` (a
@@ -1347,8 +1424,54 @@ pub fn open_note(
     requests: &Sender<Request>,
     path: String,
     card: [i32; 4],
+    section: Option<String>,
 ) -> Result<(), Error> {
-    open_kind(app, requests, Kind::Note, path, card, floats::NOTE_SIZE)
+    let epoch = registry().epoch;
+    let folder = crate::notes::floating_folder(app, Kind::Note, &path)?;
+    let existing = {
+        let mut registry = registry();
+        if !registry.current(epoch) {
+            return Err(Error::FolderChanged);
+        }
+        if registry
+            .open_note(&path)
+            .is_some_and(|live| live.folder != folder)
+        {
+            return Err(Error::FolderChanged);
+        }
+        // Its window is on its way: the request is already answered.
+        if registry.opening_note(&path) {
+            return Ok(());
+        }
+        registry.reuse_note(&path, section.clone())
+    };
+    if let Some(label) = existing {
+        return show_section(&label);
+    }
+    open_kind(
+        app,
+        requests,
+        Kind::Note,
+        path,
+        card,
+        floats::NOTE_SIZE,
+        section,
+    )
+}
+
+/// Expands and raises a reused post-it without taking keyboard focus.
+fn show_section(label: &str) -> Result<(), Error> {
+    let epoch = with_live(label, |live| live.epoch)?;
+    set_collapsed(label, false)?;
+    let (raw, _) = shown(label)?;
+    let rect = platform::window_rect(raw).ok_or_else(|| Error::unexpected("window gone"))?;
+    if !show_if_current(&REGISTRY, label, epoch, |raw, _| {
+        platform::show_topmost(raw, rect);
+    }) {
+        return Err(Error::FolderChanged);
+    }
+    send(Message::Changed(label.to_owned()));
+    Ok(())
 }
 
 /// Opens a window of `kind` for `path` beside `from`, a CSS box in `main`, where the side preview
@@ -1360,11 +1483,13 @@ fn open_kind(
     path: String,
     from: [i32; 4],
     natural: (u32, u32),
+    section: Option<String>,
 ) -> Result<(), Error> {
     open_with_rect(
         app,
         kind,
         path,
+        section,
         None,
         |_| {},
         |open| {
@@ -1386,6 +1511,7 @@ fn open_with_rect(
     app: &AppHandle,
     kind: Kind,
     path: String,
+    section: Option<String>,
     origin: Option<(u64, FolderIdentity)>,
     on_reserved: impl FnOnce(&str),
     compute: impl FnOnce(usize) -> Result<(f64, Rect), Error>,
@@ -1416,6 +1542,8 @@ fn open_with_rect(
         height: 0,
         opacity: 1.0,
         text_scale: None,
+        section,
+        section_folds: None,
         collapsed: false,
     };
     let (label, open) = reserve(epoch, &entry, &folder)?;
@@ -1445,6 +1573,7 @@ pub fn start_drag_note(
     requests: &Sender<Request>,
     id: u64,
     path: String,
+    section: Option<String>,
 ) -> Result<(), Error> {
     let (epoch, existing) = {
         let registry = registry();
@@ -1452,15 +1581,7 @@ pub fn start_drag_note(
             return Err(Error::FolderChanged);
         }
         let existing = registry
-            .live
-            .iter()
-            .find(|live| {
-                live.kind == Kind::Note
-                    && !live.closing
-                    && !live.parked
-                    && live.raw != 0
-                    && same(&live.path, &path)
-            })
+            .open_note(&path)
             .map(|live| (live.label.clone(), live.raw));
         if existing.is_none() && registry.live.len() >= MAX_FLOATING {
             return Err(Error::FloatingLimit { max: MAX_FLOATING });
@@ -1470,15 +1591,22 @@ pub fn start_drag_note(
     let target = if let Some((label, raw)) = existing
         && let Some(origin) = platform::window_rect(raw)
     {
-        crate::dock::NoteDragTarget::Existing { label, raw, origin }
+        crate::dock::NoteDragTarget::Existing {
+            label,
+            raw,
+            origin,
+            section,
+        }
     } else {
-        let (generation, folder) = crate::preview::begin_post_it(app, requests, path.clone())?;
+        let (generation, folder) =
+            crate::preview::begin_post_it(app, requests, path.clone(), section.clone())?;
         if !registry().current(epoch) {
             crate::preview::close(app);
             return Err(Error::FolderChanged);
         }
         crate::dock::NoteDragTarget::Ghost {
             path,
+            section,
             generation,
             epoch,
             folder,
@@ -1511,12 +1639,32 @@ pub fn end_drag_note(
         .map_err(Error::unexpected)?
     {
         crate::dock::EndDragOutcome::Cancelled => Ok(false),
-        crate::dock::EndDragOutcome::Moved { label } => {
+        crate::dock::EndDragOutcome::Moved { label, section } => {
+            if section.is_some() {
+                // Only while the folder it opened on lasts; a window it left keeps its section.
+                let current = {
+                    let registry = registry();
+                    registry
+                        .live
+                        .iter()
+                        .find(|live| live.label == label)
+                        .is_some_and(|live| registry.current(live.epoch))
+                };
+                if !current {
+                    return Ok(false);
+                }
+                with_live(&label, |live| live.set_section(section))?;
+                match show_section(&label) {
+                    Err(Error::FolderChanged) => return Ok(false),
+                    other => other?,
+                }
+            }
             send(Message::Changed(label));
             Ok(true)
         }
         crate::dock::EndDragOutcome::Spawn {
             path,
+            section,
             rect,
             generation,
             epoch,
@@ -1527,6 +1675,7 @@ pub fn end_drag_note(
                 app,
                 Kind::Note,
                 path,
+                section,
                 Some((epoch, folder)),
                 |label| {
                     let _ = requests.send(Request::BindDragHandoff {
@@ -1933,15 +2082,50 @@ pub fn note(app: &AppHandle, label: &str) -> Result<Option<OpenNote>, Error> {
     Ok(text)
 }
 
-/// The post-it's note's folded headings, read from its own notes folder.
-pub fn folds(app: &AppHandle, label: &str) -> Result<Vec<String>, Error> {
+/// Section post-its keep private folds; whole notes read their own notes folder's store. The
+/// window names the section it asks for (`None` for the whole note): another one is refused.
+pub fn folds(
+    app: &AppHandle,
+    label: &str,
+    section: Option<&str>,
+) -> Result<Option<Vec<String>>, Error> {
     let (path, folder) = live_note(label)?;
-    crate::notes::floating_folds(app, &folder, || still_note(label, &path, &folder))
+    let own = with_live(label, |live| live.showing(section).map(|()| live.folds()))??;
+    if let Some(keys) = own {
+        return Ok(keys);
+    }
+    crate::notes::floating_folds(app, &folder, || still_note(label, &path, &folder)).map(Some)
 }
-/// Stores the post-it's note's folded headings; a post-it reaches no other note's.
-pub fn set_folds(app: &AppHandle, label: &str, keys: Vec<String>) -> Result<(), Error> {
+/// Stores the post-it's note's folded headings for the section it names; a post-it reaches no
+/// other note's, and a section's keys never reach the shared store.
+pub fn set_folds(
+    app: &AppHandle,
+    label: &str,
+    section: Option<&str>,
+    keys: Vec<String>,
+) -> Result<(), Error> {
     let (path, folder) = live_note(label)?;
+    let own = with_live(label, |live| {
+        live.showing(section).map(|()| live.set_folds(keys.clone()))
+    })??;
+    if own {
+        send(Message::Changed(label.to_owned()));
+        return Ok(());
+    }
     crate::notes::floating_set_folds(app, &folder, || still_note(label, &path, &folder), keys)
+}
+
+/// The heading of `section` disappeared: the post-it returns to the whole note and its shared
+/// folds, unless it shows another section by now.
+pub fn forget_section(label: &str, section: &str) -> Result<(), Error> {
+    live_note(label)?;
+    let changed = with_live(label, |live| {
+        live.showing(Some(section)).map(|()| live.set_section(None))
+    })??;
+    if changed {
+        send(Message::Changed(label.to_owned()));
+    }
+    Ok(())
 }
 /// Under `SAVING`: the window still shows the note it showed when the command began, so a note
 /// moved meanwhile, and another taking its old path, are never reached.
@@ -1950,7 +2134,9 @@ fn still_note(
     path: &str,
     folder: &crate::notes::FolderIdentity,
 ) -> Result<String, Error> {
-    let same = with_live(label, |live| live.path == path && live.folder == *folder)?;
+    let same = with_live(label, |live| {
+        live.path == path && live.folder == *folder && live.section.is_none()
+    })?;
     if same {
         Ok(path.to_owned())
     } else {
@@ -2012,6 +2198,29 @@ pub fn set_collapsed(label: &str, collapsed: bool) -> Result<(), Error> {
         with_live(label, |live| live.collapse.set(false))?;
     }
     with_live(label, Live::changed)?;
+    send(Message::Changed(label.to_owned()));
+    Ok(())
+}
+
+/// Fits the expanded post-it to `width` by `height` CSS pixels, what its text asks for, within
+/// its monitor's work area (`floats::fit_rect`). A collapsed post-it stays as it is.
+pub fn fit(label: &str, width: f64, height: f64) -> Result<(), Error> {
+    let _collapsing = COLLAPSING.lock().unwrap_or_else(|e| e.into_inner());
+    let (kind, collapsed) = with_live(label, |live| (live.kind, live.collapse.get()))?;
+    if kind != Kind::Note {
+        return Err(Error::unexpected("command restricted to post-its"));
+    }
+    let valid = |value: f64| value.is_finite() && value > 0.0;
+    if collapsed || !valid(width) || !valid(height) {
+        return Ok(());
+    }
+    let (raw, _) = shown(label)?;
+    let (window, monitor, _, min) = measured(raw)?;
+    let scale = f64::from(monitor.dpi) / f64::from(platform::BASE_DPI);
+    // Saturates on absurd input; the work area bounds it anyway.
+    let physical = |value: f64| (value * scale).ceil() as i32;
+    let rect = floats::fit_rect(window, physical(width), physical(height), min, monitor.work);
+    platform::move_window(raw, rect);
     send(Message::Changed(label.to_owned()));
     Ok(())
 }
@@ -2816,6 +3025,8 @@ pub(crate) fn register_for_tests(folder: &FolderIdentity) -> String {
         height: 10,
         opacity: 1.0,
         text_scale: None,
+        section: None,
+        section_folds: None,
         collapsed: false,
     };
     reserve(epoch, &entry, folder).unwrap().0
@@ -2942,6 +3153,8 @@ mod tests {
                     height: 10,
                     opacity: 1.0,
                     text_scale: None,
+                    section: None,
+                    section_folds: None,
                     collapsed: false,
                 });
                 // Still under `SAVING`: a close's own removal waits for it, so it lands after this.
@@ -3067,6 +3280,8 @@ mod tests {
                 height: 10,
                 opacity: 1.0,
                 text_scale: None,
+                section: None,
+                section_folds: None,
                 collapsed: false,
             });
         }
@@ -3096,6 +3311,8 @@ mod tests {
             height: 10,
             opacity: 1.0,
             text_scale: None,
+            section: None,
+            section_folds: None,
             collapsed: false,
         }
     }
@@ -3246,6 +3463,80 @@ mod tests {
             (live.raw, live.shown) = (7, true);
         }
         registry
+    }
+
+    // Catches opening a heading duplicating a note's post-it or keeping the last section's folds.
+    #[test]
+    fn reusing_a_note_changes_its_section_in_the_existing_window() {
+        let mut registry = post_its(&["Notes/A.md"]);
+        registry.live[0].section_folds = Some(vec!["old-fold".into()]);
+        let label = registry.reuse_note("./notes//a.md", Some("new-section".into()));
+        assert_eq!(label.as_deref(), Some("float-1"));
+        assert_eq!(registry.live.len(), 1);
+        assert_eq!(
+            registry.live[0].update().section.as_deref(),
+            Some("new-section")
+        );
+        assert_eq!(registry.live[0].section_folds, None);
+    }
+
+    // Catches an editing post-it switching sections under its editor, whose folds would then
+    // land in the new section.
+    #[test]
+    fn an_editing_post_it_keeps_its_section() {
+        let mut registry = post_its(&["a.md"]);
+        registry.live[0].section = Some("first".into());
+        registry.live[0].editing = true;
+        registry.reuse_note("a.md", Some("second".into()));
+        assert_eq!(registry.live[0].section.as_deref(), Some("first"));
+    }
+
+    // Catches a fold command sent just before a retarget reaching the new section, or a section's
+    // keys falling through to the note's shared store.
+    #[test]
+    fn a_command_for_another_section_is_refused() {
+        let mut registry = post_its(&["a.md"]);
+        let live = &mut registry.live[0];
+        live.section = Some("second".into());
+        assert!(live.showing(Some("second")).is_ok());
+        assert_eq!(live.showing(Some("first")), Err(Error::FolderChanged));
+        assert_eq!(live.showing(None), Err(Error::FolderChanged));
+    }
+
+    // Catches a window still opening being duplicated, or retargeted before it is saved.
+    #[test]
+    fn a_post_it_still_opening_is_not_reused() {
+        let mut registry = post_its(&["a.md"]);
+        registry.live[0].shown = false;
+        assert!(registry.opening_note("a.md"));
+        assert_eq!(registry.reuse_note("a.md", Some("s".into())), None);
+    }
+
+    // Catches a section writing its folds into the note's shared store, or losing an empty set.
+    #[test]
+    fn a_section_routes_fold_reads_and_writes_to_its_private_folds() {
+        let mut registry = post_its(&["a.md"]);
+        let live = &mut registry.live[0];
+        live.set_section(Some("section".into()));
+        assert_eq!(live.folds(), Some(None));
+        assert!(live.set_folds(vec!["fold".into()]));
+        assert_eq!(live.folds(), Some(Some(vec!["fold".into()])));
+        assert!(live.set_folds(vec![]));
+        assert_eq!(live.folds(), Some(Some(vec![])));
+    }
+
+    // Catches a missing heading leaving a post-it isolated from the note's shared folds.
+    #[test]
+    fn forgetting_a_section_restores_the_whole_note_fold_route() {
+        let mut registry = post_its(&["a.md"]);
+        let live = &mut registry.live[0];
+        live.set_section(Some("section".into()));
+        live.set_folds(vec!["fold".into()]);
+        live.set_section(None);
+        assert_eq!(live.update().section, None);
+        assert_eq!(live.section_folds, None);
+        assert_eq!(live.folds(), None);
+        assert!(!live.set_folds(vec!["shared".into()]));
     }
 
     fn begins(registry: &mut Registry, label: &str) -> bool {

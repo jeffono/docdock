@@ -830,9 +830,10 @@ pub async fn floating_open_note(
     requests: State<'_, Sender<Request>>,
     path: String,
     rect: [i32; 4],
+    section: Option<String>,
 ) -> Result<(), Error> {
     let _issued = crate::notes::issued(chosen)?;
-    crate::floating::open_note(&app, &requests, path, rect)
+    crate::floating::open_note(&app, &requests, path, rect, section)
 }
 
 /// Gives keyboard focus to the named post-it while it is reading.
@@ -850,9 +851,10 @@ pub async fn floating_drag_start(
     requests: State<'_, Sender<Request>>,
     id: u64,
     path: String,
+    section: Option<String>,
 ) -> Result<(), Error> {
     let _issued = crate::notes::issued(chosen)?;
-    crate::floating::start_drag_note(&app, &requests, id, path)
+    crate::floating::start_drag_note(&app, &requests, id, path, section)
 }
 
 /// Finishes the active note drag, opening or keeping the post-it at the drop spot if committed.
@@ -982,14 +984,18 @@ pub fn float_note(
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FloatFolds {
-    keys: Vec<String>,
+    keys: Option<Vec<String>>,
     auto_collapse: bool,
 }
 /// The post-it's folded headings and whether opening one folds its siblings.
 #[tauri::command(async)]
-pub fn float_folds(app: AppHandle, window: tauri::WebviewWindow) -> Result<FloatFolds, Error> {
+pub fn float_folds(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    section: Option<String>,
+) -> Result<FloatFolds, Error> {
     Ok(FloatFolds {
-        keys: crate::floating::folds(&app, window.label())?,
+        keys: crate::floating::folds(&app, window.label(), section.as_deref())?,
         auto_collapse: crate::notes::auto_collapse_sections(&app)?,
     })
 }
@@ -997,9 +1003,14 @@ pub fn float_folds(app: AppHandle, window: tauri::WebviewWindow) -> Result<Float
 pub fn float_set_folds(
     app: AppHandle,
     window: tauri::WebviewWindow,
+    section: Option<String>,
     keys: Vec<String>,
 ) -> Result<(), Error> {
-    crate::floating::set_folds(&app, window.label(), keys)
+    crate::floating::set_folds(&app, window.label(), section.as_deref(), keys)
+}
+#[tauri::command(async)]
+pub fn float_forget_section(window: tauri::WebviewWindow, section: String) -> Result<(), Error> {
+    crate::floating::forget_section(window.label(), &section)
 }
 #[tauri::command(async)]
 pub fn notes_auto_collapse_sections(app: AppHandle) -> Result<bool, Error> {
@@ -1091,6 +1102,11 @@ pub fn float_set_text_scale(window: tauri::WebviewWindow, scale: f64) -> Result<
 #[tauri::command(async)]
 pub fn float_set_collapsed(window: tauri::WebviewWindow, collapsed: bool) -> Result<(), Error> {
     crate::floating::set_collapsed(window.label(), collapsed)
+}
+/// Fits the post-it to its text, `width` by `height` CSS pixels.
+#[tauri::command(async)]
+pub fn float_fit(window: tauri::WebviewWindow, width: f64, height: f64) -> Result<(), Error> {
+    crate::floating::fit(window.label(), width, height)
 }
 /// Asks the panel to act on the post-it's note: edit it, or an item of its card menu.
 #[tauri::command(async)]

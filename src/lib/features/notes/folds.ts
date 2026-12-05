@@ -116,3 +116,23 @@ export function openTo(
   open.delete(key);
   return open;
 }
+
+/**
+ * The fold set a section's post-it opens with: every other section folded, while the section, its
+ * parents and the sections inside it stay open. Empty when the section is gone.
+ */
+export function focusOn(sections: Section[], key: string): Set<string> {
+  const section = sections.find((s) => s.key === key);
+  const folded = new Set<string>();
+  if (!section) return folded;
+  const around = (s: Section) =>
+    s.from <= section.from && section.from <= s.to && s.level <= section.level;
+  for (const s of sections) {
+    const inside = s.from >= section.from && s.from <= section.to;
+    if (around(s) || inside || !foldable(s)) continue;
+    // Only the outermost: a section inside a folded one stays as the reader left it.
+    const parent = parentOf(sections, s);
+    if (!parent || around(parent)) folded.add(s.key);
+  }
+  return folded;
+}
