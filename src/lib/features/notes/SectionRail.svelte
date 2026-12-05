@@ -81,10 +81,11 @@ function calm() {
   /* Clear of the view's scrollbar, which `--rail-right` measures. */
   .rail {
     position: absolute;
-    top: 50%;
+    /* Centered below whatever the view keeps at its top (`--rail-top`), as a title bar. */
+    top: calc(50% + var(--rail-top, 0px) / 2);
     right: calc(var(--rail-right, 0px) + var(--space-1));
     display: flex;
-    max-height: calc(100% - 2 * var(--space-3));
+    max-height: calc(100% - var(--rail-top, 0px) - 2 * var(--space-3));
     flex-direction: column;
     align-items: flex-end;
     transform: translateY(-50%);

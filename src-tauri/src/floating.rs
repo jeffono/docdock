@@ -2202,6 +2202,28 @@ pub fn set_collapsed(label: &str, collapsed: bool) -> Result<(), Error> {
     Ok(())
 }
 
+/// Fits the expanded post-it to `height` CSS pixels, what its content takes: growing or shrinking
+/// down from its top, moved up to stay within its monitor's work area and no taller than it, at
+/// least the minimum side; the width stays. A collapsed post-it stays as it is.
+pub fn fit_height(label: &str, height: f64) -> Result<(), Error> {
+    let _collapsing = COLLAPSING.lock().unwrap_or_else(|e| e.into_inner());
+    let (kind, collapsed) = with_live(label, |live| (live.kind, live.collapse.get()))?;
+    if kind != Kind::Note {
+        return Err(Error::unexpected("command restricted to post-its"));
+    }
+    if collapsed || !height.is_finite() || height <= 0.0 {
+        return Ok(());
+    }
+    let (raw, _) = shown(label)?;
+    let (window, monitor, _, min) = measured(raw)?;
+    let scale = f64::from(monitor.dpi) / f64::from(platform::BASE_DPI);
+    // Saturates on absurd input; the work area bounds it anyway.
+    let wanted = ((height * scale).ceil() as i32).max(min);
+    platform::move_window(raw, floats::expand_rect(window, wanted, monitor.work));
+    send(Message::Changed(label.to_owned()));
+    Ok(())
+}
+
 /// Asks the panel to run `action` for the post-it's note or one of its links, within its folder epoch.
 pub fn note_action(
     label: &str,

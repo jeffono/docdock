@@ -18,6 +18,7 @@ import {
   floatDrag,
   floatEndEdit,
   floatFinished,
+  floatFitHeight,
   floatFocusTask,
   floatFolds,
   floatForgetSection,
@@ -526,6 +527,8 @@ async function read() {
       // Opened on the section just now: it alone is open.
       folds = focusOn(noteSections, showing);
       void floatSetFolds(showing, [...folds]).catch(() => {});
+      // Sized to the section's text once it shows.
+      fitPending = true;
     } else {
       const keys = stored.keys ?? [];
       const live = new Set(liveKeys(normalized, keys));
@@ -538,9 +541,57 @@ async function read() {
   for (const element of fragment.querySelectorAll<HTMLElement>("a, button")) element.tabIndex = -1;
   replaceReading(body, fragment);
   markFolds(body, noteSections, folds, foldLabels());
+  if (fitPending) {
+    fitPending = false;
+    void fitHeight();
+  }
   scrollToSection();
   measureRail();
   markReady();
+}
+
+let fitPending = false;
+/**
+ * Fits the window's height to the section it shows, from its heading to the next heading outside
+ * it, or to the whole text as it shows now, folds included; only while reading. A second pass
+ * catches the text rewrapping as the rail comes or goes with the new height.
+ */
+async function fitHeight(pass = 0) {
+  if (edit.mode !== "read" || collapsed || scroller.hidden) return;
+  const height = innerHeight - scroller.clientHeight + textHeight();
+  if (Math.abs(height - innerHeight) < 2) {
+    scrollToSection();
+    return;
+  }
+  try {
+    await floatFitHeight(height);
+  } catch {
+    return;
+  }
+  if (pass > 0) return;
+  // The window's resize reaches the WebView a frame or two later.
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  measureRail();
+  await tick();
+  void fitHeight(pass + 1);
+  scrollToSection();
+}
+/** The height the shown section, or all the text, takes in the scroller, its padding included. */
+function textHeight() {
+  const style = getComputedStyle(scroller);
+  const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+  const target = section ? noteSections.find((s) => s.key === section) : undefined;
+  const heading = target && headingOf(body, target.key);
+  if (target && heading) {
+    const after = noteSections.find((s) => s.from > target.to);
+    const next = after && headingOf(body, after.key);
+    const bottom = next?.getClientRects().length
+      ? next.getBoundingClientRect().top - Number.parseFloat(getComputedStyle(next).marginTop)
+      : body.getBoundingClientRect().bottom;
+    return bottom - heading.getBoundingClientRect().top + padding;
+  }
+  const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
+  return body.getBoundingClientRect().bottom - top + Number.parseFloat(style.paddingBottom);
 }
 
 /** Brings the section's heading to the top once the text shows: not while collapsed or editing. */
@@ -1047,6 +1098,10 @@ onMount(() => {
       dispatch({ type: "begin" });
     }}
     onpanel={() => dispatch({ type: "leave", after: "panel" })}
+    onfit={() => {
+      toSection = true;
+      void fitHeight();
+    }}
     onclose={() => dispatch({ type: "leave", after: "close" })}
   />
   {#if !clickThrough || revealed}<FloatEdges horizontalOnly={collapsed} />{/if}
@@ -1096,6 +1151,7 @@ onMount(() => {
     position: absolute;
     inset: var(--pad);
     overflow: hidden;
+    --rail-top: calc(var(--title-height) + var(--space-2));
     padding: calc(var(--title-height) + var(--space-2) - 1px) 0 var(--space-2);
     border: 1px solid var(--color-line);
     border-radius: var(--radius-sm);

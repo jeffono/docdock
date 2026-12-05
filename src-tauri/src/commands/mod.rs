@@ -1103,6 +1103,11 @@ pub fn float_set_text_scale(window: tauri::WebviewWindow, scale: f64) -> Result<
 pub fn float_set_collapsed(window: tauri::WebviewWindow, collapsed: bool) -> Result<(), Error> {
     crate::floating::set_collapsed(window.label(), collapsed)
 }
+/// Fits the post-it's height to its content, `height` CSS pixels.
+#[tauri::command(async)]
+pub fn float_fit_height(window: tauri::WebviewWindow, height: f64) -> Result<(), Error> {
+    crate::floating::fit_height(window.label(), height)
+}
 /// Asks the panel to act on the post-it's note: edit it, or an item of its card menu.
 #[tauri::command(async)]
 pub fn float_note_action(

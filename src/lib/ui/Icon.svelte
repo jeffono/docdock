@@ -53,6 +53,8 @@ const paths = {
   /** Lucide picture-in-picture-2: detach as a floating window. */
   pictureInPicture: `${PIP_FRAME} ${PIP_WINDOW}`,
   /** Lucide panel-right: open in the panel. */
+  /* Lucide move-vertical: fit the height to the content. */
+  fitHeight: "M12 2v20 M8 18l4 4 4-4 M8 6l4-4 4 4",
   panelRight: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M15 3v18",
   /** Lucide blend: transparency. */
   blend: "M16 9a7 7 0 1 1-14 0 7 7 0 0 1 14 0 M22 15a7 7 0 1 1-14 0 7 7 0 0 1 14 0",

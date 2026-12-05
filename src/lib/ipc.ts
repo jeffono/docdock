@@ -849,6 +849,8 @@ export const floatSetTextScale = (scale: number) => invoke<void>("float_set_text
 /** Collapses a post-it to its title bar, keeping its top, or expands it back. */
 export const floatSetCollapsed = (collapsed: boolean) =>
   invoke<void>("float_set_collapsed", { collapsed });
+/** Fits the expanded post-it's height to its content, `height` CSS pixels, within its monitor. */
+export const floatFitHeight = (height: number) => invoke<void>("float_fit_height", { height });
 /** Asks the panel to run `action` on a post-it's note, as for its card ("Open in panel": `edit`). */
 export const floatNoteAction = (action: NoteAction, href?: string) =>
   invoke<void>("float_note_action", { action, href });
