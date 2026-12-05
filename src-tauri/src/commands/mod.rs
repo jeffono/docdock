@@ -1414,6 +1414,29 @@ pub fn spelling_enabled(app: AppHandle) -> Result<bool, Error> {
     crate::notes::spelling(&app)
 }
 #[tauri::command]
+pub fn app_note_text(app: AppHandle) -> crate::note_text::NoteText {
+    crate::notes::note_text(&app)
+}
+/// Saves note text's font and size and tells the windows showing notes: the panel by an event,
+/// each post-it through its channel; the preview reads it when it next shows.
+#[tauri::command]
+pub fn app_set_note_text(
+    app: AppHandle,
+    text: crate::note_text::NoteText,
+) -> Result<crate::note_text::NoteText, Error> {
+    let text = crate::notes::set_note_text(&app, text)?;
+    if let Err(error) = tauri::Emitter::emit_to(&app, "main", "note-text", &text) {
+        eprintln!("[note-text] the panel was not told: {error}");
+    }
+    crate::floating::note_text_changed();
+    Ok(text)
+}
+/// The installed font families, for the note font choices.
+#[tauri::command(async)]
+pub fn app_fonts() -> Result<Vec<String>, String> {
+    crate::platform::fonts::families()
+}
+#[tauri::command]
 pub fn spelling_set_enabled(app: AppHandle, enabled: bool) -> Result<(), Error> {
     crate::notes::set_spelling(&app, enabled)
 }

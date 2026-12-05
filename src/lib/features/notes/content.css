@@ -1,3 +1,12 @@
+/* Note text, in the font and size chosen in Preferences; the rest of the window keeps the
+   identity's. Zoom scales the spacing with the text, as a post-it's own zoom does. */
+.note-text {
+  --font-sans: var(--note-font-sans);
+  --font-mono: var(--note-font-mono);
+  font-family: var(--font-sans);
+  zoom: var(--note-zoom);
+}
+
 .note-content .cm-line {
   padding: 0;
 }

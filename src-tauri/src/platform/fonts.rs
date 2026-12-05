@@ -1,4 +1,4 @@
-//! Installed font discovery, only compiled for the development tweak window.
+//! Installed font discovery, for the note font choices in Preferences and the tweak window.
 use std::collections::BTreeSet;
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Graphics::Gdi::{

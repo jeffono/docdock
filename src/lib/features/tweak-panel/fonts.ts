@@ -1,18 +1,9 @@
+export { curatedFonts, filterFonts, fontStack } from "../../fonts";
+
 import { onTweakFonts, tweakFontsRequest } from "../../ipc";
 
-/** Offered first, before the installed families. */
-export const curatedFonts = [
-  '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
-  '"Segoe UI Variable", "Segoe UI", system-ui, sans-serif',
-  '"Segoe UI", system-ui, sans-serif',
-  "Arial, sans-serif",
-  "Verdana, sans-serif",
-  "Georgia, serif",
-  '"Cascadia Mono", Consolas, monospace',
-  "Consolas, monospace",
-];
 let installed: Promise<string[]> | undefined;
-/** The installed families, asked once of the panel: the tweak window cannot invoke `dev_fonts`. */
+/** The installed families, asked once of the panel: the tweak window cannot invoke `app_fonts`. */
 export function installedFonts() {
   installed ??= askPanel().catch((error) => {
     installed = undefined;
@@ -54,21 +45,4 @@ export function fontsReply(reply: unknown): string[] | Error {
   if (Array.isArray(families) && families.every((family) => typeof family === "string"))
     return families;
   return new Error(typeof error === "string" ? error : "Malformed font list");
-}
-
-/** A CSS stack for an installed `family`, quoted and escaped, with a matching fallback. */
-export function fontStack(family: string, mono: boolean) {
-  const quoted = Array.from(family, (char) => {
-    const code = char.charCodeAt(0);
-    return code < 32 || code === 127 || char === '"' || code === 92
-      ? `\\${code.toString(16)} `
-      : char;
-  }).join("");
-  return `"${quoted}", ${mono ? '"Cascadia Mono", Consolas, monospace' : '"Segoe UI", system-ui, sans-serif'}`;
-}
-/** Filtering keeps installed names and curated stacks in their original order. */
-export function filterFonts(choices: string[], query: string) {
-  return choices.filter((stack) =>
-    stack.split(",")[0].toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-  );
 }

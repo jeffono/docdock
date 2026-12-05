@@ -54,6 +54,10 @@
 
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, monospace;
+  /* Note text's, which Preferences may change (`applyNoteText`); `.note-text` applies them. */
+  --note-font-sans: var(--font-sans);
+  --note-font-mono: var(--font-mono);
+  --note-zoom: 1;
   --font-size-sm: 0.75rem;
   --font-size-md: 0.8125rem;
   --font-size-lg: 0.875rem;

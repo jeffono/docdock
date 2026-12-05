@@ -36,6 +36,18 @@ export const appLocale = () => invoke<Locale>("app_locale");
 export type Theme = "system" | "light" | "dark";
 export const appTheme = () => invoke<Theme>("app_theme");
 export const appSetTheme = (theme: Theme) => invoke<void>("app_set_theme", { theme });
+/** Body text size steps around the identity's. */
+export type TextSize = "small" | "default" | "large" | "larger";
+/** Note text's font families by name (`null` for the identity's) and size, from Preferences. */
+export type NoteTextStyle = { font: string | null; mono: string | null; size: TextSize };
+export const appNoteText = () => invoke<NoteTextStyle>("app_note_text");
+/** Saves the choice and answers it as kept, names trimmed; post-its and the panel follow. */
+export const appSetNoteText = (text: NoteTextStyle) =>
+  invoke<NoteTextStyle>("app_set_note_text", { text });
+export const onNoteText = (handler: (text: NoteTextStyle) => void) =>
+  listen<NoteTextStyle>("note-text", (event) => handler(event.payload));
+/** The installed font families, sorted. */
+export const appFonts = () => invoke<string[]>("app_fonts");
 
 /** Windows registry state, shared with the tray; never stored in settings.json. */
 export const appAutostart = () => invoke<boolean>("app_autostart");
@@ -120,7 +132,6 @@ export const devMotion = (motions: Motions) => invoke<void>("dev_motion", { moti
 export const devHandle = (tuning: HandleTuning) => invoke<void>("dev_handle", tuning);
 /** Rust validates the size and answers with `panel-tab-shape` once the window follows it. */
 export const devTabShape = (size: TabSize) => invoke<void>("dev_tab_shape", size);
-export const devFonts = () => invoke<string[]>("dev_fonts");
 export const devTweakWindow = () => invoke<void>("dev_tweak_window");
 export const isTweakWindow = () => getCurrentWebviewWindow().label === "tweak";
 /** The tweak window sends its whole state to the panel. */
@@ -130,7 +141,7 @@ export const onTweakState = <T>(handler: (state: T) => void) =>
 /** The panel, after a reload, asks the tweak window for its state. */
 export const tweakRequest = () => emitTo("tweak", "tweak-request");
 export const onTweakRequest = (handler: () => void) => listen("tweak-request", () => handler());
-/** The tweak window cannot invoke `dev_fonts`: it asks the panel, which answers with the list. */
+/** The tweak window cannot invoke `app_fonts`: it asks the panel, which answers with the list. */
 type TweakFonts = { families: string[] } | { error: string };
 export const tweakFontsRequest = () => emitTo("main", "tweak-fonts-request");
 export const onTweakFontsRequest = (handler: () => void) =>
@@ -635,6 +646,7 @@ export type ImagePreviewUpdate = {
   section: string | null;
   side: "left" | "right";
   arrowY: number;
+  noteText: NoteTextStyle;
 };
 export function imagePreviewState(onUpdate: (update: ImagePreviewUpdate) => void) {
   const channel = new Channel<ImagePreviewUpdate>();
@@ -777,6 +789,8 @@ export type FloatUpdate = {
    * fails. 0 before any request.
    */
   closeRequested: number;
+  /** Note text's font and size, from Preferences. */
+  noteText: NoteTextStyle;
 };
 export function floatState(onUpdate: (update: FloatUpdate) => void) {
   const channel = new Channel<FloatUpdate>();

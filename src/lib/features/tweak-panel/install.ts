@@ -2,7 +2,7 @@
 // that applies the window's state. Nothing here holds the panel open or changes its behavior.
 import { mount, unmount } from "svelte";
 import {
-  devFonts,
+  appFonts,
   devHandle,
   devMotion,
   devTabShape,
@@ -46,9 +46,9 @@ function apply(event: unknown) {
   wordmarkOverride.length = wordmark;
 }
 
-// The window cannot invoke `dev_fonts`, so the panel reads the list and sends it over.
+// The window cannot invoke `app_fonts`, so the panel reads the list and sends it over.
 function sendFonts() {
-  devFonts()
+  appFonts()
     .then((families) => tweakFontsSend({ families }))
     .catch((e) => tweakFontsSend({ error: String(e) }))
     .catch((e) => console.error("tweak-fonts", e));

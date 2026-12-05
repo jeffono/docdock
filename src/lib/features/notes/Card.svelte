@@ -550,7 +550,7 @@ function middleClickFloats(event: MouseEvent): boolean {
       {/if}
       <div
         bind:this={body}
-        class="body note-content"
+        class="body note-content note-text"
         class:preview={card.level === "preview"}
         class:clipped={card.level === "preview" && clipped}
         onclick={bodyClick}

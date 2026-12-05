@@ -3,6 +3,7 @@
 // ghost placed by Rust. It takes no input and has no capability; it hears what to show only
 // through its IPC channel. The theme follows the native window theme Rust sets.
 import { onMount } from "svelte";
+import { applyNoteText } from "../../fonts";
 import { setLocale, t } from "../../i18n";
 import { type ImagePreviewUpdate, imagePreviewNote, imagePreviewState } from "../../ipc";
 import { noteAssetUrl } from "../notes/asset-url";
@@ -148,7 +149,7 @@ async function showNote(notePath: string, mine: number) {
     const fragment = await renderNote(trimmed, notePath, { imagesOnly: true });
     if (mine !== noteRead) return;
     const body = document.createElement("div");
-    body.className = "note-content note-preview";
+    body.className = "note-content note-text note-preview";
     body.append(fragment);
     for (const stop of body.querySelectorAll<HTMLElement>("a, .image-thumb")) stop.tabIndex = -1;
     node = body;
@@ -169,7 +170,7 @@ async function showPostIt(notePath: string, mine: number, key: string | null) {
   const scroller = document.createElement("div");
   scroller.className = "scroller";
   const body = document.createElement("div");
-  body.className = "body note-content";
+  body.className = "body note-content note-text";
   if (trimmed.trim()) {
     const fragment = await renderNote(trimmed, notePath, { imagesOnly: true });
     if (mine !== noteRead) return;
@@ -187,6 +188,7 @@ async function showPostIt(notePath: string, mine: number, key: string | null) {
 function apply(update: ImagePreviewUpdate) {
   if (update.version <= latest) return;
   latest = update.version;
+  applyNoteText(update.noteText);
   side = update.side;
   arrowY = update.arrowY;
   // A new placement for the same target only moves the arrow.
