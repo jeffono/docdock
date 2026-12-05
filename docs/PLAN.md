@@ -4,6 +4,10 @@ Each stage shows its model level (see `AGENTS.md`) and cost: S (up to a day), M 
 weeks), XL (several weeks, high risk). Detail a stage before starting it. Completed stages are in the
 git history (`git log --merges`) and releases in the tags.
 
+## In progress
+
+- Stage 1 (fonts and text size) is on branch `font-preferences`, detailed below.
+
 ## Next
 
 Appearance, then reordering sections, in this order.
@@ -26,6 +30,21 @@ Appearance, then reordering sections, in this order.
 4. **Reorder sections** (standard, S–M): press and hold a rail line (~300 ms) until it lifts, then
    drag; no modifier, since Alt+drag moves post-its. Alt+Shift+↑/↓ with the caret in a heading moves
    its section. Each move is one undoable edit.
+
+### Stage 1 detail: fonts and text size
+
+- **Scope:** only note text: reading views (card, post-it, preview) and the editor. Tabs, buttons,
+  menus and Preferences keep the identity.
+- **Preferences, Appearance:** "Text font" and "Code font" pick from the curated stacks, then the
+  installed families, searchable, each name shown in its own font; "Text size" offers Small,
+  Default, Large and Larger (12, 13, 15 and 17 px of body text). "Restore default" clears all three.
+- **Applying:** the choices become `--note-font-sans`, `--note-font-mono` and `--note-zoom` on the
+  root; a `.note-text` scope uses them. A post-it's own zoom multiplies the size.
+- **State:** the settings file keeps the family names and the size step, absent when default; an
+  invalid value reads as the default. Rust sends changes to the panel, every post-it and the
+  preview.
+- **Tests:** settings round trip and invalid values in Rust; the stack built for a family in
+  TypeScript. Screenshots for approval.
 
 ## Later
 

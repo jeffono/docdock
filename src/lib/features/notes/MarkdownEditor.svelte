@@ -485,7 +485,7 @@ onMount(() => {
 
 <div class="editor-core" class:fill class:railed={railShown} bind:this={core}>
   <div
-    class="surface"
+    class="surface note-text"
     class:fill
     role="presentation"
     bind:this={host}

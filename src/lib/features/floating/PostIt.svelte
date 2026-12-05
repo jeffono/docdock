@@ -9,6 +9,7 @@
 // note in place (`edit-state.ts` decides, this file runs the effects); "Open in panel" edits it
 // there. A right click opens the note's card menu, whose items the panel runs, as for the card.
 import { onMount, tick } from "svelte";
+import { applyNoteText } from "../../fonts";
 import { errorText, setLocale, t } from "../../i18n";
 import {
   type FloatUpdate,
@@ -134,6 +135,7 @@ let closeSeen = 0;
 function apply(update: FloatUpdate) {
   if (update.version <= latest) return;
   latest = update.version;
+  applyNoteText(update.noteText);
   const moved = update.path !== path;
   path = update.path;
   if (update.section !== section) {
@@ -727,7 +729,8 @@ $effect(() => {
   windowRoot.style.setProperty("--sheet-opacity", String(opacity));
 });
 $effect(() => {
-  body.style.zoom = String(textScale);
+  // The post-it's own zoom over note text's (`.note-text`), which this inline value replaces.
+  body.style.setProperty("zoom", `calc(${textScale} * var(--note-zoom))`);
 });
 
 const opacitySending = latestSender(floatSetOpacity);
@@ -1068,7 +1071,7 @@ onMount(() => {
       {#if sectionNotice}<div class="notices"><Notice icon="alert">{sectionNotice}</Notice></div>{/if}
       {#if gone}<p class="gone" role="status">{labels.gone}</p>{/if}
       <!-- Built from the editor's parser as DOM nodes; note text never becomes HTML. -->
-      <div class="body note-content" hidden={gone} bind:this={body} aria-label={name}></div>
+      <div class="body note-content note-text" hidden={gone} bind:this={body} aria-label={name}></div>
     </div>
     {#if overflows && !collapsed && !editing && !gone}
       <SectionRail sections={noteSections} current={currentSection} onjump={jump} />

@@ -4,7 +4,7 @@
 //! The tweak window edits; the panel applies. The window sends its whole state to the panel with the
 //! `tweak-state` event, and the panel asks for it with `tweak-request` after a reload. The window
 //! reaches no app command: `by_window` rejects them, and its capability only grants events. So the
-//! panel calls every command here, including `dev_fonts`, whose list it forwards to the window.
+//! panel calls every command here, and `app_fonts`, whose list it forwards to the window.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -89,12 +89,6 @@ pub fn dev_tab_shape(depth: u32, height: u32, curve: u32) -> Result<(), String> 
     }
     *TAB.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = tab;
     Ok(())
-}
-
-/// Installed font families, for the tweak window's font picker.
-#[tauri::command]
-pub fn dev_fonts() -> Result<Vec<String>, String> {
-    crate::platform::fonts::families()
 }
 
 /// Opens the tweak window, an ordinary resizable window, or brings it forward if already open.

@@ -4,9 +4,13 @@ import { dateTime, errorText, type MessageKey, t } from "../../i18n";
 import {
   type ActiveFolder,
   appAutostart,
+  appFonts,
+  appNoteText,
   appSetAutostart,
+  appSetNoteText,
   blockingSetAllowed,
   blockingSites,
+  type NoteTextStyle,
   notePreviewModes,
   notesBackfillDates,
   notesFolder,
@@ -18,6 +22,7 @@ import {
   notesUnusedImages,
   onAutostartChanged,
   onNotesChanged,
+  onNoteText,
   onUpdateState,
   type PanelFocus,
   panelResize,
@@ -84,6 +89,7 @@ import {
 } from "../tasks/preferences-store";
 import { blockingRevision } from "../web/blocking-store";
 import ActivationShortcut from "./ActivationShortcut.svelte";
+import FontChoice from "./FontChoice.svelte";
 import SearchProvider from "./SearchProvider.svelte";
 import {
   escapeClearsSearch,
@@ -289,6 +295,24 @@ function resetTheme() {
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="theme"]'))
     input.checked = input.value === appearance.theme;
 }
+/** Note text's font and size; `null` until read. */
+let noteText = $state<NoteTextStyle | null>(null);
+/** The installed families; empty until listed, or when they cannot be. */
+let families = $state<string[]>([]);
+let familiesFailed = $state(false);
+const textSizes = ["small", "default", "large", "larger"] as const;
+function setNoteText(change: Partial<NoteTextStyle>) {
+  if (!noteText) return;
+  const next = { ...noteText, ...change };
+  return action(async () => {
+    noteText = await appSetNoteText(next);
+  }).finally(resetTextSize);
+}
+/** A failed choice leaves the size as it was; the clicked radio must not stay checked. */
+function resetTextSize() {
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="text-size"]'))
+    input.checked = input.value === noteText?.size;
+}
 function resetNotePreview() {
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="note-preview"]'))
     input.checked = input.value === $notePreviewMode;
@@ -375,6 +399,25 @@ function addDates() {
   });
 }
 onMount(() => {
+  void appNoteText().then(
+    (text) => {
+      noteText = text;
+    },
+    (e) => {
+      error = errorText(e);
+    },
+  );
+  void appFonts().then(
+    (names) => {
+      families = names;
+    },
+    () => {
+      familiesFailed = true;
+    },
+  );
+  const noteTextChanged = onNoteText((text) => {
+    noteText = text;
+  });
   void loadNoteSearchSuggestions().catch((e) => {
     error = errorText(e);
   });
@@ -435,6 +478,7 @@ onMount(() => {
     disposed = true;
     unlisten?.();
     void notesChanged.then((stop) => stop());
+    void noteTextChanged.then((stop) => stop());
   };
 });
 </script>
@@ -552,6 +596,28 @@ onMount(() => {
         {#each themes as value}
           <label><input type="radio" name="theme" {value} checked={appearance.theme === value} onchange={() => action(() => chooseTheme(value).catch((e) => { resetTheme(); throw e; }))} />{t(`preferences.${value}`)}</label>
         {/each}
+      </fieldset>
+      <fieldset disabled={busy || !noteText}>
+        <legend>{t("preferences.noteText")}</legend>
+        <p class="hint">{t("preferences.noteTextHint")}</p>
+        <div class="font">
+          <span>{t("preferences.textFont")}</span>
+          <FontChoice label={t("preferences.textFont")} value={noteText?.font ?? null} mono={false} {families} disabled={busy || !noteText} onchange={(font) => setNoteText({ font })} />
+        </div>
+        <div class="font">
+          <span>{t("preferences.codeFont")}</span>
+          <FontChoice label={t("preferences.codeFont")} value={noteText?.mono ?? null} mono={true} {families} disabled={busy || !noteText} onchange={(mono) => setNoteText({ mono })} />
+        </div>
+        {#if familiesFailed}<p class="hint">{t("preferences.fontsUnavailable")}</p>{/if}
+        <div class="sizes" role="radiogroup" aria-label={t("preferences.textSize")}>
+          <span>{t("preferences.textSize")}</span>
+          <div>
+            {#each textSizes as size}
+              <label><input type="radio" name="text-size" value={size} checked={noteText?.size === size} onchange={() => setNoteText({ size })} />{t(`preferences.textSize.${size}`)}</label>
+            {/each}
+          </div>
+        </div>
+        <Button variant="neutral" disabled={busy || !noteText || (noteText.font === null && noteText.mono === null && noteText.size === "default")} onclick={() => setNoteText({ font: null, mono: null, size: "default" })}>{t("preferences.noteTextReset")}</Button>
       </fieldset>
       <div class="setting">
         <h3>{t("preferences.width")}</h3>
@@ -704,6 +770,8 @@ p[role="alert"] { color: var(--color-danger); }
 .tags span { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--color-selected); color: var(--color-accent); font-weight: 600; }
 fieldset { border: 0; padding: 0; margin: var(--space-4) 0; }
 fieldset .hint { margin: var(--space-2) 0 0; }
+fieldset .font, fieldset .sizes { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-3) 0; }
+fieldset .sizes + :global(button) { margin-top: var(--space-1); }
 label { display: inline-flex; align-items: center; gap: var(--space-1); margin-right: var(--space-4); }
 input { accent-color: var(--color-accent); }
 .trash { list-style: none; margin: 0 0 var(--space-3); padding: 0; border-top: 1px solid var(--color-line); }

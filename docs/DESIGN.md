@@ -32,7 +32,8 @@ A neutral, compact system utility. Only the user changes the identity.
 
 ## Typography
 
-- Segoe UI throughout, and Cascadia Mono only for code.
+- Segoe UI throughout, and Cascadia Mono only for code. Preferences may change note text's font,
+  code font and size (Appearance); the rest of the app keeps these.
 - Body in `--font-size-md`. Lists, fields and tables in `--font-size-sm`.
 - Weights 400 and 600, no decorative italics; Markdown emphasis uses italics as content.
 
@@ -991,8 +992,12 @@ tab label.
   `.cryptomator`) and Clear. Unlock opens it in its app, where Cryptomator handles authentication, including Windows
   Hello. A missing file shows a nearby error asking to choose it again. The folder returns without
   another action once unlocked.
-- **Appearance:** System, Light and Dark radio buttons, applied at once; the panel width, how to resize
-  it and a reset.
+- **Appearance:** System, Light and Dark radio buttons, applied at once. Note text: a hint that it
+  changes only notes (cards, post-its, the preview, the editor), "Text font" and "Code font" fields
+  listing the default, the suggested families and the installed ones, each in its own font and
+  filtered as typed, then "Text size" radio buttons (Small, Default, Large, Larger: 12, 13, 15 and
+  17 px of body text, its spacing scaled along) and "Restore default text"; all applied at once, a
+  post-it's own zoom on top. Then the panel width, how to resize it and a reset.
 - **Browser:** the search provider (DuckDuckGo by default; Custom reveals a URL field and Save, and an
   invalid URL shows a hint and searches in DuckDuckGo). Then Allowed sites with Remove, a hint on the
   subdomain scope and, when empty, how to add one with the shield. Then site permissions in the same

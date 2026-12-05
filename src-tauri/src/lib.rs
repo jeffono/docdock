@@ -14,6 +14,7 @@ mod handle;
 mod i18n;
 mod main_window;
 mod motion;
+mod note_text;
 mod notes;
 mod panel;
 mod paste_source;
@@ -88,6 +89,9 @@ pub fn run() {
         commands::app_locale,
         commands::app_theme,
         commands::app_set_theme,
+        commands::app_note_text,
+        commands::app_set_note_text,
+        commands::app_fonts,
         commands::app_autostart,
         commands::app_set_autostart,
         commands::shortcut_record,
@@ -105,8 +109,6 @@ pub fn run() {
         dev::dev_handle,
         #[cfg(debug_assertions)]
         dev::dev_tab_shape,
-        #[cfg(debug_assertions)]
-        dev::dev_fonts,
         #[cfg(debug_assertions)]
         dev::dev_tweak_window,
         commands::blocking_status,
@@ -280,6 +282,8 @@ pub fn run() {
             dev::setup(app)?;
             let window = main_window::create(app).map_err(|error| format!("{error:?}"))?;
             let side = notes::side(app.handle());
+            // Cached before any post-it or preview window asks for it.
+            notes::note_text(app.handle());
             let locale = i18n::Locale::current();
             let (requests, receiver) = mpsc::channel();
             let hwnd = window.hwnd()?.0 as isize;

@@ -167,6 +167,7 @@ impl Preview {
             section: self.section.clone(),
             side: self.side,
             arrow_y: self.arrow_y,
+            note_text: crate::note_text::cached(),
         }
     }
 }
@@ -226,6 +227,8 @@ pub struct Update {
     side: Side,
     /// The arrow's tip, in CSS pixels from the window's top.
     arrow_y: f64,
+    /// Read when the preview shows: one shown while it changes keeps the previous until the next.
+    note_text: crate::note_text::NoteText,
 }
 
 #[derive(Serialize)]

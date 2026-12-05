@@ -78,6 +78,11 @@ flowchart LR
   locked writer loads, changes and saves them atomically; a missing or invalid field falls back to
   its default without invalidating the others. State that changes at runtime (site exceptions and
   permissions) is published to memory only after a successful save, and handlers read only memory.
+- **Note text** (`note_text.rs`, `fonts.ts`): the settings keep font family names and a size step,
+  never CSS; the page builds each stack, escaping the name. Rust caches the choice for the windows'
+  updates: the panel gets a `note-text` event, post-its their channel update, the preview its next
+  update. Each window sets `--note-font-sans`, `--note-font-mono` and `--note-zoom` on its root,
+  which the `.note-text` scope (`content.css`) applies to note bodies and the editor's host.
 - **Language:** Rust reads the Windows display language once at startup (any Portuguese gives pt-BR,
   everything else English); the tray uses it and the UI receives it before mounting.
 - **Theme:** `system`, `light` or `dark`, read before mounting and applied as the root `color-scheme`,

@@ -74,6 +74,8 @@ pub struct Update {
     /// The user closed the editing post-it from outside it (Alt+F4, the panel, the tray): each
     /// request raises it, and the window closes itself only once nothing is left to save.
     close_requested: u64,
+    /// Note text's font and size, from Preferences (`note_text_changed`).
+    note_text: crate::note_text::NoteText,
 }
 
 #[derive(Serialize)]
@@ -163,6 +165,7 @@ impl Live {
             parked: self.parked,
             finish: self.finish,
             close_requested: self.close_requested,
+            note_text: crate::note_text::cached(),
         }
     }
 
@@ -940,6 +943,17 @@ static RESTORING: Mutex<()> = Mutex::new(());
 
 fn lock(registry: &Mutex<Registry>) -> MutexGuard<'_, Registry> {
     registry.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Tells every post-it that note text's font or size changed (`note_text::cached`).
+pub fn note_text_changed() {
+    for live in registry()
+        .live
+        .iter_mut()
+        .filter(|live| live.kind == Kind::Note)
+    {
+        live.changed();
+    }
 }
 
 fn registry() -> MutexGuard<'static, Registry> {

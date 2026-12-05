@@ -94,6 +94,25 @@ struct Settings {
     /// Spell checking is on unless turned off.
     #[serde(default, deserialize_with = "lenient")]
     spelling_off: bool,
+    /// Note text's font families and size; absent while the identity's.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    note_font: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    note_mono_font: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "is_default_size"
+    )]
+    note_text_size: crate::note_text::TextSize,
     #[serde(
         default = "first_scratchpad",
         deserialize_with = "scratchpad_or_default"
@@ -172,6 +191,9 @@ impl Default for Settings {
             task_order: Default::default(),
             task_completed: Default::default(),
             spelling_off: Default::default(),
+            note_font: Default::default(),
+            note_mono_font: Default::default(),
+            note_text_size: Default::default(),
             selected_scratchpad: first_scratchpad(),
             group_by_folder: Default::default(),
             spaces: Default::default(),
@@ -527,6 +549,41 @@ pub fn set_task_preferences(app: &AppHandle, preferences: TaskPreferences) -> Re
         settings.task_order = preferences.order;
         settings.task_completed = preferences.completed;
     })
+}
+fn is_default_size(size: &crate::note_text::TextSize) -> bool {
+    *size == crate::note_text::TextSize::Default
+}
+impl Settings {
+    fn note_text(&self) -> crate::note_text::NoteText {
+        crate::note_text::NoteText {
+            font: self.note_font.clone(),
+            mono: self.note_mono_font.clone(),
+            size: self.note_text_size,
+        }
+        .normalized()
+    }
+}
+/// Note text's font and size, cached for the windows' updates (`note_text::cached`).
+pub fn note_text(app: &AppHandle) -> crate::note_text::NoteText {
+    let text = config(app)
+        .map(|p| load(&p))
+        .unwrap_or_default()
+        .note_text();
+    crate::note_text::cache(&text);
+    text
+}
+pub fn set_note_text(
+    app: &AppHandle,
+    text: crate::note_text::NoteText,
+) -> Result<crate::note_text::NoteText, Error> {
+    let text = text.normalized();
+    update(app, |settings| {
+        settings.note_font = text.font.clone();
+        settings.note_mono_font = text.mono.clone();
+        settings.note_text_size = text.size;
+    })?;
+    crate::note_text::cache(&text);
+    Ok(text)
 }
 pub fn spelling(app: &AppHandle) -> Result<bool, Error> {
     Ok(!load(&config(app)?).spelling_off)
@@ -8076,6 +8133,19 @@ mod tests {
         assert!(read_settings(&p).is_none());
         fs::write(&p, "{").unwrap();
         assert!(read_settings(&p).is_none());
+    }
+    // Catches an unknown size, as from a newer build, resetting the font choices with it.
+    #[test]
+    fn note_text_reads_each_field_on_its_own() {
+        let settings =
+            parse(br#"{"note_font":"Georgia","note_mono_font":7,"note_text_size":"huge"}"#);
+        assert_eq!(
+            settings.note_text(),
+            crate::note_text::NoteText {
+                font: Some("Georgia".into()),
+                ..Default::default()
+            }
+        );
     }
     #[test]
     fn saving_settings_replaces_the_previous_file() {
