@@ -7,9 +7,10 @@ import TextField from "../../ui/TextField.svelte";
 import { badgeImage, decorate, imageTarget, markFloating, normalizePath } from "../floating/detach";
 import { countNote } from "./count";
 import { cachedFolds, loadFolds, saveFolds } from "./fold-store";
-import { openTo, reveal, toggle } from "./folds";
+import { openTo, parentOf, reveal, toggle } from "./folds";
 import { folderOf } from "./grouping";
 import Highlight from "./Highlight.svelte";
+import { holdPlace } from "./hold-place";
 import { linkMenuKey } from "./link-actions";
 import { type Card, fileLabel, pageHost } from "./list";
 import NoteStats from "./NoteStats.svelte";
@@ -151,35 +152,81 @@ function setFolds(keys: ReadonlySet<string>) {
   // At once, so whatever revealed a block can scroll to it in the same task.
   if (body) markFolds(body, noteSections, keys, foldLabels);
 }
-// The expanded card scrolls inside the list: past a heading, a line stuck under the card's header
-// names the current section, for notes with three headings or more; it opens a heading menu.
-let stuck = $state<Section>();
+// The expanded card scrolls inside the list: past a heading, lines stuck under the card's header
+// name the sections the text in sight belongs to, outermost first, for notes with three headings
+// or more; they open a heading menu.
+let stuck = $state<Section[]>([]);
 let headingMenu = $state<Menu>();
-let stuckButton = $state<HTMLButtonElement>();
+let stuckRows = $state<HTMLElement>();
+// Measured from the rows once they show; until then, close to what they will be.
+let rowHeight = 22;
+let padding = 8;
+/** Each section's enclosing sections, outermost first. */
+const ancestors = $derived.by(() => {
+  const found = new Map<string, Section[]>();
+  for (const section of noteSections) {
+    const parent = parentOf(noteSections, section);
+    found.set(section.key, parent ? [...(found.get(parent.key) ?? []), parent] : []);
+  }
+  return found;
+});
 $effect(() => {
   const element = body;
   const root = cardEl;
   if (!element || !root || !folding || noteSections.length < 3) {
-    stuck = undefined;
+    stuck = [];
     return;
   }
   const list = noteSections;
+  const chains = ancestors;
+  // Measures again once the rows show.
+  void stuckRows;
   const measure = () => {
     const header = root.querySelector<HTMLElement>(":scope > header");
-    const bottom = header?.getBoundingClientRect().bottom ?? 0;
-    // Jumps land below the header and this line, and a heading there is the current one.
-    root.style.setProperty("--card-stuck-top", `${header?.offsetHeight ?? 0}px`);
-    const first = element.querySelector<HTMLElement>(":scope > [data-section]");
-    const margin = first ? Number.parseFloat(getComputedStyle(first).scrollMarginTop) : 0;
-    const key = currentHeading(element, bottom + margin - (header?.offsetHeight ?? 0) + 1);
-    // A current heading still in sight below the header needs no line repeating it.
-    const shown = key !== undefined && headingOf(element, key);
-    stuck =
-      shown && shown.getBoundingClientRect().top < bottom
-        ? list.find((s) => s.key === key)
-        : undefined;
+    const headerHeight = header?.offsetHeight ?? 0;
+    const top = header?.getBoundingClientRect().bottom ?? 0;
+    root.style.setProperty("--card-stuck-top", `${headerHeight}px`);
+    const rows = stuckRows?.children;
+    if (stuckRows && rows?.length) {
+      rowHeight = (rows[0] as HTMLElement).offsetHeight;
+      padding = stuckRows.offsetHeight - rows.length * rowHeight;
+    }
+    // A jump lands below its section's stacked parents, with the stack's padding as a gap.
+    const below = (depth: number) => (depth ? padding + depth * rowHeight : 0);
+    const shown: { section: Section; top: number }[] = [];
+    for (const heading of element.querySelectorAll<HTMLElement>(":scope > [data-section]")) {
+      const section = list.find((s) => s.key === heading.dataset.section);
+      const box = heading.getClientRects()[0];
+      if (!section || !box) continue;
+      const depth = chains.get(section.key)?.length ?? 0;
+      heading.style.scrollMarginTop = `${headerHeight + below(depth) + padding}px`;
+      shown.push({ section, top: box.top });
+    }
+    // The stack for a bottom edge `depth` rows down: the sections of the text there, a section's
+    // own row only once its heading went under. A heading just below the edge already counts, so a
+    // jump's landing, rounded to whole pixels, keeps its parents' rows. The first depth it fits is
+    // the one shown.
+    const stackAt = (depth: number) => {
+      const edge = top + below(depth);
+      let inner: { section: Section; top: number } | undefined;
+      for (const entry of shown) {
+        if (entry.top - 2 * padding > edge) break;
+        inner = entry;
+      }
+      if (!inner) return [];
+      const chain = chains.get(inner.section.key) ?? [];
+      return inner.top < edge ? [...chain, inner.section] : chain;
+    };
+    for (let depth = 0; ; depth++) {
+      const next = stackAt(depth);
+      if (next.length <= depth || depth > 6) {
+        const now = untrack(() => stuck);
+        if (next.length !== now.length || next.some((s, i) => s !== now[i])) stuck = next;
+        return;
+      }
+    }
   };
-  measure();
+  untrack(measure);
   // Rendering and folding move the headings too.
   const observer = new ResizeObserver(measure);
   observer.observe(element);
@@ -189,6 +236,10 @@ $effect(() => {
     document.removeEventListener("scroll", measure, { capture: true });
   };
 });
+function showHeadings(from: HTMLElement) {
+  const box = stuckRows?.getBoundingClientRect();
+  if (box) headingMenu?.show({ at: { x: box.left, y: box.bottom }, from });
+}
 function jumpTo(section: Section) {
   setFolds(openTo(noteSections, folds, section.key));
   if (body) headingOf(body, section.key)?.scrollIntoView({ block: "start" });
@@ -246,8 +297,17 @@ $effect(() => {
 function bodyClick(event: MouseEvent) {
   const fold = foldClick(event);
   if (fold) {
-    setFolds(
-      toggle(noteSections, folds, fold.key, { alt: fold.alt, accordion: $autoCollapseSections }),
+    const heading = (event.target as Element).closest("[data-section]");
+    holdPlace(
+      body ?? (event.target as Element),
+      () => heading?.getBoundingClientRect().top,
+      () =>
+        setFolds(
+          toggle(noteSections, folds, fold.key, {
+            alt: fold.alt,
+            accordion: $autoCollapseSections,
+          }),
+        ),
     );
     return;
   }
@@ -427,13 +487,17 @@ function middleClickFloats(event: MouseEvent): boolean {
   {:else if open}
     <!-- Built from the editor's parser as DOM nodes; note text never becomes HTML. -->
     <div class="reading">
-      {#if stuck && card.level === "expanded"}
+      {#if stuck.length && card.level === "expanded"}
         <div class="stuck">
-          <button bind:this={stuckButton} type="button" tabindex="-1" class="h{Math.min(stuck.level, 3)}" aria-haspopup="menu" title={t("section.headings")} onclick={() => headingMenu?.show({ at: { x: stuckButton!.getBoundingClientRect().left, y: stuckButton!.getBoundingClientRect().bottom }, from: stuckButton })}>{stuck.title}</button>
+          <div class="rows" bind:this={stuckRows}>
+            {#each stuck as section, depth (section.key)}
+              <button type="button" tabindex="-1" class="depth-{Math.min(depth, 5)}" class:inner={depth === stuck.length - 1} aria-haspopup="menu" title={t("section.headings")} onclick={(event) => showHeadings(event.currentTarget)}>{section.title}</button>
+            {/each}
+          </div>
         </div>
-        <Menu bind:this={headingMenu} label={t("section.headings")}>
+        <Menu bind:this={headingMenu} class="heading-menu" label={t("section.headings")}>
           {#each noteSections as section (section.key)}
-            <button role="menuitem" class="heading-item level-{Math.min(section.level, 3)}" aria-current={section.key === stuck?.key || undefined} onclick={() => jumpTo(section)}>{section.title}</button>
+            <button role="menuitem" class="heading-item level-{Math.min(section.level, 3)}" aria-current={section.key === stuck.at(-1)?.key || undefined} onclick={() => jumpTo(section)}>{section.title}</button>
           {/each}
         </Menu>
       {/if}
@@ -788,12 +852,14 @@ function middleClickFloats(event: MouseEvent): boolean {
     color: var(--color-fg);
   }
 
+  /* Wider on the left: a heading's fold chevron sits there. */
   .body {
-    padding: var(--space-1) var(--space-3) var(--space-3);
+    padding: var(--space-1) var(--space-3) var(--space-3) calc(var(--space-4) + var(--space-3));
     overflow-wrap: anywhere;
   }
 
-  /* Takes no room: it shows over the text it scrolled past, under the card's stuck header. */
+  /* Takes no room: it shows over the text it scrolled past, under the card's stuck header. One row
+     per section, indented by depth, with no rule between them; the heading menu hangs from it. */
   .stuck {
     position: sticky;
     z-index: 1;
@@ -801,17 +867,25 @@ function middleClickFloats(event: MouseEvent): boolean {
     height: 0;
   }
 
-  .stuck button {
+  .stuck .rows {
     position: absolute;
     top: 0;
     right: 0;
     left: 0;
+    display: flex;
+    flex-direction: column;
+    border-bottom: 1px solid var(--color-line);
+    padding: var(--space-1) 0;
+    background: var(--color-surface);
+  }
+
+  .stuck button {
     overflow: hidden;
     border: 0;
-    border-bottom: 1px solid var(--color-line);
-    padding: var(--space-1) var(--space-3);
-    background: var(--color-surface);
-    color: var(--color-fg);
+    padding: calc(var(--space-1) / 2) var(--space-3) calc(var(--space-1) / 2)
+      calc(var(--space-4) + var(--space-3));
+    background: transparent;
+    color: var(--color-muted);
     font: inherit;
     font-size: var(--font-size-sm);
     font-weight: 600;
@@ -820,16 +894,39 @@ function middleClickFloats(event: MouseEvent): boolean {
     white-space: nowrap;
   }
 
+  .stuck button.inner {
+    color: var(--color-fg);
+  }
+
+  .stuck button.depth-1 {
+    padding-left: calc(var(--space-4) + 2 * var(--space-3));
+  }
+
+  .stuck button.depth-2 {
+    padding-left: calc(var(--space-4) + 3 * var(--space-3));
+  }
+
+  .stuck button.depth-3 {
+    padding-left: calc(var(--space-4) + 4 * var(--space-3));
+  }
+
+  .stuck button.depth-4 {
+    padding-left: calc(var(--space-4) + 5 * var(--space-3));
+  }
+
+  .stuck button.depth-5 {
+    padding-left: calc(var(--space-4) + 6 * var(--space-3));
+  }
+
   .stuck button:hover {
     color: var(--color-accent);
   }
 
-  .body :global(:is(h1, h2, h3, h4, h5, h6)) {
-    /* The header, the stuck line (its padding, one small line and its border) and a gap. */
-    scroll-margin-top: calc(
-      var(--card-stuck-top, 0px) + 2 * var(--space-1) + var(--font-size-sm) * var(--line-height) +
-        1px + var(--space-2)
-    );
+  /* Hangs from the stuck lines, with no gap. */
+  :global(.menu.heading-menu) {
+    margin-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
   }
 
   :global(.menu) .heading-item.level-2 {

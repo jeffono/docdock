@@ -88,18 +88,21 @@
 }
 
 .note-content .fold-toggle {
+  /* Centered on the heading's first line, clear of both the heading and the note's edge: notes
+     leave a wider left padding for it. */
   position: absolute;
   top: 0;
-  left: calc(-1 * var(--space-3));
+  left: calc(-1 * (var(--space-3) + var(--space-2)));
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: var(--space-3);
-  height: 100%;
+  height: 1lh;
   border: 0;
   padding: 0;
   background: transparent;
   color: var(--color-muted);
   font: inherit;
-  font-size: calc(var(--font-size-sm) * 0.65);
-  line-height: inherit;
   opacity: 0;
   cursor: default;
   transition:
@@ -114,6 +117,8 @@
 
 .note-content .fold-toggle::before {
   content: "\25bc";
+  font-size: calc(var(--font-size-sm) * 0.65);
+  font-weight: normal;
 }
 
 .note-content :is(.folded, .fold-line-folded) .fold-toggle::before {

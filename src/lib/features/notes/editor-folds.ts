@@ -19,14 +19,17 @@ import {
 import {
   Decoration,
   type DecorationSet,
-  type EditorView,
-  keymap,
+  EditorView,
   ViewPlugin,
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
 import { foldable, parentOf, sectionAt, toggle } from "./folds";
+import { holdPlace } from "./hold-place";
 import { type Section, sections } from "./sections";
+
+/** Ctrl+Shift with the key that types `[` folds, with `]` unfolds; with Shift they may be braces. */
+const BRACKETS: Record<string, boolean> = { "[": true, "{": true, "]": false, "}": false };
 
 const cache = new WeakMap<Text, Section[]>();
 /** The document's sections, computed once per document version. */
@@ -201,14 +204,20 @@ export function sectionFolding(options: FoldOptions): Extension {
         mousedown(event, view) {
           const button = (event.target as Element).closest<HTMLElement>(".fold-toggle");
           const key = button?.dataset.foldKey;
-          if (!key) return false;
+          if (!button || !key) return false;
           event.preventDefault();
-          applyFolds(
-            view,
-            toggle(docSections(view.state), foldedKeys(view.state), key, {
-              alt: event.altKey,
-              accordion: options.accordion(),
-            }),
+          const line = view.state.doc.lineAt(view.posAtDOM(button));
+          holdPlace(
+            view.contentDOM,
+            () => view.coordsAtPos(line.from, 1)?.top,
+            () =>
+              applyFolds(
+                view,
+                toggle(docSections(view.state), foldedKeys(view.state), key, {
+                  alt: event.altKey,
+                  accordion: options.accordion(),
+                }),
+              ),
           );
           return true;
         },
@@ -249,9 +258,18 @@ export function sectionFolding(options: FoldOptions): Extension {
       }),
     ),
     chevrons,
-    keymap.of([
-      { key: "Ctrl-Shift-[", run: atCaret(true) },
-      { key: "Ctrl-Shift-]", run: atCaret(false) },
-    ]),
+    // By the character, not a keymap: CodeMirror matches a shifted symbol by its US key, which on
+    // layouts such as ABNT2 is another key, or none. Shift turns the brackets into braces there.
+    Prec.high(
+      EditorView.domEventHandlers({
+        keydown(event, view) {
+          if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return false;
+          const fold = BRACKETS[event.key];
+          if (fold === undefined || !atCaret(fold)(view)) return false;
+          event.preventDefault();
+          return true;
+        },
+      }),
+    ),
   ];
 }

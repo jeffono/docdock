@@ -38,6 +38,7 @@ import { isArchived } from "../notes/archive";
 import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
 import { openTo, reveal, toggle } from "../notes/folds";
 import { DateSession } from "../notes/frontmatter-dates";
+import { holdPlace } from "../notes/hold-place";
 import { linkAction } from "../notes/link-actions";
 import type MarkdownEditor from "../notes/MarkdownEditor.svelte";
 import { repairTags, taskMarkerOffset } from "../notes/markdown";
@@ -506,7 +507,12 @@ function foldToggle(event: MouseEvent) {
   const fold = foldClick(event);
   if (!fold || edit.mode !== "read") return;
   event.preventDefault();
-  setFolds(toggle(noteSections, folds, fold.key, { alt: fold.alt, accordion }));
+  const heading = (event.target as Element).closest("[data-section]");
+  holdPlace(
+    body,
+    () => heading?.getBoundingClientRect().top,
+    () => setFolds(toggle(noteSections, folds, fold.key, { alt: fold.alt, accordion })),
+  );
 }
 /** The rail shows for notes with three headings or more that overflow the post-it. */
 function measureRail() {
@@ -1049,7 +1055,8 @@ onMount(() => {
   .scroller {
     height: 100%;
     overflow: auto;
-    padding: 0 var(--space-3);
+    /* Wider on the left: a heading's fold chevron sits there. */
+    padding: 0 var(--space-3) 0 calc(var(--space-4) + var(--space-3));
   }
 
   /* Room for the navigation rail at the right edge. */
@@ -1079,7 +1086,7 @@ onMount(() => {
     --editor-pad-top: 0;
     --editor-pad-right: var(--space-3);
     --editor-pad-bottom: 0;
-    --editor-pad-left: var(--space-3);
+    --editor-pad-left: calc(var(--space-4) + var(--space-3));
     display: flex;
     flex-direction: column;
     height: 100%;

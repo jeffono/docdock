@@ -49,7 +49,8 @@ function siblings(sections: Section[], section: Section): Section[] {
 
 /**
  * The fold set after clicking a heading's chevron. A plain click toggles it; Alt folds every other
- * section at its level and opens it. `accordion` (auto-collapse) folds its siblings when it opens.
+ * section at its level and opens it, or opens them again when it is the only one open there.
+ * `accordion` (auto-collapse) folds its siblings when it opens.
  */
 export function toggle(
   sections: Section[],
@@ -61,8 +62,15 @@ export function toggle(
   const section = sections.find((s) => s.key === key);
   if (!section) return next;
   if (alt) {
-    for (const s of sections)
-      if (s.level === section.level && s.key !== key && foldable(s)) next.add(s.key);
+    const others = sections.filter(
+      (s) => s.level === section.level && s.key !== key && foldable(s),
+    );
+    // Already the only one open at its level: Alt opens the others again.
+    const alone = !folded.has(key) && others.length > 0 && others.every((s) => folded.has(s.key));
+    for (const s of others) {
+      if (alone) next.delete(s.key);
+      else next.add(s.key);
+    }
     next.delete(key);
     return next;
   }

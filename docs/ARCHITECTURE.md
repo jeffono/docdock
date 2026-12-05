@@ -706,7 +706,8 @@ a switch empties the cache and refuses older reads and writes, and nothing is wr
 before its stored set was read. A post-it reaches only its own note's through `float_folds` and
 `float_set_folds`, which confirm under `SAVING` that the window still shows the note it named.
 Keys whose heading is gone are dropped when a view loads them; an edit that moves an editor fold
-off its heading puts it back on that section.
+off its heading puts it back on that section. The editor's fold shortcut matches the typed
+character, not CodeMirror's US key names, so it works on layouts such as ABNT2.
 
 The Markdown extensions recognize highlights, fold markers on callouts and dollar-delimited TeX.
 Reading loads Temml on demand and builds detached MathML with trust disabled. The reader accepts

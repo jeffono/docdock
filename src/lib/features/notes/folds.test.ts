@@ -19,6 +19,11 @@ describe("toggle", () => {
     expect([...folded].sort()).toEqual([key("A2"), key("B1")].sort());
   });
 
+  it("with Alt on the only open section at its level, opens the others again", () => {
+    const folded = new Set([key("A2"), key("B1"), key("A")]);
+    expect([...toggle(list, folded, key("A1"), { alt: true })]).toEqual([key("A")]);
+  });
+
   it("as an accordion, folds only the siblings of the section it opens", () => {
     const folded = toggle(list, new Set([key("A1")]), key("A1"), { accordion: true });
     expect([...folded]).toEqual([key("A2")]);
