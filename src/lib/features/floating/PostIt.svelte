@@ -626,16 +626,27 @@ function textHeight() {
   if (target && heading) {
     const after = noteSections.find((s) => s.from > target.to);
     const next = after && headingOf(body, after.key);
-    // The section ends at its last visible block: not at the next heading's margin, nor at a
-    // `---` closing it, which separates it from the next one.
+    // The section ends at its last visible block, not at the next heading's margin; a `---`
+    // closes it, as `sections` reads one, and is left out as the separator it is.
     let bottom = heading.getBoundingClientRect().bottom;
-    for (let el = heading.nextElementSibling; el && el !== next; el = el.nextElementSibling)
-      if (el.tagName !== "HR" && el.getClientRects().length)
-        bottom = Math.max(bottom, el.getBoundingClientRect().bottom);
+    for (let el = heading.nextElementSibling; el && el !== next; el = el.nextElementSibling) {
+      if (el.tagName === "HR") break;
+      bottom = Math.max(bottom, visibleBottom(el));
+    }
     return bottom - heading.getBoundingClientRect().top + padding;
   }
   const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
   return body.getBoundingClientRect().bottom - top + Number.parseFloat(style.paddingBottom);
+}
+
+/**
+ * Where `el` ends on screen, or -Infinity when hidden; a box-less wrapper (`display: contents`,
+ * as text split around images) ends where its children do.
+ */
+function visibleBottom(el: Element): number {
+  if (el.getClientRects().length) return el.getBoundingClientRect().bottom;
+  if (getComputedStyle(el).display !== "contents") return Number.NEGATIVE_INFINITY;
+  return Math.max(Number.NEGATIVE_INFINITY, ...[...el.children].map(visibleBottom));
 }
 
 /** Brings the section's heading to the top once the text shows: not while collapsed or editing. */
