@@ -4,46 +4,19 @@ Each stage shows its model level (see `AGENTS.md`) and cost: S (up to a day), M 
 weeks), XL (several weeks, high risk). Detail a stage before starting it. Completed stages are in the
 git history (`git log --merges`) and releases in the tags.
 
-## In progress
-
-- Stage 1 (colored text) is on branch `colored-text`, detailed below.
-
 ## Next
 
 Appearance, then reordering sections, in this order.
 
-1. **Colored text** (advanced, M; decision record first, it is a data format): `[text]{.name}`
-   (Pandoc/Quarto bracketed span) in the shared parser, reading view and editor marks; names map to
-   a palette in Preferences (name, light and dark values, contrast warning, add/edit/remove), whose
-   defaults are the eight base16 hues (red, orange, yellow, green, cyan, blue, purple, brown). An
-   unknown name renders as plain text. For Obsidian, also read exactly `<span style="color:#hex">`
-   and `<mark style="background:#hex">` (what its color plugins write; never general HTML, content
-   is untrusted), with an option to write that form instead. A slash command applies a color.
-2. **base16 themes** (standard, M): import base16 schemes and pick a light and a dark one, mapped
+1. **base16 themes** (standard, M): import base16 schemes and pick a light and a dark one, mapped
    onto the color tokens (base00 bg, base01 surface, base02 selected, base03 muted, base05 fg,
-   base08–0F accent, danger, warning, success and code colors), recoloring the default palette of
-   stage 1 by hue; user-added colors keep their values. "Restore default" returns to the identity.
-   Importing VS Code themes (code colors first) only if still missing afterwards (M–L).
-3. **Reorder sections** (standard, S–M): press and hold a rail line (~300 ms) until it lifts, then
+   base08–0F accent, danger, warning, success and code colors), recoloring the default text-color
+   palette ([0021](decisions/0021-colored-text.md)) by hue; user-added colors keep their values.
+   "Restore default" returns to the identity. Importing VS Code themes (code colors first) only if
+   still missing afterwards (M–L).
+2. **Reorder sections** (standard, S–M): press and hold a rail line (~300 ms) until it lifts, then
    drag; no modifier, since Alt+drag moves post-its. Alt+Shift+↑/↓ with the caret in a heading moves
    its section. Each move is one undoable edit.
-
-### Stage 1 detail: colored text
-
-- **Format:** [0021](decisions/0021-colored-text.md): `[text]{.name}` for text color,
-  `[text]{.bg-name}` for background, both in one span; Obsidian's exact `<span style="color:#hex">`
-  and `<mark style="background:#hex">` are read too, and written instead when chosen.
-- **Palette** (Preferences, Appearance): name, light and dark value, a contrast warning against the
-  page in each theme, add, edit and remove; "Restore default" returns the eight base16 hues. A
-  checkbox writes colors as HTML for Obsidian. It travels with note text's font and size.
-- **Showing:** the reading view and the editor color the text, or tint the background with the
-  color at a low share; the editor hides `[` and `]{…}` away from the cursor, as it does for links.
-  Rules come from a stylesheet built from the palette (the CSP forbids style attributes).
-- **Applying:** a color button in the selection's formatting bar and a "/color" command open the
-  palette (text and background, and "Remove color"); with no selection it colors the word at the
-  cursor. Each application is one undoable edit.
-- **Tests:** parsing (nesting, escapes, links inside, invalid attributes, HTML forms), applying and
-  removing, palette validation in Rust. Screenshots for approval.
 
 ## Later
 
