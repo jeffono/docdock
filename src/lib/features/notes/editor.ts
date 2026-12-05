@@ -23,6 +23,7 @@ import { drawSelection, EditorView, keymap, placeholder, tooltips } from "@codem
 import { panelColumns } from "../../ui/place";
 import { taskCompletion, taskDetails } from "../tasks/editor-completion";
 import { codeHighlighter, codeLanguage } from "./code-colors";
+import { colorPicker } from "./color-picker";
 import { formattingKeymap, headingKeyHandler, inList } from "./formatting";
 import { formattingBar } from "./formatting-bar";
 import { frontmatterEnabled, liveFormatting } from "./live-formatting";
@@ -101,6 +102,7 @@ export function editorExtensions(
     history(),
     noteSearch(),
     formattingBar(frontmatter),
+    colorPicker(),
     // Several cursors: Alt+click adds one, Ctrl+D the next occurrence.
     EditorState.allowMultipleSelections.of(true),
     EditorView.clickAddsSelectionRange.of((event) => event.altKey),

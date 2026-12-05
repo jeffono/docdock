@@ -535,10 +535,16 @@ notes differ only in section and starting state.
   pair first.
 - **Formatting bar:** a compact bar floats above a single non-empty selection after mouse release,
   hiding while dragging, on blur or while read-only. Icon buttons: bold, italic, strike, inline code,
-  heading 1, bullet list, task list, quote, link and property; the last opens a menu for case changes,
+  heading 1, bullet list, task list, quote, link, property and color; the last opens a menu for case changes,
   sorting lines either way and removing duplicate lines. Surface, line and control tokens, no shadow;
   editor focus and selection are kept; buttons stay outside the Tab sequence; the menu takes arrows,
   Home/End, Enter or Space and Esc.
+- **Colors:** the bar's palette button and "/color" open a picker below the selection or cursor: a
+  "Text" row of swatches, each an "A" in its color, a "Background" row, each an "A" on its tint, and
+  "Remove color". Arrows move between swatches (↑ / ↓ between rows), Enter or Space applies, Esc
+  closes; any edit, move or blur closes it too. A choice colors the selection, changes the span the
+  cursor is in, or starts an empty span at the cursor, and keeps its text selected; text and
+  background join in one span.
 - **Transforms:** case changes use the interface locale on each selection or the word at the cursor,
   keeping Markdown punctuation; the shortcut skips equivalent styles and starts at lowercase for mixed
   case. Shared transforms also cover cleaning (digits only, letters and digits, normalize
@@ -898,7 +904,11 @@ writing history to disk.
   control in reading, initially closed or open respectively. Text after a fold marker
   (`> [!NOTE]- Title`) replaces the kind name as the fold's title; after a bare marker, as on
   GitHub, the quote stays plain.
-- `==Highlight==` uses the search-match colors in reading and editing. Dollar-delimited equations
+- `==Highlight==` uses the search-match colors in reading and editing. Colored text
+  ([0021](decisions/0021-colored-text.md)) shows `[text]{.name}` in the palette color and
+  `[text]{.bg-name}` on a tint of the other theme's value at 40%; the editor hides `[` and `]{…}`
+  away from the cursor's line, as for links. A name outside the palette leaves the text uncolored.
+  Obsidian's HTML colors keep their own hex value. Dollar-delimited equations
   render as inline or display math in reading. Under the Pandoc and Obsidian dollar rules,
   `$HOME/$USER` outside code is parsed as inline math. Escape the dollar signs as `\$` or use a
   code span to keep them literal. A malformed equation shows its TeX source.
@@ -997,7 +1007,14 @@ tab label.
   listing the default, the suggested families and the installed ones, each in its own font and
   filtered as typed, then "Text size" radio buttons (Small, Default, Large, Larger: 12, 13, 15 and
   17 px of body text, its spacing scaled along) and "Restore default text"; all applied at once, a
-  post-it's own zoom on top. Then the panel width, how to resize it and a reset.
+  post-it's own zoom on top. "Text colors": a hint with the syntax, "Adjust the other theme
+  automatically" (checked; choosing one theme's value sets the other's to the same hue at the mirrored
+  CIELAB tone, 120 − L*, as Material pairs text roles 40 ↔ 80), then a borderless table headed Name,
+  Light theme and Dark theme, one row per palette color (a sample "Aa", its name, its light and dark
+  value as color fields, a remove button), an amber line
+  under a color that reads below 4.5:1 on the page in either theme, a red one under a refused name,
+  then "Add color" and "Restore default colors", and "Write colors as HTML, for Obsidian". Then the
+  panel width, how to resize it and a reset.
 - **Browser:** the search provider (DuckDuckGo by default; Custom reveals a URL field and Save, and an
   invalid URL shows a hint and searches in DuckDuckGo). Then Allowed sites with Remove, a hint on the
   subdomain scope and, when empty, how to add one with the shield. Then site permissions in the same

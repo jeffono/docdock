@@ -82,7 +82,11 @@ flowchart LR
   never CSS; the page builds each stack, escaping the name. Rust caches the choice for the windows'
   updates: the panel gets a `note-text` event, post-its their channel update, the preview its next
   update. Each window sets `--note-font-sans`, `--note-font-mono` and `--note-zoom` on its root,
-  which the `.note-text` scope (`content.css`) applies to note bodies and the editor's host.
+  which the `.note-text` scope (`content.css`) applies to note bodies and the editor's host. The
+  colored text palette ([0021](decisions/0021-colored-text.md)) travels with it, validated in Rust
+  as names and `#rrggbb` values; `color-sheet.ts` turns it into class rules in one constructed
+  stylesheet that the document and each editor's shadow root adopt, since the CSP forbids style
+  attributes. Obsidian hex colors get a rule each, added as notes show them.
 - **Language:** Rust reads the Windows display language once at startup (any Portuguese gives pt-BR,
   everything else English); the tray uses it and the UI receives it before mounting.
 - **Theme:** `system`, `light` or `dark`, read before mounting and applied as the root `color-scheme`,

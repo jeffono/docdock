@@ -1,6 +1,7 @@
 import { Prec, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, showTooltip, type Tooltip, ViewPlugin } from "@codemirror/view";
 import { type MessageKey, t } from "../../i18n";
+import { openColorPicker } from "./color-picker";
 import { formattingShortcuts } from "./formatting";
 import { addPropertyShortcut } from "./properties";
 import { textTransforms } from "./transforms";
@@ -19,6 +20,8 @@ const icons: Partial<Record<MessageKey, string>> = {
   "shortcut.quote": "M3 21c3 0 7-4 7-11V3H3v7h7 M14 21c3 0 7-4 7-11V3h-7v7h7",
   "shortcut.property": "M4 4h16v16H4z M4 10h16 M10 4v16 M13 15h4 M15 13v4",
   "transform.menu": "m3 15 4-8 4 8 M4 13h6 M20 15v-4m0 2a2 2 0 1 0-4 0 2 2 0 0 0 4 0",
+  "color.menu":
+    "M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z M13.5 6.5h.01 M17.5 10.5h.01 M6.5 12.5h.01 M8.5 7.5h.01",
 };
 
 function iconButton(label: string, icon: MessageKey) {
@@ -167,6 +170,12 @@ function createBar(view: EditorView, frontmatter = true) {
     });
     dom.append(button);
   }
+  const colors = iconButton(t("color.menu"), "color.menu");
+  colors.addEventListener("click", () => {
+    closeMenu();
+    if (view.state.selection.ranges.length === 1) openColorPicker(view);
+  });
+  dom.append(colors);
   const closeMenu = addTransforms(dom, view);
   return { dom, destroy: closeMenu };
 }

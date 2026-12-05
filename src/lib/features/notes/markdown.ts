@@ -2,6 +2,7 @@
 import type { SyntaxNode } from "@lezer/common";
 import { GFM, type MarkdownConfig, parser } from "@lezer/markdown";
 import { attachmentKind, noteAssetUrl } from "./asset-url";
+import { closingBracket, htmlColor, spanAttributes } from "./colors";
 
 const footnoteStart = /^\[\^([^\]\s]+)\]:/;
 
@@ -85,6 +86,51 @@ const Highlight: MarkdownConfig = {
   ],
 };
 
+/**
+ * Colored text (decision 0021): `[text]{.name .bg-name}` and Obsidian's exact HTML forms. The text
+ * inside parses on its own, so its emphasis or links never pair with marks outside the span.
+ */
+const ColoredText: MarkdownConfig = {
+  defineNodes: ["ColorSpan", "ColorMark", "HtmlColor", "HtmlColorMark"],
+  parseInline: [
+    {
+      name: "ColorSpan",
+      before: "Link",
+      parse(cx, next, pos) {
+        if (next !== 91 || cx.char(pos + 1) === 94) return -1;
+        const close = closingBracket(cx.slice(pos, cx.end));
+        if (close < 0) return -1;
+        const attributes = spanAttributes(cx.slice(pos + close + 1, cx.end));
+        if (!attributes) return -1;
+        const end = pos + close + 1 + attributes.length;
+        return cx.addElement(
+          cx.elt("ColorSpan", pos, end, [
+            cx.elt("ColorMark", pos, pos + 1),
+            ...cx.parser.parseInline(cx.slice(pos + 1, pos + close), pos + 1),
+            cx.elt("ColorMark", pos + close, end),
+          ]),
+        );
+      },
+    },
+    {
+      name: "HtmlColor",
+      before: "HTMLTag",
+      parse(cx, next, pos) {
+        if (next !== 60) return -1;
+        const tag = htmlColor(cx.slice(pos, cx.end));
+        if (!tag) return -1;
+        return cx.addElement(
+          cx.elt("HtmlColor", pos, pos + tag.end, [
+            cx.elt("HtmlColorMark", pos, pos + tag.open),
+            ...cx.parser.parseInline(cx.slice(pos + tag.open, pos + tag.close), pos + tag.open),
+            cx.elt("HtmlColorMark", pos + tag.close, pos + tag.end),
+          ]),
+        );
+      },
+    },
+  ],
+};
+
 const mathFence = /^\$\$[ \t]*$/;
 const singleLineMath = /^\$\$(?!\$)((?:\\.|[^\\$]|\$(?!\$))+)\$\$[ \t]*$/;
 const MathMarkdown: MarkdownConfig = {
@@ -159,7 +205,7 @@ const MathMarkdown: MarkdownConfig = {
   ],
 };
 
-export const markdownExtensions = [GFM, Footnotes, Highlight, MathMarkdown];
+export const markdownExtensions = [GFM, Footnotes, Highlight, MathMarkdown, ColoredText];
 export const noteParser = parser.configure(markdownExtensions);
 
 type Slice = (from: number, to: number) => string;

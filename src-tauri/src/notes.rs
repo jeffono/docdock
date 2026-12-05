@@ -113,6 +113,15 @@ struct Settings {
         skip_serializing_if = "is_default_size"
     )]
     note_text_size: crate::note_text::TextSize,
+    /// Colored text's palette (decision 0021); absent while the default hues.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    color_palette: Option<Vec<crate::note_text::PaletteColor>>,
+    #[serde(default, deserialize_with = "lenient")]
+    html_colors: bool,
     #[serde(
         default = "first_scratchpad",
         deserialize_with = "scratchpad_or_default"
@@ -194,6 +203,8 @@ impl Default for Settings {
             note_font: Default::default(),
             note_mono_font: Default::default(),
             note_text_size: Default::default(),
+            color_palette: Default::default(),
+            html_colors: Default::default(),
             selected_scratchpad: first_scratchpad(),
             group_by_folder: Default::default(),
             spaces: Default::default(),
@@ -559,6 +570,8 @@ impl Settings {
             font: self.note_font.clone(),
             mono: self.note_mono_font.clone(),
             size: self.note_text_size,
+            palette: self.color_palette.clone(),
+            html_colors: self.html_colors,
         }
         .normalized()
     }
@@ -581,6 +594,8 @@ pub fn set_note_text(
         settings.note_font = text.font.clone();
         settings.note_mono_font = text.mono.clone();
         settings.note_text_size = text.size;
+        settings.color_palette = text.palette.clone();
+        settings.html_colors = text.html_colors;
     })?;
     crate::note_text::cache(&text);
     Ok(text)

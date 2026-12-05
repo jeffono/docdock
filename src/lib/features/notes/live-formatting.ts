@@ -9,6 +9,8 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { IterMode, type SyntaxNode } from "@lezer/common";
+import { colorClass } from "./color-sheet";
+import { htmlColor, spanAttributes } from "./colors";
 import {
   alert,
   definitions,
@@ -464,6 +466,23 @@ function formatting(view: EditorView, note: string | null): DecorationSet {
         if (name === "Emphasis") mark("emphasis");
         if (name === "Strikethrough") mark("strike");
         if (name === "Highlight") mark("highlight");
+        if (name === "ColorSpan" || name === "HtmlColor") {
+          const marks = node.node.getChildren(name === "ColorSpan" ? "ColorMark" : "HtmlColorMark");
+          if (marks.length === 2) {
+            const colors =
+              name === "ColorSpan"
+                ? spanAttributes(slice(marks[1].from + 1, node.to))?.colors
+                : htmlColor(slice(node.from, node.to))?.colors;
+            const classes = colors && colorClass(colors);
+            if (classes && marks[0].to < marks[1].from)
+              ranges.push(Decoration.mark({ class: classes }).range(marks[0].to, marks[1].from));
+            // As a link's: `[` and `]{…}`, or the tags, show only while the cursor is in the span.
+            if (!selected && sameLine(node.from, node.to)) {
+              ranges.push(Decoration.replace({}).range(marks[0].from, marks[0].to));
+              ranges.push(Decoration.replace({}).range(marks[1].from, marks[1].to));
+            }
+          }
+        }
         if (name === "InlineCode") mark("inline-code");
         if (name === "Link" || name === "Autolink") {
           // Without a definition, `[text]` stays text, as in the reading view.

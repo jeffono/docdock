@@ -7,7 +7,12 @@ function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) walk(path);
-    else if (/\.(?:svelte|css|ts|js)$/.test(entry.name) && entry.name !== "tokens.css")
+    // Tests hold note text, such as Obsidian's `<span style="color:#hex">`, never styles.
+    else if (
+      /\.(?:svelte|css|ts|js)$/.test(entry.name) &&
+      !/\.test\.ts$/.test(entry.name) &&
+      entry.name !== "tokens.css"
+    )
       files.push(path);
   }
 }

@@ -9,6 +9,7 @@ import type { TransactionSpec } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 import { type MessageKey, t } from "../../i18n";
 import { taskAt, taskDetails } from "../tasks/editor-completion";
+import { openColorPicker } from "./color-picker";
 import type { EditorCommand } from "./command";
 import { noteBodyStart } from "./count";
 import { formattingShortcuts } from "./formatting";
@@ -64,6 +65,15 @@ const slashCommands: SlashCommand[] = [
     run: addPropertyShortcut.run,
   },
   { id: "todays-date", label: "slash.today", run: insertDate },
+  {
+    id: "color",
+    label: "slash.color",
+    // The picker opens once the command's query is removed, so that edit does not close it.
+    run: (view) => {
+      queueMicrotask(() => openColorPicker(view));
+      return false;
+    },
+  },
   {
     id: "task-details",
     label: "tasks.slashEdit",

@@ -8,19 +8,13 @@ git history (`git log --merges`) and releases in the tags.
 
 Appearance, then reordering sections, in this order.
 
-1. **Colored text** (advanced, M; decision record first, it is a data format): `[text]{.name}`
-   (Pandoc/Quarto bracketed span) in the shared parser, reading view and editor marks; names map to
-   a palette in Preferences (name, light and dark values, contrast warning, add/edit/remove), whose
-   defaults are the eight base16 hues (red, orange, yellow, green, cyan, blue, purple, brown). An
-   unknown name renders as plain text. For Obsidian, also read exactly `<span style="color:#hex">`
-   and `<mark style="background:#hex">` (what its color plugins write; never general HTML, content
-   is untrusted), with an option to write that form instead. A slash command applies a color.
-2. **base16 themes** (standard, M): import base16 schemes and pick a light and a dark one, mapped
+1. **base16 themes** (standard, M): import base16 schemes and pick a light and a dark one, mapped
    onto the color tokens (base00 bg, base01 surface, base02 selected, base03 muted, base05 fg,
-   base08–0F accent, danger, warning, success and code colors), recoloring the default palette of
-   stage 1 by hue; user-added colors keep their values. "Restore default" returns to the identity.
-   Importing VS Code themes (code colors first) only if still missing afterwards (M–L).
-3. **Reorder sections** (standard, S–M): press and hold a rail line (~300 ms) until it lifts, then
+   base08–0F accent, danger, warning, success and code colors), recoloring the default text-color
+   palette ([0021](decisions/0021-colored-text.md)) by hue; user-added colors keep their values.
+   "Restore default" returns to the identity. Importing VS Code themes (code colors first) only if
+   still missing afterwards (M–L).
+2. **Reorder sections** (standard, S–M): press and hold a rail line (~300 ms) until it lifts, then
    drag; no modifier, since Alt+drag moves post-its. Alt+Shift+↑/↓ with the caret in a heading moves
    its section. Each move is one undoable edit.
 

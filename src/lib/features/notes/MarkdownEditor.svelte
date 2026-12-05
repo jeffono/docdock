@@ -7,6 +7,7 @@ import { privateCut } from "../../clipboard";
 import { t } from "../../i18n";
 import { clipboardWrite, spellingAdd, spellingCheck, spellingSuggest } from "../../ipc";
 import Menu from "../../ui/Menu.svelte";
+import { adoptColors } from "./color-sheet";
 import contentCssUrl from "./content.css?url";
 import { type Counts, countSelection, countText, noteBodyStart } from "./count";
 import { editorExtensions, editorState, restoreEditorState } from "./editor";
@@ -440,6 +441,8 @@ onMount(() => {
   // only in a root without `head`, so the editor lives in a shadow root; external links load the
   // editor and content CSS inside it, with `:host` specificity above CodeMirror's base styles.
   const root = host.attachShadow({ mode: "open" });
+  // Colored text's rules, which the palette rebuilds in place.
+  adoptColors(root);
   const css = document.createElement("link");
   css.rel = "stylesheet";
   css.href = cssUrl;

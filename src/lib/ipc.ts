@@ -36,10 +36,20 @@ export const appLocale = () => invoke<Locale>("app_locale");
 export type Theme = "system" | "light" | "dark";
 export const appTheme = () => invoke<Theme>("app_theme");
 export const appSetTheme = (theme: Theme) => invoke<void>("app_set_theme", { theme });
+/** A colored text palette entry: a name and its value in each theme, `#rrggbb`. */
+export type PaletteColor = { name: string; light: string; dark: string };
 /** Body text size steps around the identity's. */
 export type TextSize = "small" | "default" | "large" | "larger";
 /** Note text's font families by name (`null` for the identity's) and size, from Preferences. */
-export type NoteTextStyle = { font: string | null; mono: string | null; size: TextSize };
+export type NoteTextStyle = {
+  font: string | null;
+  mono: string | null;
+  size: TextSize;
+  /** Colored text's palette (decision 0021); `null` for the default hues. */
+  palette: PaletteColor[] | null;
+  /** New colors are written as Obsidian's HTML. */
+  htmlColors: boolean;
+};
 export const appNoteText = () => invoke<NoteTextStyle>("app_note_text");
 /** Saves the choice and answers it as kept, names trimmed; post-its and the panel follow. */
 export const appSetNoteText = (text: NoteTextStyle) =>

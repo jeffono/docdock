@@ -5,6 +5,8 @@ import { fenceRenderer, MAX_SOURCE, type Manifest } from "../../plugins/contract
 import { fenceFrames, keepFrameHeights } from "../../plugins/host";
 import { attachmentKind, noteAssetUrl } from "./asset-url";
 import { codeLanguage, codeSpans } from "./code-colors";
+import { colorClass } from "./color-sheet";
+import { htmlColor, spanAttributes } from "./colors";
 import { type Embed, fillEmbed } from "./embeds";
 import { notePath } from "./links";
 import { MADE_NAME } from "./list";
@@ -490,7 +492,7 @@ class Renderer {
   }
 
   /** Inline content of `parent` between `from` and `to`; syntax marks are dropped. */
-  inline(parent: SyntaxNode, from: number, to: number): Content[] {
+  inline(parent: SyntaxNode, from: number, to: number, trim = true): Content[] {
     const out: Content[] = [];
     let pos = from;
     const text = (end: number) => {
@@ -508,9 +510,9 @@ class Renderer {
     }
     text(to);
     // Leading and trailing whitespace of a block is not content.
-    if (typeof out[0] === "string") out[0] = out[0].trimStart();
+    if (trim && typeof out[0] === "string") out[0] = out[0].trimStart();
     const last = out.length - 1;
-    if (typeof out[last] === "string") out[last] = (out[last] as string).trimEnd();
+    if (trim && typeof out[last] === "string") out[last] = (out[last] as string).trimEnd();
     return out.filter((item) => item !== "");
   }
 
@@ -534,6 +536,23 @@ class Renderer {
         return [whole(el("del", {}, all()))];
       case "Highlight":
         return [whole(el("mark", {}, all()))];
+      case "ColorSpan":
+      case "HtmlColor": {
+        const marks = node.getChildren(node.name === "ColorSpan" ? "ColorMark" : "HtmlColorMark");
+        if (marks.length !== 2) return [this.slice(node.from, node.to)];
+        const colors =
+          node.name === "ColorSpan"
+            ? spanAttributes(this.slice(marks[1].from + 1, node.to))?.colors
+            : htmlColor(this.slice(node.from, node.to))?.colors;
+        // Spaces inside a span are its text, not a block's edges.
+        const label = this.inline(node, marks[0].to, marks[1].from, false);
+        const classes = colors ? colorClass(colors) : "";
+        // The source it covers runs to the end of `]{…}` or the closing tag, so text after it
+        // never maps into the attributes.
+        return classes
+          ? [this.at(el("span", { class: classes }, label), marks[0].to, node.to)]
+          : label;
+      }
       case "InlineMath":
         return [this.formula(node, false)];
       case "InlineCode": {
@@ -612,6 +631,8 @@ class Renderer {
       case "EmphasisMark":
       case "StrikethroughMark":
       case "HighlightMark":
+      case "ColorMark":
+      case "HtmlColorMark":
       case "HeaderMark":
       case "QuoteMark":
       case "LinkMark":

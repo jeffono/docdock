@@ -15,6 +15,14 @@ pub enum TextSize {
     Larger,
 }
 
+/// A palette color for colored text (decision 0021): a name and its value in each theme.
+#[derive(Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
+pub struct PaletteColor {
+    pub name: String,
+    pub light: String,
+    pub dark: String,
+}
+
 /// Font families by name, `None` for the identity's. The page builds the CSS stack from the name,
 /// so the settings file never holds CSS.
 #[derive(Default, Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
@@ -23,6 +31,51 @@ pub struct NoteText {
     pub font: Option<String>,
     pub mono: Option<String>,
     pub size: TextSize,
+    /// The colored text palette; `None` for the default hues, which the page holds.
+    #[serde(default)]
+    pub palette: Option<Vec<PaletteColor>>,
+    /// New colors are written as Obsidian's HTML instead of `[text]{.name}`.
+    #[serde(default)]
+    pub html_colors: bool,
+}
+
+/// The most palette colors kept.
+const PALETTE_LIMIT: usize = 32;
+
+/// A palette name: lowercase letters, digits and hyphens, from a letter, never `bg-` first.
+fn valid_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && name.len() <= NAME_LIMIT
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !name.starts_with("bg-")
+}
+
+/// `#rrggbb`, which the page's color inputs give.
+fn valid_hex(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// The valid entries, each name once, lowercase values; `None` when none is left.
+fn palette(colors: Vec<PaletteColor>) -> Option<Vec<PaletteColor>> {
+    let mut kept: Vec<PaletteColor> = Vec::new();
+    for color in colors {
+        if kept.len() < PALETTE_LIMIT
+            && valid_name(&color.name)
+            && valid_hex(&color.light)
+            && valid_hex(&color.dark)
+            && kept.iter().all(|other| other.name != color.name)
+        {
+            kept.push(PaletteColor {
+                light: color.light.to_ascii_lowercase(),
+                dark: color.dark.to_ascii_lowercase(),
+                ..color
+            });
+        }
+    }
+    (!kept.is_empty()).then_some(kept)
 }
 
 /// The longest family name kept; Windows' own limit is 31 characters (`LF_FACESIZE`).
@@ -42,6 +95,8 @@ impl NoteText {
             font: family(self.font),
             mono: family(self.mono),
             size: self.size,
+            palette: self.palette.and_then(palette),
+            html_colors: self.html_colors,
         }
     }
 }
@@ -74,14 +129,42 @@ mod tests {
             font: Some("  ".into()),
             mono: Some("Bad\u{0}Name".into()),
             size: TextSize::Large,
+            ..NoteText::default()
         };
         assert_eq!(
             text.normalized(),
             NoteText {
-                font: None,
-                mono: None,
-                size: TextSize::Large
+                size: TextSize::Large,
+                ..NoteText::default()
             }
+        );
+    }
+
+    // Catches a hand-edited palette reaching the page's stylesheet as a selector or CSS value.
+    #[test]
+    fn a_palette_keeps_only_valid_unique_entries() {
+        let color = |name: &str, light: &str| PaletteColor {
+            name: name.into(),
+            light: light.into(),
+            dark: "#FFFFFF".into(),
+        };
+        let text = NoteText {
+            palette: Some(vec![
+                color("red", "#CF222E"),
+                color("red", "#000000"),
+                color("bg-red", "#000000"),
+                color("x}{color:red", "#000000"),
+                color("blue", "red;background:url(x)"),
+            ]),
+            ..NoteText::default()
+        };
+        assert_eq!(
+            text.normalized().palette,
+            Some(vec![PaletteColor {
+                name: "red".into(),
+                light: "#cf222e".into(),
+                dark: "#ffffff".into()
+            }])
         );
     }
 
