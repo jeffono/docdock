@@ -803,6 +803,16 @@ writing history to disk.
   when the notes folder returns; one whose spot is now off every monitor moves onto the nearest. A
   locked vault, or another folder chosen, closes them at once, without forgetting them; a window
   whose image was deleted is forgotten.
+- **A section in a post-it:** in the expanded card's reading view, a heading's context menu has
+  "Open section as floating window", and dragging a heading out of the panel opens the section at
+  the cursor, the ghost showing that section alone; inside the panel the press still selects text.
+  A note keeps one post-it: an open one shows the section instead (moved there when dragged). The
+  post-it opens scrolled to the heading with the section, its parents and its own sections open and
+  every other section folded; the rail reaches the rest. Its folds are its own, kept with the
+  window, while whole-note post-its, the card and the editor share the note's. The title bar reads
+  "Note › Section". Editing edits the whole note from the heading, and reading returns to it. When
+  the heading is renamed or deleted, the post-it shows the whole note with an amber notice and
+  forgets the section.
 - **Floating notes (post-its):** a note card's menu has "Open as floating window", outside editing a
   middle click on a closed card or any note's header toggles it, and dragging a note's header out of
   the panel opens a new post-it at the cursor (or moves and raises an already open one there). It opens

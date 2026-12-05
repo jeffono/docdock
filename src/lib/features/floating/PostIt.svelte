@@ -20,6 +20,7 @@ import {
   floatFinished,
   floatFocusTask,
   floatFolds,
+  floatForgetSection,
   floatNote,
   floatNoteAction,
   floatPinned,
@@ -36,7 +37,7 @@ import Menu from "../../ui/Menu.svelte";
 import Notice from "../../ui/Notice.svelte";
 import { isArchived } from "../notes/archive";
 import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
-import { openTo, reveal, toggle } from "../notes/folds";
+import { focusOn, openTo, reveal, toggle } from "../notes/folds";
 import { DateSession } from "../notes/frontmatter-dates";
 import { holdPlace } from "../notes/hold-place";
 import { linkAction } from "../notes/link-actions";
@@ -71,6 +72,12 @@ let body: HTMLElement;
 let scroller: HTMLElement;
 let locale = $state("en");
 let path = $state<string | null>(null);
+/** The section the post-it shows, as its fold key; null for the whole note. */
+let section = $state<string | null>(null);
+/** The section's heading went missing: the post-it fell back to the whole note. */
+let sectionNotice = $state("");
+/** The next read scrolls to the section: it is new, or editing ended. */
+let toSection = true;
 let opacity = $state(1);
 let textScale = $state(1);
 let clickThrough = $state(false);
@@ -109,7 +116,11 @@ const labels = $derived.by(() => {
     copy: t("postIt.copy"),
   };
 });
-const name = $derived(path?.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "") ?? "");
+const noteName = $derived(path?.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "") ?? "");
+const name = $derived.by(() => {
+  const title = section && noteSections.find((s) => s.key === section)?.title;
+  return title ? `${noteName} › ${title}` : noteName;
+});
 
 /** The answer and the channel may arrive in either order: only a newer version counts. */
 let latest = -1;
@@ -124,6 +135,14 @@ function apply(update: FloatUpdate) {
   latest = update.version;
   const moved = update.path !== path;
   path = update.path;
+  if (update.section !== section) {
+    section = update.section;
+    if (section) sectionNotice = "";
+    toSection = true;
+    // Read again: the section's folds replace the note's, or the other way round.
+    shown = null;
+    if (edit.mode === "read" && !moved && update.revision === revision) void read();
+  }
   if (moved) editorCore?.setNotePath(update.path);
   // While the user is still changing them, the controls keep the latest values they chose.
   if (!opacitySending.busy()) opacity = update.opacity;
@@ -229,6 +248,8 @@ function run(effect: Effect) {
       unmount();
       break;
     case "end":
+      // Back to reading at the section.
+      toSection = true;
       call(() => floatEndEdit(effect.handOff ?? false));
       break;
     case "answer":
@@ -284,10 +305,19 @@ async function begin() {
   raw = granted.text;
   dateSession = new DateSession(raw, new Date(granted.created));
   typed = false;
-  start = at;
+  start = at ?? sectionStart(granted.text);
   opened = granted.text;
   setupAutosave(granted.version);
   dispatch({ type: "granted", parked: false });
+}
+
+/** The editor of a section's post-it opens at its heading, where the reading view shows it. */
+function sectionStart(text: string): EditStart | undefined {
+  const target = section && sections(normalize(text)).find((s) => s.key === section);
+  if (!target) return undefined;
+  const heading = headingOf(body, target.key);
+  const top = heading?.getBoundingClientRect().top ?? scroller.getBoundingClientRect().top;
+  return { text, from: target.from, word: "", top };
 }
 
 function setupAutosave(base: string) {
@@ -479,18 +509,37 @@ async function read() {
   if (current !== reads) return;
   const normalized = normalize(note.text);
   noteSections = sections(normalized);
-  if (stored) {
+  const showing = section;
+  if (showing && !noteSections.some((s) => s.key === showing)) {
+    // Renamed or deleted: the whole note, with its own folds once Rust forgets the section.
+    sectionNotice = t("section.gone");
+    folds = new Set();
+    void floatForgetSection().catch(() => {});
+  } else if (stored) {
     accordion = stored.autoCollapse;
-    const keys = stored.keys ?? [];
-    const live = new Set(liveKeys(normalized, keys));
-    folds = live;
-    if (live.size !== keys.length) void floatSetFolds([...live]).catch(() => {});
+    if (showing && stored.keys === null) {
+      // Opened on the section just now: it alone is open.
+      folds = focusOn(noteSections, showing);
+      void floatSetFolds([...folds]).catch(() => {});
+    } else {
+      const keys = stored.keys ?? [];
+      const live = new Set(liveKeys(normalized, keys));
+      folds = live;
+      if (live.size !== keys.length) void floatSetFolds([...live]).catch(() => {});
+    }
   }
   if (snapshot.version !== shown?.version) taskNotice = "";
   shown = snapshot;
   for (const element of fragment.querySelectorAll<HTMLElement>("a, button")) element.tabIndex = -1;
   replaceReading(body, fragment);
   markFolds(body, noteSections, folds, foldLabels());
+  if (toSection && showing) {
+    const heading = headingOf(body, showing);
+    if (heading)
+      scroller.scrollTop +=
+        heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  }
+  toSection = false;
   measureRail();
   markReady();
 }
@@ -898,6 +947,7 @@ onMount(() => {
     <div class="scroller" hidden={collapsed || editing} bind:this={scroller} class:railed={overflows} onscroll={measureRail}>
       {#if busy}<div class="notices"><Notice icon="alert">{labels.busy}</Notice></div>{/if}
       {#if taskNotice}<div class="notices"><Notice icon="alert">{taskNotice}</Notice></div>{/if}
+      {#if sectionNotice}<div class="notices"><Notice icon="alert">{sectionNotice}</Notice></div>{/if}
       {#if gone}<p class="gone" role="status">{labels.gone}</p>{/if}
       <!-- Built from the editor's parser as DOM nodes; note text never becomes HTML. -->
       <div class="body note-content" hidden={gone} bind:this={body} aria-label={name}></div>

@@ -2265,6 +2265,8 @@ let press: {
   startY: number;
   card?: Card;
   target: string;
+  /** A heading's section, dragged out of the panel; inside it the press selects text. */
+  section?: string;
   captureEl: HTMLElement;
   active: boolean;
   floatStarted: boolean;
@@ -2348,7 +2350,8 @@ function startFloatDrag(path: string) {
   if (!current) return;
   current.floatStarted = true;
   draggingNote = path;
-  current.startPromise = floatingDragStart(current.chosen, current.id, path).catch((e) => {
+  const section = current.section ?? null;
+  current.startPromise = floatingDragStart(current.chosen, current.id, path, section).catch((e) => {
     error = errorText(e);
     if (press?.id === current.id) void finishPointerDrag(false);
   });
@@ -2363,13 +2366,18 @@ function movePointerDrag(event: PointerEvent) {
     if (Math.hypot(event.clientX - press.startX, event.clientY - press.startY) < DRAG_START) {
       return;
     }
+    // A heading drags only once it leaves the panel; until then the press selects text.
+    if (press.section !== undefined) {
+      if (!isOutsideViewport(event.clientX, event.clientY)) return;
+      getSelection()?.removeAllRanges();
+    }
     press.active = true;
     suppressClick = true;
     try {
       press.captureEl.setPointerCapture(event.pointerId);
     } catch {}
     preview.dismiss();
-    if (press.card?.pinned || !press.card) {
+    if ((press.card?.pinned || !press.card) && press.section === undefined) {
       beginPinReorder(press.target);
     }
     if (press.card && !press.card.pinned && !press.card.url) {
@@ -2433,6 +2441,7 @@ function beginPointerDrag(
   target: string,
   captureEl: HTMLElement,
   card?: Card,
+  section?: string,
 ) {
   if (event.button !== 0 || editing || !list || press) return;
   if ((card?.pinned || !card) && reordering) return;
@@ -2443,6 +2452,7 @@ function beginPointerDrag(
     startY: event.clientY,
     card,
     target,
+    section,
     captureEl,
     active: false,
     floatStarted: false,
@@ -2488,7 +2498,12 @@ async function finishPointerDrag(commit: boolean, point?: [number, number]) {
     if (!wasActive) return;
     if (commit && wasOutside && current.card && !current.card.url && !floatStarted) {
       try {
-        await floatingDragStart(current.chosen, current.id, current.target);
+        await floatingDragStart(
+          current.chosen,
+          current.id,
+          current.target,
+          current.section ?? null,
+        );
       } catch (e) {
         error = errorText(e);
         if (wasDragged) dragEnd();
@@ -3936,8 +3951,14 @@ function closeFloating(path: string) {
 }
 /** Opens the note as a post-it beside its card, or closes the one that shows it. */
 function toggleNoteFloating(card: Card) {
-  const path = card.hit.path;
-  if (noteFloats(card)) return closeFloating(path);
+  if (noteFloats(card)) return closeFloating(card.hit.path);
+  openNoteFloating(card.hit.path, null);
+}
+/** Opens one section of the note as a post-it, or shows it in the note's open post-it. */
+function floatSection(card: Card, key: string) {
+  openNoteFloating(card.hit.path, key);
+}
+function openNoteFloating(path: string, section: string | null) {
   const header = list?.querySelector(`.card[data-path="${CSS.escape(path)}"] header`);
   const box = header?.getBoundingClientRect();
   const rect: [number, number, number, number] = box
@@ -3945,7 +3966,7 @@ function toggleNoteFloating(card: Card) {
     : [0, 0, 0, 0];
   error = "";
   void work
-    .run(() => floatingOpenNote(chosen(), path, rect))
+    .run(() => floatingOpenNote(chosen(), path, rect, section))
     .catch((e) => {
       error = errorText(e);
     });
@@ -5090,6 +5111,8 @@ onMount(() => {
             onfloat={() => toggleNoteFloating(card)}
             onunfloat={() => closeFloating(card.hit.path)}
             onheaddown={(event, element) => beginPointerDrag(event, card.hit.path, element, card)}
+            onsectionfloat={(key) => floatSection(card, key)}
+            onsectiondown={(event, key, element) => beginPointerDrag(event, card.hit.path, element, card, key)}
             floating={floatingPaths}
             onpage={(url) => { void openPage(url).catch((e) => { error = errorText(e); }); }}
             editing={edited}

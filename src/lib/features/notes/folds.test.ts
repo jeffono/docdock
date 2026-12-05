@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hidden, openTo, reveal, toggle } from "./folds";
+import { focusOn, hidden, openTo, reveal, toggle } from "./folds";
 import { sections } from "./sections";
 
 const note = ["# A", "a", "## A1", "a1", "## A2", "a2", "# B", "b", "## B1", "b1"].join("\n");
@@ -47,5 +47,16 @@ describe("hidden and reveal", () => {
   it("jumping to a section opens it and the sections around it", () => {
     const folded = new Set([key("A"), key("A2"), key("B")]);
     expect([...openTo(list, folded, key("A2"))]).toEqual([key("B")]);
+  });
+});
+
+describe("focusOn", () => {
+  it("folds every other section, keeping the section's parents and its own sections open", () => {
+    expect([...focusOn(list, key("A"))].sort()).toEqual([key("B")]);
+    expect([...focusOn(list, key("A2"))].sort()).toEqual([key("A1"), key("B")].sort());
+  });
+
+  it("folds nothing for a section that is gone", () => {
+    expect(focusOn(list, "missing").size).toBe(0);
   });
 });

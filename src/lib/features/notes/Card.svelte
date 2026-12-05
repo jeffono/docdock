@@ -51,6 +51,8 @@ let {
   onfloat,
   onunfloat,
   onheaddown,
+  onsectionfloat,
+  onsectiondown,
   floating,
   onpage,
   editing = false,
@@ -93,6 +95,10 @@ let {
   /** Toggles the note as a floating post-it. */
   onfloat: () => void;
   onheaddown?: (event: PointerEvent, cardElement: HTMLElement) => void;
+  /** Opens the section `key` as a post-it, or shows it in the note's open one. */
+  onsectionfloat: (key: string) => void;
+  /** A press on a heading of the expanded card, which may drag its section out of the panel. */
+  onsectiondown: (event: PointerEvent, key: string, from: HTMLElement) => void;
   /** The images and notes floating windows show, as `normalizePath` gives them. */
   floating: ReadonlySet<string>;
   onpage: (url: string) => void;
@@ -355,7 +361,34 @@ function bodyMenu(event: MouseEvent | KeyboardEvent) {
   const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
   if (link) return onlinkmenu(event, link.getAttribute("href") ?? "", link);
   const image = imageTarget(event.target);
-  if (image) onimagemenu(event, image);
+  if (image) return onimagemenu(event, image);
+  const heading = sectionHeading(event.target);
+  if (heading) showSectionMenu(event, heading);
+}
+
+/** A foldable heading's section key, for a heading of the expanded card's reading view. */
+function sectionHeading(target: EventTarget | null) {
+  if (!folding || editing || !(target instanceof Element) || target.closest(".fold-toggle")) return;
+  const heading = target.closest<HTMLElement>("[data-section]");
+  return heading?.parentElement === body ? heading : undefined;
+}
+let sectionMenu = $state<Menu>();
+let menuSection = "";
+function showSectionMenu(event: MouseEvent | KeyboardEvent, heading: HTMLElement) {
+  event.preventDefault();
+  menuSection = heading.dataset.section ?? "";
+  const box = heading.getBoundingClientRect();
+  const at =
+    event instanceof MouseEvent && event.clientX
+      ? { x: event.clientX, y: event.clientY }
+      : { x: box.left, y: box.bottom };
+  sectionMenu?.show({ at, from: heading });
+}
+function headingDown(event: PointerEvent) {
+  if (event.button !== 0 || event.altKey) return;
+  const heading = sectionHeading(event.target);
+  const key = heading?.dataset.section;
+  if (heading && key) onsectiondown(event, key, heading);
 }
 /** A double click on the text edits it; its first click already expanded a preview. */
 function bodyDoubleClick(event: MouseEvent) {
@@ -507,6 +540,11 @@ function middleClickFloats(event: MouseEvent): boolean {
           {/each}
         </Menu>
       {/if}
+      {#if folding}
+        <Menu bind:this={sectionMenu} label={t("section.menu")}>
+          <button role="menuitem" onclick={() => onsectionfloat(menuSection)}>{t("section.float")}</button>
+        </Menu>
+      {/if}
       <div
         bind:this={body}
         class="body note-content"
@@ -514,6 +552,7 @@ function middleClickFloats(event: MouseEvent): boolean {
         class:clipped={card.level === "preview" && clipped}
         onclick={bodyClick}
         onauxclick={bodyAuxClick}
+        onpointerdown={headingDown}
         onmousedown={(event) => {
           // No autoscroll over what a middle click opens.
           const target = event.target as Element;

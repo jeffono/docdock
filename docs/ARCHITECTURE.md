@@ -264,7 +264,11 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   `FolderChanged` against any other, including one chosen at the same path. Lock order: `SAVING`,
   then the floating registry. The file (`floats.rs`, version 1) keeps each window's id, kind
   (`image` or `note`), path, physical rectangle, opacity and a post-it's text size and optional
-  `collapsed` flag (absent means expanded, with no version bump). It preserves entries of
+  `collapsed` flag (absent means expanded, with no version bump), and for a post-it showing one
+  section, its fold key (`section`) and its own fold keys (`sectionFolds`, absent until the window
+  first applies the section), both absent for whole notes. A section post-it's folds go there
+  instead of the note's `folds.json`; opening a section of a note already floating retargets that
+  window, and a heading gone makes the window forget its section (`float_forget_section`). It preserves entries of
   unknown kinds and leaves files of other versions alone. A corrupt file reads as empty. Startup
   and the folder's return reopen windows unlocked and fit them to the current monitors
   (`floats::fit_to_monitors`, or `fit_collapsed` for collapsed post-its). The restore drops
