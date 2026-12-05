@@ -53,6 +53,14 @@ const options = $derived.by(() => {
   );
 });
 
+/** Focus or a click on the focused field (after Esc or a choice) shows the list again. */
+function reopen() {
+  if (open) return;
+  query = "";
+  active = 0;
+  open = true;
+}
+
 function choose(family: string | null) {
   open = false;
   query = "";
@@ -91,7 +99,7 @@ function inFont(family: string | null) {
 </script>
 
 <div class="choice suggestion-anchor">
-  <TextField value={open ? query : (value ?? defaultLabel)} role="combobox" aria-label={label} aria-expanded={open} aria-controls={`${id}-list`} aria-activedescendant={open && options.length ? `${id}-${active}` : undefined} aria-autocomplete="list" placeholder={value ?? defaultLabel} spellcheck="false" autocomplete="off" {disabled} onfocus={() => { query = ""; active = 0; open = true; }} oninput={(event) => { query = event.currentTarget.value; active = 0; open = true; }} onblur={() => { open = false; query = ""; }} onkeydown={key} />
+  <TextField value={open ? query : (value ?? defaultLabel)} role="combobox" aria-label={label} aria-expanded={open} aria-controls={`${id}-list`} aria-activedescendant={open && options.length ? `${id}-${active}` : undefined} aria-autocomplete="list" placeholder={value ?? defaultLabel} spellcheck="false" autocomplete="off" {disabled} onfocus={reopen} onclick={reopen} oninput={(event) => { query = event.currentTarget.value; active = 0; open = true; }} onblur={() => { open = false; query = ""; }} onkeydown={key} />
   {#if open}
     <ul class="suggestion-surface suggestion-popover" bind:this={listbox} id={`${id}-list`} role="listbox" aria-label={label}>
       {#each options as family, index (family ?? "")}

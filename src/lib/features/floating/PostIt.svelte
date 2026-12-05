@@ -126,6 +126,8 @@ const name = $derived.by(() => {
 
 /** The answer and the channel may arrive in either order: only a newer version counts. */
 let latest = -1;
+/** Note text's font and size last applied, as JSON. */
+let noteStyle = "";
 let revision = -1;
 let escapeRevision = 0;
 let parked = false;
@@ -135,7 +137,15 @@ let closeSeen = 0;
 function apply(update: FloatUpdate) {
   if (update.version <= latest) return;
   latest = update.version;
-  applyNoteText(update.noteText);
+  const style = JSON.stringify(update.noteText);
+  if (style !== noteStyle) {
+    noteStyle = style;
+    applyNoteText(update.noteText);
+    // The text rewraps: it may overflow now, or no longer, which the rail follows.
+    requestAnimationFrame(() => {
+      if (scroller) measureRail();
+    });
+  }
   const moved = update.path !== path;
   path = update.path;
   if (update.section !== section) {
