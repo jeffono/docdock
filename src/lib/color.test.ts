@@ -33,6 +33,11 @@ describe("readable", () => {
     expect(Number.parseInt(dark.slice(1, 3), 16)).toBeGreaterThan(0x50);
   });
 
+  // Catches a mid-gray background sending text toward white, which cannot reach 4.5:1 there.
+  it("moves toward the side that can read on a mid-tone background", () => {
+    expect(contrast(readable("#808080", "#808080"), "#808080")).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("leaves a color that already reads", () => {
     expect(readable("#1b1e23", "#f7f8fa")).toBe("#1b1e23");
   });

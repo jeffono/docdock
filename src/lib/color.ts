@@ -103,7 +103,9 @@ export function readable(color: string, background: string, minimum = 4.5): stri
   if (contrast(color, background) >= minimum) return color;
   const [lightness, a, b] = labOf(linearOf(color));
   const [chroma, hue] = [Math.hypot(a, b), Math.atan2(b, a)];
-  const darker = labOf(linearOf(background))[0] > 0.6;
+  // Toward whichever of black and white contrasts more with the background: the only side where
+  // the minimum can be reached, or where it comes closest.
+  const darker = contrast(background, "#000000") >= contrast(background, "#ffffff");
   // Bisect between the color and black or white for the least move that reads.
   let [near, far] = [lightness, darker ? 0 : 1];
   for (let i = 0; i < 30; i++) {

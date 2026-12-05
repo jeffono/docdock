@@ -651,7 +651,7 @@ onMount(() => {
         <legend>{t("palette.title")}</legend>
         <p class="hint">{t("palette.hint")}</p>
         <!-- The default hues come from the schemes' tokens: read again when they change. -->
-        {#key `${noteText?.lightScheme?.name}|${noteText?.darkScheme?.name}`}
+        {#key `${noteText?.lightScheme?.colors.join()}|${noteText?.darkScheme?.colors.join()}`}
           <PaletteEditor palette={noteText?.palette ?? null} disabled={!noteText} onchange={savePalette} />
         {/key}
         <label class="html-colors"><input type="checkbox" checked={noteText?.htmlColors ?? false} disabled={busy || !noteText} onchange={(event) => { const htmlColors = event.currentTarget.checked; event.currentTarget.checked = noteText?.htmlColors ?? false; void setNoteText({ htmlColors }); }} />{t("palette.html")}</label>

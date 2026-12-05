@@ -45,12 +45,16 @@ onMount(() => {
 });
 
 /** Imported schemes first; the catalog's of the theme's kind, by its stated variant. */
+const same = (a: Scheme, b: Scheme) => a.name === b.name && a.colors.join() === b.colors.join();
 const offered = (forDark: boolean) => [
   ...imported.filter((scheme) => isDark(scheme) === forDark),
-  ...catalog.filter(
-    (scheme) =>
-      (scheme.variant ?? (isDark(scheme) ? "dark" : "light")) === (forDark ? "dark" : "light"),
-  ),
+  // A catalog scheme imported again as is shows once, as imported.
+  ...catalog
+    .filter((scheme) => !imported.some((other) => same(other, scheme)))
+    .filter(
+      (scheme) =>
+        (scheme.variant ?? (isDark(scheme) ? "dark" : "light")) === (forDark ? "dark" : "light"),
+    ),
 ];
 const lightSchemes = $derived(offered(false));
 const darkSchemes = $derived(offered(true));
