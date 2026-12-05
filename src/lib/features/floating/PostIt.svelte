@@ -162,6 +162,8 @@ function apply(update: FloatUpdate) {
   if (update.clickThrough !== clickThrough) hovered = false;
   clickThrough = update.clickThrough;
   revealed = update.revealed;
+  // A section shown while collapsed scrolls to it once the text shows.
+  if (collapsed && !update.collapsed) requestAnimationFrame(scrollToSection);
   collapsed = update.collapsed;
   if (update.parked !== parked) {
     parked = update.parked;
@@ -221,6 +223,8 @@ function dispatch(event: EditEvent) {
   const next = step(edit, event);
   edit = next.state;
   for (const effect of next.effects) run(effect);
+  // Retargeted while not reading, as during a refused edit: the reading view catches up.
+  if (edit.mode === "read" && shown === null && path && !gone) void read();
 }
 
 /** Rust's calls, in the order decided: "Open in panel" waits for the edit to end. */
@@ -245,11 +249,11 @@ function run(effect: Effect) {
       void flush();
       break;
     case "unmount":
+      // Back to reading at the section, however editing ended.
+      toSection = true;
       unmount();
       break;
     case "end":
-      // Back to reading at the section.
-      toSection = true;
       call(() => floatEndEdit(effect.handOff ?? false));
       break;
     case "answer":
@@ -498,34 +502,35 @@ async function read() {
     return;
   }
   const snapshot = { ...note, path: at };
+  const showing = section;
   const [fragment, stored] = await Promise.all([
     renderNote(note.text, at, {
       task: (offset) => void saveTask(snapshot, offset),
       fences: true,
     }),
     // Folds are derived: an unreadable store folds nothing.
-    floatFolds().catch(() => null),
+    floatFolds(showing).catch(() => null),
   ]);
-  if (current !== reads) return;
+  // Retargeted meanwhile: the read the new section started counts.
+  if (current !== reads || showing !== section) return;
   const normalized = normalize(note.text);
   noteSections = sections(normalized);
-  const showing = section;
   if (showing && !noteSections.some((s) => s.key === showing)) {
     // Renamed or deleted: the whole note, with its own folds once Rust forgets the section.
     sectionNotice = t("section.gone");
     folds = new Set();
-    void floatForgetSection().catch(() => {});
+    void floatForgetSection(showing).catch(() => {});
   } else if (stored) {
     accordion = stored.autoCollapse;
     if (showing && stored.keys === null) {
       // Opened on the section just now: it alone is open.
       folds = focusOn(noteSections, showing);
-      void floatSetFolds([...folds]).catch(() => {});
+      void floatSetFolds(showing, [...folds]).catch(() => {});
     } else {
       const keys = stored.keys ?? [];
       const live = new Set(liveKeys(normalized, keys));
       folds = live;
-      if (live.size !== keys.length) void floatSetFolds([...live]).catch(() => {});
+      if (live.size !== keys.length) void floatSetFolds(showing, [...live]).catch(() => {});
     }
   }
   if (snapshot.version !== shown?.version) taskNotice = "";
@@ -533,15 +538,20 @@ async function read() {
   for (const element of fragment.querySelectorAll<HTMLElement>("a, button")) element.tabIndex = -1;
   replaceReading(body, fragment);
   markFolds(body, noteSections, folds, foldLabels());
-  if (toSection && showing) {
-    const heading = headingOf(body, showing);
-    if (heading)
-      scroller.scrollTop +=
-        heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-  }
-  toSection = false;
+  scrollToSection();
   measureRail();
   markReady();
+}
+
+/** Brings the section's heading to the top once the text shows: not while collapsed or editing. */
+function scrollToSection() {
+  if (!toSection || !section) return;
+  if (scroller.hidden || !scroller.clientHeight) return;
+  toSection = false;
+  const heading = headingOf(body, section);
+  if (heading)
+    scroller.scrollTop +=
+      heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 }
 
 const foldLabels = () => ({ fold: t("section.fold"), unfold: t("section.unfold") });
@@ -550,7 +560,7 @@ function setFolds(keys: ReadonlySet<string>) {
   folds = keys;
   markFolds(body, noteSections, keys, foldLabels());
   measureRail();
-  void floatSetFolds([...keys]).catch(() => {});
+  void floatSetFolds(section, [...keys]).catch(() => {});
 }
 /** A chevron folds its section; Alt folds the others at its level. */
 function foldToggle(event: MouseEvent) {
@@ -567,6 +577,8 @@ function foldToggle(event: MouseEvent) {
 /** The rail shows for notes with three headings or more that overflow the post-it. */
 function measureRail() {
   overflows = noteSections.length >= 3 && scroller.scrollHeight > scroller.clientHeight + 1;
+  // Through the CSSOM: the CSP forbids style attributes.
+  sheet.style.setProperty("--rail-right", `${scroller.offsetWidth - scroller.clientWidth}px`);
   currentSection = currentHeading(body, scroller.getBoundingClientRect().top + 1);
 }
 function jump(section: Section) {
@@ -995,7 +1007,7 @@ onMount(() => {
               initial: folds,
               onchange: (keys) => {
                 folds = keys;
-                void floatSetFolds([...keys]).catch(() => {});
+                void floatSetFolds(section, [...keys]).catch(() => {});
               },
               accordion: () => accordion,
             }}
@@ -1112,7 +1124,7 @@ onMount(() => {
 
   /* Room for the navigation rail at the right edge. */
   .scroller.railed {
-    padding-right: calc(var(--space-4) + var(--space-2));
+    padding-right: calc(var(--space-4) + var(--space-3));
   }
 
   .scroller[hidden],

@@ -104,10 +104,13 @@ let {
 let railSections = $state<Section[]>([]);
 let railCurrent = $state<string>();
 let railShown = $state(false);
+let core = $state<HTMLElement>();
 function measureRail(editor: EditorView) {
   const list = docSections(editor.state);
   const scroller = editor.scrollDOM;
   railShown = list.length >= 3 && scroller.scrollHeight > scroller.clientHeight + 1;
+  // Through the CSSOM: the CSP forbids style attributes.
+  core?.style.setProperty("--rail-right", `${scroller.offsetWidth - scroller.clientWidth}px`);
   railSections = list;
   const top = scroller.getBoundingClientRect().top - editor.documentTop + 1;
   railCurrent = sectionAt(list, editor.lineBlockAtHeight(Math.max(0, top)).from)?.key;
@@ -480,7 +483,7 @@ onMount(() => {
 });
 </script>
 
-<div class="editor-core" class:fill class:railed={railShown}>
+<div class="editor-core" class:fill class:railed={railShown} bind:this={core}>
   <div
     class="surface"
     class:fill
@@ -519,7 +522,7 @@ onMount(() => {
 
 /* Room for the navigation rail at the right edge. */
 .editor-core.railed {
-  --editor-pad-right: calc(var(--space-4) + var(--space-2));
+  --editor-pad-right: calc(var(--space-4) + var(--space-3));
 }
 
 .surface.fill {

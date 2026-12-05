@@ -989,9 +989,13 @@ pub struct FloatFolds {
 }
 /// The post-it's folded headings and whether opening one folds its siblings.
 #[tauri::command(async)]
-pub fn float_folds(app: AppHandle, window: tauri::WebviewWindow) -> Result<FloatFolds, Error> {
+pub fn float_folds(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    section: Option<String>,
+) -> Result<FloatFolds, Error> {
     Ok(FloatFolds {
-        keys: crate::floating::folds(&app, window.label())?,
+        keys: crate::floating::folds(&app, window.label(), section.as_deref())?,
         auto_collapse: crate::notes::auto_collapse_sections(&app)?,
     })
 }
@@ -999,13 +1003,14 @@ pub fn float_folds(app: AppHandle, window: tauri::WebviewWindow) -> Result<Float
 pub fn float_set_folds(
     app: AppHandle,
     window: tauri::WebviewWindow,
+    section: Option<String>,
     keys: Vec<String>,
 ) -> Result<(), Error> {
-    crate::floating::set_folds(&app, window.label(), keys)
+    crate::floating::set_folds(&app, window.label(), section.as_deref(), keys)
 }
 #[tauri::command(async)]
-pub fn float_forget_section(window: tauri::WebviewWindow) -> Result<(), Error> {
-    crate::floating::forget_section(window.label())
+pub fn float_forget_section(window: tauri::WebviewWindow, section: String) -> Result<(), Error> {
+    crate::floating::forget_section(window.label(), &section)
 }
 #[tauri::command(async)]
 pub fn notes_auto_collapse_sections(app: AppHandle) -> Result<bool, Error> {

@@ -78,10 +78,11 @@ function calm() {
 </nav>
 
 <style>
+  /* Clear of the view's scrollbar, which `--rail-right` measures. */
   .rail {
     position: absolute;
     top: 50%;
-    right: 0;
+    right: calc(var(--rail-right, 0px) + var(--space-1));
     display: flex;
     max-height: calc(100% - 2 * var(--space-3));
     flex-direction: column;

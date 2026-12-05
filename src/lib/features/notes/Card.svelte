@@ -97,7 +97,7 @@ let {
   onheaddown?: (event: PointerEvent, cardElement: HTMLElement) => void;
   /** Opens the section `key` as a post-it, or shows it in the note's open one. */
   onsectionfloat: (key: string) => void;
-  /** A press on a heading of the expanded card, which may drag its section out of the panel. */
+  /** Alt+press on a heading of the expanded card, which drags its section out of the panel. */
   onsectiondown: (event: PointerEvent, key: string, from: HTMLElement) => void;
   /** The images and notes floating windows show, as `normalizePath` gives them. */
   floating: ReadonlySet<string>;
@@ -384,11 +384,14 @@ function showSectionMenu(event: MouseEvent | KeyboardEvent, heading: HTMLElement
       : { x: box.left, y: box.bottom };
   sectionMenu?.show({ at, from: heading });
 }
+/** Alt+drag on a heading takes its section out of the panel, as Alt+drag moves a post-it. */
 function headingDown(event: PointerEvent) {
-  if (event.button !== 0 || event.altKey) return;
-  const heading = sectionHeading(event.target);
-  const key = heading?.dataset.section;
-  if (heading && key) onsectiondown(event, key, heading);
+  if (event.button !== 0 || !event.altKey || !cardEl) return;
+  const key = sectionHeading(event.target)?.dataset.section;
+  if (!key) return;
+  // No text selection, and the card holds the capture: a re-render may replace the heading.
+  event.preventDefault();
+  onsectiondown(event, key, cardEl);
 }
 /** A double click on the text edits it; its first click already expanded a preview. */
 function bodyDoubleClick(event: MouseEvent) {

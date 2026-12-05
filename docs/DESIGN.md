@@ -716,7 +716,7 @@ writing history to disk.
   nearest, which also grows to 3 px in `--color-muted`; at once a speech bubble (`--color-surface`,
   1 px `--color-line` border, `--radius-sm`) names its heading, centered on that line with its
   tail pointing to it. A click opens that section and its parents and scrolls to it. The text keeps
-  room for the rail.
+  room for the rail, which keeps `--space-1` clear of the scrollbar.
 - **Current heading:** the panel's expanded card scrolls inside the list, so instead of the rail,
   lines stuck under the card's header name the sections of the text in sight, outermost first, one
   row each indented by depth with no rule between them (`--font-size-sm`, semibold, parents in
@@ -804,8 +804,9 @@ writing history to disk.
   locked vault, or another folder chosen, closes them at once, without forgetting them; a window
   whose image was deleted is forgotten.
 - **A section in a post-it:** in the expanded card's reading view, a heading's context menu has
-  "Open section as floating window", and dragging a heading out of the panel opens the section at
-  the cursor, the ghost showing that section alone; inside the panel the press still selects text.
+  "Open section as floating window", and Alt+dragging a heading out of the panel (as Alt+drag moves
+  a post-it; a plain drag still selects text) opens the section at the cursor, the ghost showing
+  that section alone.
   A note keeps one post-it: an open one shows the section instead (moved there when dragged). The
   post-it opens scrolled to the heading with the section, its parents and its own sections open and
   every other section folded; the rail reaches the rest. Its folds are its own, kept with the

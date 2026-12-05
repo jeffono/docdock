@@ -821,11 +821,16 @@ export const floatSaveNote = (content: string, base: string, lease: number, recr
 export const floatSaveTask = (path: string, base: string, offset: number) =>
   invoke<SaveResult>("float_save_task", { path, base, offset });
 export const floatFocusTask = (take: boolean) => invoke<boolean>("float_focus_task", { take });
-/** The post-it note's folded section keys and the auto-collapse preference. */
-export const floatFolds = () =>
-  invoke<{ keys: string[] | null; autoCollapse: boolean }>("float_folds");
-export const floatSetFolds = (keys: string[]) => invoke<void>("float_set_folds", { keys });
-export const floatForgetSection = () => invoke<void>("float_forget_section");
+/**
+ * The post-it note's folded section keys and the auto-collapse preference. `section` is the one
+ * the post-it shows (null for the whole note); Rust refuses it once the window shows another.
+ */
+export const floatFolds = (section: string | null) =>
+  invoke<{ keys: string[] | null; autoCollapse: boolean }>("float_folds", { section });
+export const floatSetFolds = (section: string | null, keys: string[]) =>
+  invoke<void>("float_set_folds", { section, keys });
+export const floatForgetSection = (section: string) =>
+  invoke<void>("float_forget_section", { section });
 /**
  * The post-it stops editing and gives focus back to the window that had it, unless `handOff`: the
  * panel takes the note next. A parked post-it then closes, keeping its place for when its folder

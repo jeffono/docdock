@@ -2265,7 +2265,7 @@ let press: {
   startY: number;
   card?: Card;
   target: string;
-  /** A heading's section, dragged out of the panel; inside it the press selects text. */
+  /** A heading's section, Alt+dragged out of the panel. */
   section?: string;
   captureEl: HTMLElement;
   active: boolean;
@@ -2366,11 +2366,6 @@ function movePointerDrag(event: PointerEvent) {
     if (Math.hypot(event.clientX - press.startX, event.clientY - press.startY) < DRAG_START) {
       return;
     }
-    // A heading drags only once it leaves the panel; until then the press selects text.
-    if (press.section !== undefined) {
-      if (!isOutsideViewport(event.clientX, event.clientY)) return;
-      getSelection()?.removeAllRanges();
-    }
     press.active = true;
     suppressClick = true;
     try {
@@ -2380,7 +2375,8 @@ function movePointerDrag(event: PointerEvent) {
     if ((press.card?.pinned || !press.card) && press.section === undefined) {
       beginPinReorder(press.target);
     }
-    if (press.card && !press.card.pinned && !press.card.url) {
+    // A pinned card's header reorders, but its headings' sections float like any other.
+    if (press.card && (!press.card.pinned || press.section !== undefined) && !press.card.url) {
       startFloatDrag(press.target);
     }
   }
