@@ -48,3 +48,9 @@ test("a frontmatter title is found in its value, not in its key", () => {
   const text = "---\ntitle: it works\n---\nBody";
   expect(offsetOf(text, "it")).toBe(text.indexOf("it works"));
 });
+
+// Catches a word after a color span mapping into the span's `{.red}` attributes.
+test("a word after a color span is found after its attributes", () => {
+  const text = "[x]{.red}red";
+  expect(offsetOf(text, "red")).toBe(text.lastIndexOf("red"));
+});

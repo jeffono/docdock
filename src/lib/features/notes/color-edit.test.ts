@@ -63,6 +63,12 @@ describe("colorEdit", () => {
     });
   });
 
+  // Catches "Remove color" leaving the background tag Obsidian nests around a text color.
+  it("removes every HTML tag that colors the same text", () => {
+    const html = 'a <mark style="background:#ff0"><span style="color:#f00">|word|</span></mark> b';
+    expect(apply(html, { text: null, background: null })?.out).toBe("a word b");
+  });
+
   // Catches an HTML span read from Obsidian being rewritten in the other form.
   it("keeps an HTML span in its own form", () => {
     const html = 'a <span style="color:#ff0000">|word|</span> b';

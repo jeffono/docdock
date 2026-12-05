@@ -59,14 +59,22 @@ export function colorEdit(
   change: ColorChange,
   options: Options,
 ): ColorEdit | null {
-  const span = spanAt(tree, from, to);
-  if (span) {
-    const html = span.name === "HtmlColor";
-    const [open, close] = span.getChildren(html ? "HtmlColorMark" : "ColorMark");
+  const inner = spanAt(tree, from, to);
+  if (inner) {
+    const html = inner.name === "HtmlColor";
+    const [open, close] = inner.getChildren(html ? "HtmlColorMark" : "ColorMark");
     const text = doc.slice(open.to, close.from);
-    const colors = html
-      ? (htmlColor(doc.slice(span.from, span.to))?.colors ?? {})
-      : (spanAttributes(doc.slice(close.from + 1, span.to))?.colors ?? {});
+    let span = inner;
+    let colors = html
+      ? (htmlColor(doc.slice(inner.from, inner.to))?.colors ?? {})
+      : (spanAttributes(doc.slice(close.from + 1, inner.to))?.colors ?? {});
+    // Obsidian nests a tag per color: tags wrapping exactly this one color the same text.
+    for (let outer = span.parent; html && outer?.name === "HtmlColor"; outer = outer.parent) {
+      const [outerOpen, outerClose] = outer.getChildren("HtmlColorMark");
+      if (outerOpen?.to !== span.from || outerClose?.from !== span.to) break;
+      colors = { ...htmlColor(doc.slice(outer.from, outer.to))?.colors, ...colors };
+      span = outer;
+    }
     const next = merged(colors, change);
     const written = write(text, next, html, options);
     if (written === null || written.insert === doc.slice(span.from, span.to)) return null;

@@ -492,7 +492,7 @@ class Renderer {
   }
 
   /** Inline content of `parent` between `from` and `to`; syntax marks are dropped. */
-  inline(parent: SyntaxNode, from: number, to: number): Content[] {
+  inline(parent: SyntaxNode, from: number, to: number, trim = true): Content[] {
     const out: Content[] = [];
     let pos = from;
     const text = (end: number) => {
@@ -510,9 +510,9 @@ class Renderer {
     }
     text(to);
     // Leading and trailing whitespace of a block is not content.
-    if (typeof out[0] === "string") out[0] = out[0].trimStart();
+    if (trim && typeof out[0] === "string") out[0] = out[0].trimStart();
     const last = out.length - 1;
-    if (typeof out[last] === "string") out[last] = (out[last] as string).trimEnd();
+    if (trim && typeof out[last] === "string") out[last] = (out[last] as string).trimEnd();
     return out.filter((item) => item !== "");
   }
 
@@ -544,10 +544,13 @@ class Renderer {
           node.name === "ColorSpan"
             ? spanAttributes(this.slice(marks[1].from + 1, node.to))?.colors
             : htmlColor(this.slice(node.from, node.to))?.colors;
-        const label = this.inline(node, marks[0].to, marks[1].from);
+        // Spaces inside a span are its text, not a block's edges.
+        const label = this.inline(node, marks[0].to, marks[1].from, false);
         const classes = colors ? colorClass(colors) : "";
+        // The source it covers runs to the end of `]{…}` or the closing tag, so text after it
+        // never maps into the attributes.
         return classes
-          ? [this.at(el("span", { class: classes }, label), marks[0].to, marks[1].from)]
+          ? [this.at(el("span", { class: classes }, label), marks[0].to, node.to)]
           : label;
       }
       case "InlineMath":

@@ -50,6 +50,18 @@ describe("color spans", () => {
     expect(closingBracket("[a \\] `]` b]{.red}")).toBe(11);
   });
 
+  // Catches a shorter backtick run inside a longer one closing the code span early.
+  it("closes code spans only with a run of the same length", () => {
+    const text = "[a `foo``` ]{.red} bar` end]{.blue}";
+    expect(spans(text)).toEqual([`ColorSpan:${text}`]);
+  });
+
+  // Catches a bracket in an inner link's destination unbalancing the span.
+  it("skips an inner link's destination", () => {
+    const text = "[a [link](https://x.test/[) b]{.red}";
+    expect(spans(text)).toEqual([`ColorSpan:${text}`]);
+  });
+
   it("leaves a link and a plain bracket alone", () => {
     expect(spans("[link](https://x.test) and [text] {.red}")).toEqual([]);
   });
@@ -81,5 +93,19 @@ describe("Obsidian HTML colors", () => {
     expect(htmlColor('<span style="color:#f00; font-size:40px">x</span>')).toBeNull();
     expect(htmlColor('<span class="x" style="color:#f00">x</span>')).toBeNull();
     expect(htmlColor('<span style="color:#f00">never closed')).toBeNull();
+  });
+});
+
+describe("rendering color spans", () => {
+  // Catches spaces at a span's edges being trimmed as if they were a paragraph's.
+  it("keeps the spaces inside a span", async () => {
+    const { noteModel } = await import("./render");
+    const text = (items: unknown[]): string =>
+      items
+        .map((item) =>
+          typeof item === "string" ? item : text((item as { children?: unknown[] }).children ?? []),
+        )
+        .join("");
+    expect(text(noteModel("[hello ]{.red}world", null))).toBe("hello world");
   });
 });

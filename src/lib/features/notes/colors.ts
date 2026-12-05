@@ -122,15 +122,41 @@ export function closingBracket(text: string): number {
   for (let at = 0; at < end; at++) {
     const char = text[at];
     if (char === "\\") at++;
-    else if (char === "`") {
-      const run = /^`+/.exec(text.slice(at))?.[0] ?? "`";
-      const close = text.indexOf(run, at + run.length);
-      if (close < 0) at += run.length - 1;
-      else at = close + run.length - 1;
-    } else if (char === "[") depth++;
-    else if (char === "]" && --depth === 0) return at;
+    else if (char === "`") at = codeEnd(text, at, end);
+    else if (char === "[") depth++;
+    else if (char === "]") {
+      if (--depth === 0) return at;
+      // An inner link's destination and title may hold brackets of their own.
+      if (text[at + 1] === "(") at = destinationEnd(text, at + 1, end);
+    }
   }
   return -1;
+}
+
+/** The last backtick of the code span opening at `at`, closed by a run of the same length only. */
+function codeEnd(text: string, at: number, end: number): number {
+  const length = /^`+/.exec(text.slice(at, end))?.[0].length ?? 1;
+  for (let next = at + length; next < end; next++) {
+    if (text[next] !== "`") continue;
+    const run = /^`+/.exec(text.slice(next, end))?.[0].length ?? 1;
+    if (run === length) return next + run - 1;
+    next += run - 1;
+  }
+  // Unclosed: the backticks are plain text.
+  return at + length - 1;
+}
+
+/** The `)` that closes the link destination whose `(` is at `at`, or `at` when there is none. */
+function destinationEnd(text: string, at: number, end: number): number {
+  let depth = 0;
+  for (let next = at; next < end; next++) {
+    const char = text[next];
+    if (char === "\\") next++;
+    else if (char === "\n") return at;
+    else if (char === "(") depth++;
+    else if (char === ")" && --depth === 0) return next;
+  }
+  return at;
 }
 
 /** The `{…}` that gives a span `colors`, or "" for none. */
