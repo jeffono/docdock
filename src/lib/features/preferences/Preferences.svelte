@@ -24,6 +24,7 @@ import {
   onNotesChanged,
   onNoteText,
   onUpdateState,
+  type PaletteColor,
   type PanelFocus,
   panelResize,
   panelSetSide,
@@ -308,6 +309,21 @@ function setNoteText(change: Partial<NoteTextStyle>) {
   return action(async () => {
     noteText = await appSetNoteText(next);
   }).finally(resetTextSize);
+}
+/**
+ * Saves the palette without disabling the section, which would close a color picker still open
+ * while its color is saved as it changes.
+ */
+function savePalette(palette: PaletteColor[] | null) {
+  if (!noteText) return;
+  appSetNoteText({ ...noteText, palette }).then(
+    (text) => {
+      noteText = text;
+    },
+    (e) => {
+      error = errorText(e);
+    },
+  );
 }
 /** A failed choice leaves the size as it was; the clicked radio must not stay checked. */
 function resetTextSize() {
@@ -620,10 +636,10 @@ onMount(() => {
         </div>
         <Button variant="neutral" disabled={busy || !noteText || (noteText.font === null && noteText.mono === null && noteText.size === "default")} onclick={() => setNoteText({ font: null, mono: null, size: "default" })}>{t("preferences.noteTextReset")}</Button>
       </fieldset>
-      <fieldset disabled={busy || !noteText}>
+      <fieldset disabled={!noteText}>
         <legend>{t("palette.title")}</legend>
         <p class="hint">{t("palette.hint")}</p>
-        <PaletteEditor palette={noteText?.palette ?? null} disabled={busy || !noteText} onchange={(palette) => setNoteText({ palette })} />
+        <PaletteEditor palette={noteText?.palette ?? null} disabled={!noteText} onchange={savePalette} />
         <label class="html-colors"><input type="checkbox" checked={noteText?.htmlColors ?? false} disabled={busy || !noteText} onchange={(event) => { const htmlColors = event.currentTarget.checked; event.currentTarget.checked = noteText?.htmlColors ?? false; void setNoteText({ htmlColors }); }} />{t("palette.html")}</label>
       </fieldset>
       <div class="setting">

@@ -72,9 +72,18 @@ function rename(index: number, input: HTMLInputElement) {
   save(colors.map((color, i) => (i === index ? { ...color, name } : color)));
 }
 
-function recolor(index: number, theme: "light" | "dark", value: string) {
-  save(
-    colors.map((color, i) => (i === index ? { ...color, [theme]: value.toLowerCase() } : color)),
+let pending: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Saves a color as it changes, not only once its picker closes: the system picker takes the focus,
+ * and the panel may hide before a final `change` arrives.
+ */
+function recolor(index: number, theme: "light" | "dark", value: string, delay = 0) {
+  clearTimeout(pending);
+  pending = setTimeout(() => save(changed(index, theme, value)), delay);
+}
+function changed(index: number, theme: "light" | "dark", value: string) {
+  return colors.map((color, i) =>
+    i === index ? { ...color, [theme]: value.toLowerCase() } : color,
   );
 }
 
@@ -92,8 +101,8 @@ function add() {
     <li>
       <span class="sample note-color-{color.name}" aria-hidden="true">Aa</span>
       <TextField value={color.name} aria-label={t("palette.name")} aria-invalid={refused?.index === index} spellcheck="false" autocomplete="off" {disabled} onchange={(event) => rename(index, event.currentTarget)} />
-      <input type="color" value={color.light} aria-label={t("palette.light", { name: color.name })} title={t("palette.light", { name: color.name })} {disabled} onchange={(event) => recolor(index, "light", event.currentTarget.value)} />
-      <input type="color" value={color.dark} aria-label={t("palette.dark", { name: color.name })} title={t("palette.dark", { name: color.name })} {disabled} onchange={(event) => recolor(index, "dark", event.currentTarget.value)} />
+      <input type="color" value={color.light} aria-label={t("palette.light", { name: color.name })} title={t("palette.light", { name: color.name })} {disabled} oninput={(event) => recolor(index, "light", event.currentTarget.value, 150)} onchange={(event) => recolor(index, "light", event.currentTarget.value)} />
+      <input type="color" value={color.dark} aria-label={t("palette.dark", { name: color.name })} title={t("palette.dark", { name: color.name })} {disabled} oninput={(event) => recolor(index, "dark", event.currentTarget.value, 150)} onchange={(event) => recolor(index, "dark", event.currentTarget.value)} />
       <IconButton quiet icon="trash" label={t("palette.remove", { name: color.name })} disabled={disabled || colors.length === 1} onclick={() => save(colors.filter((_, i) => i !== index))} />
       {#if refused?.index === index}<p class="problem" role="alert">{refused.message}</p>{/if}
       {#if poor(color)}<p class="warning"><Icon name="alert" />{t("palette.contrast")}</p>{/if}
