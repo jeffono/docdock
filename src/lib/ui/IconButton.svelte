@@ -30,7 +30,7 @@ let {
 </script>
 
 <button class:quiet class:accent aria-label={label} title={label} aria-pressed={pressed} aria-expanded={expanded} {tabindex} {disabled} {onclick}>
-  <Icon name={icon} filled={["bookmark", "pin", "clickThrough", "pictureInPicture"].includes(icon) && pressed === true} />
+  <Icon name={icon} filled={["bookmark", "pin", "clickThrough", "pictureInPicture", "pencil"].includes(icon) && pressed === true} />
 </button>
 
 <style>

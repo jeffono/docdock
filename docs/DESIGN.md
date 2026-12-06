@@ -228,8 +228,8 @@ notes differ only in section and starting state.
   pinned, distinct from the panel's thumbtack), then the pencil when expanded, and the globe "Open
   page" for a note with an http(s) `url:`. `--space-1` gaps, `--size-control` targets, muted icons
   without border or background; hover changes only foreground contrast. They show on hover, selection
-  and keyboard focus, and always while editing, with the pencil in accent. On hover, focus or
-  selection the inset row box appears, the title slides right and metadata slides left, while actions
+  and keyboard focus, and always while editing, with the pencil filled and in accent. On hover,
+  focus or selection the inset row box appears, the title slides right and metadata slides left, while actions
   fade in, using only transform and opacity over `--duration`; ellipsis survives in both states.
   Hovering a date shows the full local date and time.
 - **Order:** a muted, borderless text button at the right of the Notes header shows Name, Date
@@ -326,6 +326,8 @@ notes differ only in section and starting state.
 - **Editing:** the pencil, Ctrl+E on the selected card or a double click on its text (which selects
   the clicked word, kept where it was on screen). One card edits at a time and shows its own save
   status, conflict and errors. If the search would hide it, it stays at the top until editing ends.
+  The header keeps a filled accent pencil, matching the post-it editor, labeled "End editing
+  (Esc / Ctrl+E)"; clicking it saves and returns to reading through the same save guard.
   Closing the card, expanding another, typing in the search or hiding the panel first leave editing,
   which saves; on a conflict or error nothing else happens until it is resolved.
 - **Renaming:** while editing, the title is a borderless field; focused, the line under the header
@@ -874,11 +876,14 @@ writing history to disk.
   where it was double-clicked (the pencil starts at the top): the window takes focus and the editor
   (live formatting, without spelling or note statistics) replaces the rendered note; a note edited
   elsewhere moves here once saved there, and a refusal shows "This note can't be edited right
-  now." briefly. While editing, the controls stay visible with a quiet "Saving…" / "Saved" before
-  them, the pencil and "Let clicks through" hide, and only the title bar moves the window. A
+  now." briefly. While editing, a filled accent pencil and Close stay visible without hover, with a
+  quiet "Saving…" / "Saved" before them; the remaining controls appear on title-bar hover and
+  "Let clicks through" hides. The pencil matches the panel editor and is labeled "End editing
+  (Esc / Ctrl+E)". Only the title bar moves the window. A
   collapsed post-it expands to edit and stays expanded until reading again: the chevron is disabled
-  and a bar double-click does nothing meanwhile. Esc or Ctrl+E saves and returns to reading, giving
-  focus back to the previous app; losing focus only saves. Close, and a close from outside, save
+  and a bar double-click does nothing meanwhile. Clicking the active pencil, or pressing Esc or
+  Ctrl+E, saves and returns to reading, giving focus back to the previous app; losing focus only
+  saves. Close, and a close from outside, save
   first and stay open if that fails. "Open in panel" saves, leaves and opens the note expanded in
   the panel's editor. A save that finds the note changed shows "Changed elsewhere." with Reload and
   Keep mine above the editor, keeping the text and staying open until the choice succeeds; a
