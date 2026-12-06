@@ -88,7 +88,11 @@ impl CheckState {
     fn begin(&mut self) -> bool {
         if matches!(
             self.phase,
-            Phase::Disabled | Phase::Checking | Phase::Downloading | Phase::Ready
+            Phase::Disabled
+                | Phase::Checking
+                | Phase::Downloading
+                | Phase::Ready
+                | Phase::InstallFailed
         ) {
             return false;
         }
@@ -144,7 +148,8 @@ fn ready_label(locale: Locale) -> &'static str {
 
 fn menu_state(phase: Phase, locale: Locale, version: &str) -> (String, bool) {
     let label = match (phase, locale) {
-        (Phase::Ready, _) => ready_label(locale).to_owned(),
+        // A failed install keeps the verified download: restarting retries it.
+        (Phase::Ready | Phase::InstallFailed, _) => ready_label(locale).to_owned(),
         (Phase::Disabled | Phase::UpToDate, Locale::En) => format!("Up to date: version {version}"),
         (Phase::Disabled | Phase::UpToDate, Locale::PtBr) => {
             format!("Atualizado: versão {version}")
@@ -266,7 +271,7 @@ fn publish(app: &AppHandle, check: CheckState) {
 
 pub fn menu_clicked(app: &AppHandle) {
     let phase = locked(app).check.phase;
-    if phase == Phase::Ready {
+    if matches!(phase, Phase::Ready | Phase::InstallFailed) {
         request_exit(app, true);
     } else {
         begin_check(app);
@@ -389,10 +394,10 @@ pub async fn exit_ready(app: AppHandle, id: u64, saved: bool) {
         eprintln!("[updater] install failed: {error}");
         let message = match *app.state::<Locale>() {
             Locale::En => {
-                "The update could not be installed. Check for updates from the tray or try restarting again from Preferences."
+                "The update could not be installed. Try restarting again from the tray or Preferences."
             }
             Locale::PtBr => {
-                "Não foi possível instalar a atualização. Busque atualizações pela bandeja ou tente reiniciar de novo pelas Preferências."
+                "Não foi possível instalar a atualização. Tente reiniciar de novo pela bandeja ou pelas Preferências."
             }
         };
         // It follows the user's own restart, so a native message is expected; its own thread
@@ -421,15 +426,17 @@ mod tests {
     use crate::i18n::Locale;
 
     #[test]
-    fn only_a_downloaded_update_offers_restart() {
-        assert_eq!(
-            menu_state(Phase::Ready, Locale::En, "1.2.3"),
-            ("Update available — restart".to_owned(), true)
-        );
-        assert_eq!(
-            menu_state(Phase::Ready, Locale::PtBr, "1.2.3"),
-            ("Atualização disponível — reiniciar".to_owned(), true)
-        );
+    fn a_downloaded_update_offers_restart_even_after_a_failed_install() {
+        for phase in [Phase::Ready, Phase::InstallFailed] {
+            assert_eq!(
+                menu_state(phase, Locale::En, "1.2.3"),
+                ("Update available — restart".to_owned(), true)
+            );
+            assert_eq!(
+                menu_state(phase, Locale::PtBr, "1.2.3"),
+                ("Atualização disponível — reiniciar".to_owned(), true)
+            );
+        }
     }
 
     #[test]
@@ -462,12 +469,7 @@ mod tests {
 
     #[test]
     fn unchecked_or_failed_updates_offer_a_check_instead_of_restart() {
-        for phase in [
-            Phase::NotChecked,
-            Phase::CheckFailed,
-            Phase::DownloadFailed,
-            Phase::InstallFailed,
-        ] {
+        for phase in [Phase::NotChecked, Phase::CheckFailed, Phase::DownloadFailed] {
             assert_eq!(
                 menu_state(phase, Locale::En, "1.2.3"),
                 ("Check for updates".to_owned(), true)
@@ -514,15 +516,14 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_install_allows_checking_again_from_the_tray() {
+    fn a_failed_install_does_not_redownload_the_verified_update() {
         let mut state = CheckState::new(true);
         state.begin();
         state.checked(true, Some(42));
         state.downloaded();
         state.install_failed();
+        assert!(!state.begin());
         assert_eq!(state.phase, Phase::InstallFailed);
-        assert!(state.begin());
-        assert_eq!(state.phase, Phase::Checking);
     }
 
     #[test]

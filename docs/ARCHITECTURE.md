@@ -325,8 +325,8 @@ instance exits.
 `updates.rs` checks at production startup, every six hours and on Windows resume; development builds
 disable updates. Triggers share one check or download, and Rust verifies the download and keeps it in
 memory. Each published state also updates the tray item's label and enabled state. Its action checks
-again unless a download is ready, when it requests a restart. An install failure allows a fresh check
-from the tray; Preferences can still retry installing the retained download. Quit and update share a
+again unless a download is ready, when it requests a restart; a failed install keeps the verified
+download and offers the restart again, never a fresh download. Quit and update share a
 native exit gate. An event asks the UI to freeze input and finish
 the panel note and Scratchpad edits through their save guards, then finish post-it edits through
 the Rust handshake. Exit requires a successful acknowledgement
