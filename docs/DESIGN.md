@@ -20,7 +20,8 @@ A neutral, compact system utility. Only the user changes the identity.
   primary action.
 - Light and dark themes follow Windows by default, with a System, Light or Dark choice in Preferences.
   Every new color starts in both themes, in `light-dark`. Fixed colors outside `tokens.css` fail
-  `check:fast`.
+  `check:fast`. A base16 scheme chosen in Preferences replaces the color tokens of its theme
+  ([0022](decisions/0022-base16-themes.md)); the identity stays the default.
 - Red only for errors. Amber (`--color-warning*`) only tints notices that need attention without being
   errors, such as Undo after a delete. A discreet green (`--color-success*`) only tints a notice that
   confirms an explicit action finished cleanly, such as adding missing dates. A light scrim (`--color-scrim`) dims the panel only behind a
@@ -1002,7 +1003,11 @@ tab label.
   `.cryptomator`) and Clear. Unlock opens it in its app, where Cryptomator handles authentication, including Windows
   Hello. A missing file shows a nearby error asking to choose it again. The folder returns without
   another action once unlocked.
-- **Appearance:** System, Light and Dark radio buttons, applied at once. Note text: a hint that it
+- **Appearance:** System, Light and Dark radio buttons, applied at once. "Color schemes": a hint,
+  then "Light theme" and "Dark theme" fields that filter the bundled base16 schemes of that kind
+  ("DocDock" first, each with a strip of its background, text and six accents), "Imported schemes"
+  with a remove button each when any, then "Import base16 scheme…" (an imported scheme takes the
+  theme it suits; a file that is not one shows a red line) and "Use DocDock's colors". Note text: a hint that it
   changes only notes (cards, post-its, the preview, the editor), "Text font" and "Code font" fields
   listing the default, the suggested families and the installed ones, each in its own font and
   filtered as typed, then "Text size" radio buttons (Small, Default, Large, Larger: 12, 13, 15 and

@@ -7,8 +7,10 @@
 // window reveals them; the image fades, never the controls. The theme follows the native window
 // theme Rust sets.
 import { onMount } from "svelte";
+import { applyNoteText } from "../../fonts";
 import { setLocale, t } from "../../i18n";
 import { type FloatUpdate, floatDrag, floatNatural, floatSetOpacity, floatZoom } from "../../ipc";
+import { applyColorScheme } from "../../theme.svelte";
 import { noteAssetUrl } from "../notes/asset-url";
 import FloatBar from "./FloatBar.svelte";
 import FloatEdges from "./FloatEdges.svelte";
@@ -42,9 +44,16 @@ const name = $derived(path?.slice(path.lastIndexOf("/") + 1) ?? "");
 
 /** The answer and the channel may arrive in either order: only a newer version counts. */
 let latest = -1;
+let appearanceStyle = "";
 function apply(update: FloatUpdate) {
   if (update.version <= latest) return;
   latest = update.version;
+  // Its frame and buttons follow the app's theme and schemes too.
+  applyColorScheme(update.theme);
+  if (JSON.stringify(update.noteText) !== appearanceStyle) {
+    appearanceStyle = JSON.stringify(update.noteText);
+    applyNoteText(update.noteText);
+  }
   path = update.path;
   // While the user is still changing it, the slider keeps the latest value they chose.
   if (!opacitySending.busy()) opacity = update.opacity;

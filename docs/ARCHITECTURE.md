@@ -86,12 +86,19 @@ flowchart LR
   colored text palette ([0021](decisions/0021-colored-text.md)) travels with it, validated in Rust
   as names and `#rrggbb` values; `color-sheet.ts` turns it into class rules in one constructed
   stylesheet that the document and each editor's shadow root adopt, since the CSP forbids style
-  attributes. Obsidian hex colors get a rule each, added as notes show them.
+  attributes. Obsidian hex colors get a rule each, added as notes show them. The base16 schemes
+  for each theme ([0022](decisions/0022-base16-themes.md)) travel with it too, kept whole and
+  validated in Rust; `themes/theme.ts` maps one onto the `--color-*` and `--palette-*` tokens,
+  moving text colors until they read (`color.ts`), and sets them on the root before the palette is
+  rebuilt. The catalog (`base16-schemes.json`, rebuilt by `scripts/base16.mjs`) loads with
+  Preferences only; imported schemes are a separate setting with their own commands.
 - **Language:** Rust reads the Windows display language once at startup (any Portuguese gives pt-BR,
   everything else English); the tray uses it and the UI receives it before mounting.
 - **Theme:** `system`, `light` or `dark`, read before mounting and applied as the root `color-scheme`,
   which tokens and the editor's shadow root inherit. Native windows receive it too, and Tauri forwards
-  Windows theme changes to WebView2, including pages' `prefers-color-scheme`.
+  Windows theme changes to WebView2, including pages' `prefers-color-scheme`. A window's forced theme
+  does not reach its page's `light-dark()`, so Rust caches the choice and sends it in post-its' and
+  the preview's updates, whose pages set `color-scheme` as the panel does.
 
 ## Panel
 

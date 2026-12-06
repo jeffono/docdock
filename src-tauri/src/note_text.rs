@@ -1,5 +1,5 @@
-//! The font and size of note text, chosen in Preferences: the panel, every post-it and the preview
-//! apply it to note text only. Kept in `settings.json` by `notes`; the last value read or set is
+//! The font and size of note text, its color palette and the app's base16 themes, chosen in
+//! Preferences: the panel, every post-it and the preview apply them. Kept in `settings.json` by `notes`; the last value read or set is
 //! cached here for the windows' updates, which have no `AppHandle` at hand.
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -23,6 +23,47 @@ pub struct PaletteColor {
     pub dark: String,
 }
 
+/// A base16 color scheme (decision 0022), kept whole: its name and `base00`–`base0F`.
+#[derive(Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
+pub struct Scheme {
+    pub name: String,
+    pub colors: Vec<String>,
+}
+
+/// The longest scheme name kept.
+const SCHEME_NAME_LIMIT: usize = 80;
+
+impl Scheme {
+    /// The same scheme with a trimmed name and lowercase values; `None` unless it has a name and
+    /// sixteen `#rrggbb` colors.
+    pub fn normalized(self) -> Option<Self> {
+        let name = self.name.trim().to_owned();
+        let valid = !name.is_empty()
+            && name.chars().count() <= SCHEME_NAME_LIMIT
+            && !name.chars().any(char::is_control)
+            && self.colors.len() == 16
+            && self.colors.iter().all(|color| valid_hex(color));
+        valid.then(|| Self {
+            name,
+            colors: self.colors.iter().map(|c| c.to_ascii_lowercase()).collect(),
+        })
+    }
+}
+
+/// The most imported schemes kept.
+const IMPORTED_LIMIT: usize = 64;
+
+/// The valid imported schemes, each name once, at most `IMPORTED_LIMIT`.
+pub fn imported(schemes: Vec<Scheme>) -> Vec<Scheme> {
+    let mut kept: Vec<Scheme> = Vec::new();
+    for scheme in schemes.into_iter().filter_map(Scheme::normalized) {
+        if kept.len() < IMPORTED_LIMIT && kept.iter().all(|other| other.name != scheme.name) {
+            kept.push(scheme);
+        }
+    }
+    kept
+}
+
 /// Font families by name, `None` for the identity's. The page builds the CSS stack from the name,
 /// so the settings file never holds CSS.
 #[derive(Default, Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
@@ -37,6 +78,11 @@ pub struct NoteText {
     /// New colors are written as Obsidian's HTML instead of `[text]{.name}`.
     #[serde(default)]
     pub html_colors: bool,
+    /// The base16 scheme for the light and for the dark theme; `None` keeps the identity's.
+    #[serde(default)]
+    pub light_scheme: Option<Scheme>,
+    #[serde(default)]
+    pub dark_scheme: Option<Scheme>,
 }
 
 /// The most palette colors kept.
@@ -97,6 +143,8 @@ impl NoteText {
             size: self.size,
             palette: self.palette.and_then(palette),
             html_colors: self.html_colors,
+            light_scheme: self.light_scheme.and_then(Scheme::normalized),
+            dark_scheme: self.dark_scheme.and_then(Scheme::normalized),
         }
     }
 }
@@ -165,6 +213,38 @@ mod tests {
                 light: "#cf222e".into(),
                 dark: "#ffffff".into()
             }])
+        );
+    }
+
+    // Catches a hand-edited scheme reaching the page's tokens as CSS.
+    #[test]
+    fn a_scheme_needs_a_name_and_sixteen_hex_colors() {
+        let scheme = |name: &str, color: &str| Scheme {
+            name: name.into(),
+            colors: vec![color.into(); 16],
+        };
+        assert_eq!(
+            scheme(" Gruvbox ", "#ABCDEF").normalized(),
+            Some(scheme("Gruvbox", "#abcdef"))
+        );
+        assert_eq!(scheme("x", "red;}").normalized(), None);
+        assert_eq!(scheme("", "#000000").normalized(), None);
+        let short = Scheme {
+            colors: vec!["#000000".into(); 15],
+            ..scheme("x", "#000000")
+        };
+        assert_eq!(short.normalized(), None);
+    }
+
+    #[test]
+    fn imported_schemes_keep_each_name_once() {
+        let scheme = |name: &str| Scheme {
+            name: name.into(),
+            colors: vec!["#000000".into(); 16],
+        };
+        assert_eq!(
+            imported(vec![scheme("a"), scheme("a "), scheme("b")]).len(),
+            2
         );
     }
 

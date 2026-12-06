@@ -34,6 +34,7 @@ import {
   floatSetOpacity,
   floatSetTextScale,
 } from "../../ipc";
+import { applyColorScheme } from "../../theme.svelte";
 import Button from "../../ui/Button.svelte";
 import Menu from "../../ui/Menu.svelte";
 import Notice from "../../ui/Notice.svelte";
@@ -137,6 +138,7 @@ let closeSeen = 0;
 function apply(update: FloatUpdate) {
   if (update.version <= latest) return;
   latest = update.version;
+  applyColorScheme(update.theme);
   const style = JSON.stringify(update.noteText);
   if (style !== noteStyle) {
     noteStyle = style;

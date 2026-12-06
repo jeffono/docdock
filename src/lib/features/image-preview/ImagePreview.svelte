@@ -6,6 +6,7 @@ import { onMount } from "svelte";
 import { applyNoteText } from "../../fonts";
 import { setLocale, t } from "../../i18n";
 import { type ImagePreviewUpdate, imagePreviewNote, imagePreviewState } from "../../ipc";
+import { applyColorScheme } from "../../theme.svelte";
 import { noteAssetUrl } from "../notes/asset-url";
 import { renderNote } from "../notes/render";
 import { sections } from "../notes/sections";
@@ -188,6 +189,7 @@ async function showPostIt(notePath: string, mine: number, key: string | null) {
 function apply(update: ImagePreviewUpdate) {
   if (update.version <= latest) return;
   latest = update.version;
+  applyColorScheme(update.theme);
   applyNoteText(update.noteText);
   side = update.side;
   arrowY = update.arrowY;

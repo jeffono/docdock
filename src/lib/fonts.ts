@@ -1,6 +1,7 @@
 // Font stacks: the tweak window's font picker and the note font choices in Preferences, which
 // note text then uses (`applyNoteText`).
 import { applyPalette } from "./features/notes/color-sheet";
+import { applyThemes } from "./features/themes/theme";
 import type { NoteTextStyle, TextSize } from "./ipc";
 
 /** Offered first, before the installed families. */
@@ -59,5 +60,7 @@ export function applyNoteText(text: NoteTextStyle, root = document.documentEleme
   set("--note-font-sans", text.font && stackFor(text.font, false));
   set("--note-font-mono", text.mono && stackFor(text.mono, true));
   set("--note-zoom", text.size === "default" ? null : String(textZoom[text.size] ?? 1));
+  // The themes first: the default palette reads its hues from the tokens they set.
+  applyThemes(text.lightScheme ?? null, text.darkScheme ?? null, root);
   applyPalette(text.palette ?? undefined, text.htmlColors);
 }

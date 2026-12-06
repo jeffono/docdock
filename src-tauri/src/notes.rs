@@ -122,6 +122,26 @@ struct Settings {
     color_palette: Option<Vec<crate::note_text::PaletteColor>>,
     #[serde(default, deserialize_with = "lenient")]
     html_colors: bool,
+    /// The base16 schemes for each theme (decision 0022); absent while the identity's.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    light_scheme: Option<crate::note_text::Scheme>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    dark_scheme: Option<crate::note_text::Scheme>,
+    /// base16 schemes imported from files, offered beside the bundled catalog.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    imported_schemes: Vec<crate::note_text::Scheme>,
     #[serde(
         default = "first_scratchpad",
         deserialize_with = "scratchpad_or_default"
@@ -205,6 +225,9 @@ impl Default for Settings {
             note_text_size: Default::default(),
             color_palette: Default::default(),
             html_colors: Default::default(),
+            light_scheme: Default::default(),
+            dark_scheme: Default::default(),
+            imported_schemes: Default::default(),
             selected_scratchpad: first_scratchpad(),
             group_by_folder: Default::default(),
             spaces: Default::default(),
@@ -404,11 +427,31 @@ pub fn allowed_sites(app: &AppHandle) -> Vec<String> {
 pub fn set_allowed_sites(app: &AppHandle, sites: Vec<String>) -> Result<(), Error> {
     update(app, |settings| settings.allowed_sites = sites)
 }
+static THEME: Mutex<Option<Theme>> = Mutex::new(None);
+/// The theme last read or set, for the post-its' and the preview's updates, which have no
+/// `AppHandle` at hand; System before either.
+pub fn cached_theme() -> Theme {
+    THEME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_default()
+}
+fn cache_theme(theme: Theme) {
+    *THEME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(theme);
+}
 pub fn theme(app: &AppHandle) -> Theme {
-    config(app).map(|p| load(&p).theme).unwrap_or_default()
+    let theme = config(app).map(|p| load(&p).theme).unwrap_or_default();
+    cache_theme(theme);
+    theme
 }
 pub fn set_theme(app: &AppHandle, theme: Theme) -> Result<(), Error> {
     update(app, |settings| settings.theme = theme)?;
+    cache_theme(theme);
+    // Their pages set `color-scheme` from their updates: a window's own theme does not reach
+    // the page's `light-dark()`.
+    crate::floating::appearance_changed();
     // Saved already: the page applies it either way, so a window that refuses only keeps its frame.
     for window in app.webview_windows().values() {
         if let Err(error) = window.set_theme(theme.native()) {
@@ -572,6 +615,8 @@ impl Settings {
             size: self.note_text_size,
             palette: self.color_palette.clone(),
             html_colors: self.html_colors,
+            light_scheme: self.light_scheme.clone(),
+            dark_scheme: self.dark_scheme.clone(),
         }
         .normalized()
     }
@@ -596,9 +641,26 @@ pub fn set_note_text(
         settings.note_text_size = text.size;
         settings.color_palette = text.palette.clone();
         settings.html_colors = text.html_colors;
+        settings.light_scheme = text.light_scheme.clone();
+        settings.dark_scheme = text.dark_scheme.clone();
     })?;
     crate::note_text::cache(&text);
     Ok(text)
+}
+/// The base16 schemes imported from files (decision 0022).
+pub fn imported_schemes(app: &AppHandle) -> Vec<crate::note_text::Scheme> {
+    let schemes = config(app)
+        .map(|p| load(&p).imported_schemes)
+        .unwrap_or_default();
+    crate::note_text::imported(schemes)
+}
+pub fn set_imported_schemes(
+    app: &AppHandle,
+    schemes: Vec<crate::note_text::Scheme>,
+) -> Result<Vec<crate::note_text::Scheme>, Error> {
+    let schemes = crate::note_text::imported(schemes);
+    update(app, |settings| settings.imported_schemes = schemes.clone())?;
+    Ok(schemes)
 }
 pub fn spelling(app: &AppHandle) -> Result<bool, Error> {
     Ok(!load(&config(app)?).spelling_off)

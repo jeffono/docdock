@@ -1,12 +1,13 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import { contrast, counterpart } from "../../color";
 import { t } from "../../i18n";
 import type { PaletteColor } from "../../ipc";
 import Button from "../../ui/Button.svelte";
 import Icon from "../../ui/Icon.svelte";
 import IconButton from "../../ui/IconButton.svelte";
 import TextField from "../../ui/TextField.svelte";
-import { contrast, counterpart, defaultPalette, validName } from "../notes/colors";
+import { defaultPalette, validName } from "../notes/colors";
 
 /**
  * Edits colored text's palette (decision 0021): each color's name and its value in the light and

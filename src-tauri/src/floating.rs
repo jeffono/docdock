@@ -74,8 +74,10 @@ pub struct Update {
     /// The user closed the editing post-it from outside it (Alt+F4, the panel, the tray): each
     /// request raises it, and the window closes itself only once nothing is left to save.
     close_requested: u64,
-    /// Note text's font and size, from Preferences (`note_text_changed`).
+    /// Note text's font and size, from Preferences (`appearance_changed`).
     note_text: crate::note_text::NoteText,
+    /// The theme chosen in Preferences, which the page applies as its `color-scheme`.
+    theme: crate::notes::Theme,
 }
 
 #[derive(Serialize)]
@@ -166,6 +168,7 @@ impl Live {
             finish: self.finish,
             close_requested: self.close_requested,
             note_text: crate::note_text::cached(),
+            theme: crate::notes::cached_theme(),
         }
     }
 
@@ -945,13 +948,10 @@ fn lock(registry: &Mutex<Registry>) -> MutexGuard<'_, Registry> {
     registry.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Tells every post-it that note text's font or size changed (`note_text::cached`).
-pub fn note_text_changed() {
-    for live in registry()
-        .live
-        .iter_mut()
-        .filter(|live| live.kind == Kind::Note)
-    {
+/// Tells every floating window that note text's style or the theme changed (`note_text::cached`,
+/// `notes::cached_theme`).
+pub fn appearance_changed() {
+    for live in registry().live.iter_mut() {
         live.changed();
     }
 }

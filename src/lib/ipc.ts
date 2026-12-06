@@ -49,7 +49,16 @@ export type NoteTextStyle = {
   palette: PaletteColor[] | null;
   /** New colors are written as Obsidian's HTML. */
   htmlColors: boolean;
+  /** The base16 scheme for each theme (decision 0022); `null` keeps the identity's. */
+  lightScheme: Scheme | null;
+  darkScheme: Scheme | null;
 };
+/** A base16 color scheme: its name and `base00`–`base0F`, `#rrggbb`. */
+export type Scheme = { name: string; colors: string[] };
+export const appImportedSchemes = () => invoke<Scheme[]>("app_imported_schemes");
+/** Replaces the schemes imported from files and answers them as kept. */
+export const appSetImportedSchemes = (schemes: Scheme[]) =>
+  invoke<Scheme[]>("app_set_imported_schemes", { schemes });
 export const appNoteText = () => invoke<NoteTextStyle>("app_note_text");
 /** Saves the choice and answers it as kept, names trimmed; post-its and the panel follow. */
 export const appSetNoteText = (text: NoteTextStyle) =>
@@ -657,6 +666,7 @@ export type ImagePreviewUpdate = {
   side: "left" | "right";
   arrowY: number;
   noteText: NoteTextStyle;
+  theme: Theme;
 };
 export function imagePreviewState(onUpdate: (update: ImagePreviewUpdate) => void) {
   const channel = new Channel<ImagePreviewUpdate>();
@@ -801,6 +811,8 @@ export type FloatUpdate = {
   closeRequested: number;
   /** Note text's font and size, from Preferences. */
   noteText: NoteTextStyle;
+  /** The theme chosen in Preferences. */
+  theme: Theme;
 };
 export function floatState(onUpdate: (update: FloatUpdate) => void) {
   const channel = new Channel<FloatUpdate>();
