@@ -1,4 +1,4 @@
-// Text size steps of a post-it, from Ctrl+wheel. Rust clamps again.
+// Text size steps of a post-it, from Ctrl+wheel or its keys. Rust clamps again.
 
 export const MIN_TEXT_SCALE = 0.5;
 export const MAX_TEXT_SCALE = 3;
@@ -10,4 +10,20 @@ export function stepTextScale(current: number, up: boolean): number {
   const steps = Math.round(current / STEP) + (up ? 1 : -1);
   const next = Math.round(steps * STEP * 100) / 100;
   return Math.min(MAX_TEXT_SCALE, Math.max(MIN_TEXT_SCALE, next));
+}
+
+export type ZoomKey = "in" | "out" | "reset";
+
+type Keys = Pick<KeyboardEvent, "ctrlKey" | "altKey" | "metaKey" | "isComposing" | "key" | "code">;
+
+/**
+ * The browsers' text size keys: Ctrl with = or + (Shift included, as + takes it on many layouts,
+ * ABNT2 among them), −, 0, or the keypad's. Ctrl and Alt together are AltGr: never a zoom.
+ */
+export function zoomKey(event: Keys): ZoomKey | undefined {
+  if (!event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return undefined;
+  if (event.key === "=" || event.key === "+") return "in";
+  if (event.key === "-") return "out";
+  if (event.key === "0" || event.code === "Numpad0") return "reset";
+  return undefined;
 }

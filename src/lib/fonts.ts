@@ -41,6 +41,15 @@ export function stackFor(family: string, mono: boolean) {
   return curatedFonts.find((stack) => familyOf(stack) === family) ?? fontStack(family, mono);
 }
 
+/** The text sizes in order, smallest first. */
+export const textSizes = ["small", "default", "large", "larger"] as const satisfies TextSize[];
+
+/** The size one step larger (`up`) or smaller, staying at either end. */
+export function stepTextSize(size: TextSize, up: boolean): TextSize {
+  const at = textSizes.indexOf(size);
+  return textSizes[Math.min(textSizes.length - 1, Math.max(0, at + (up ? 1 : -1)))];
+}
+
 /** Body text size over the identity's 13 px: 12, 13, 15 and 17 px. */
 export const textZoom: Record<TextSize, number> = {
   small: 12 / 13,

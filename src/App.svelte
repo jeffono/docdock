@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import Clipboard from "./lib/features/clipboard/Clipboard.svelte";
+import { type ZoomKey, zoomKey } from "./lib/features/floating/text-scale";
 import Notes from "./lib/features/notes/Notes.svelte";
 import ShortcutSheet from "./lib/features/notes/ShortcutSheet.svelte";
 import {
@@ -14,8 +15,11 @@ import { loadTabWheelMode, tabWheelMode } from "./lib/features/preferences/tab-w
 import Scratchpad from "./lib/features/scratchpad/Scratchpad.svelte";
 import EdgeTab from "./lib/features/tab/EdgeTab.svelte";
 import Tasks from "./lib/features/tasks/Tasks.svelte";
+import { stepTextSize } from "./lib/fonts";
 import { errorText, t } from "./lib/i18n";
 import {
+  appNoteText,
+  appSetNoteText,
   exitReady,
   floatingEditCurrent,
   floatingFinishEdits,
@@ -156,6 +160,21 @@ function closeReader() {
 let extracting = $state(false);
 let exiting = false;
 let error = $state("");
+/**
+ * Ctrl+= / Ctrl+− / Ctrl+0 step note text's size in Preferences, which the floating windows' own
+ * sizes multiply. One at a time, each from the size kept.
+ */
+let sizing = Promise.resolve();
+function sizeText(zoom: ZoomKey) {
+  sizing = sizing.then(() =>
+    action(
+      appNoteText().then((text) => {
+        const size = zoom === "reset" ? "default" : stepTextSize(text.size, zoom === "in");
+        return size === text.size ? text : appSetNoteText({ ...text, size });
+      }),
+    ),
+  );
+}
 async function action(work: Promise<unknown>) {
   try {
     error = "";
@@ -374,6 +393,13 @@ onMount(() => {
       event.preventDefault();
       event.stopImmediatePropagation();
       void action(togglePreferences());
+      return;
+    }
+    const zoom = zoomKey(event);
+    if (zoom) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      sizeText(zoom);
       return;
     }
     if (

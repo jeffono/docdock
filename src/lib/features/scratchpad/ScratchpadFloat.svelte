@@ -23,7 +23,7 @@ import FloatEdges from "../floating/FloatEdges.svelte";
 import { latestSender, stepOpacity } from "../floating/opacity";
 import type { FloatSession } from "../floating/session";
 import TitleBar from "../floating/TitleBar.svelte";
-import { stepTextScale } from "../floating/text-scale";
+import { stepTextScale, zoomKey } from "../floating/text-scale";
 import { floatApi } from "./api";
 import Scratchpad from "./Scratchpad.svelte";
 
@@ -239,6 +239,15 @@ function altPress(event: PointerEvent) {
   void floatDrag().catch(() => {});
 }
 
+/** Ctrl+= / Ctrl+− / Ctrl+0 size the text, ahead of the editor, which always has focus here. */
+function zoomKeys(event: KeyboardEvent) {
+  const zoom = zoomKey(event);
+  if (!zoom) return;
+  event.preventDefault();
+  event.stopPropagation();
+  setTextScale(zoom === "reset" ? 1 : stepTextScale(textScale, zoom === "in"));
+}
+
 function keydown(event: KeyboardEvent) {
   if (event.key === "Escape" && opacityOpen) opacityOpen = false;
 }
@@ -261,6 +270,7 @@ onMount(() => {
 </script>
 
 <svelte:window
+  onkeydowncapture={zoomKeys}
   onkeydown={keydown}
   onfocus={() => { focused = true; }}
   onblur={() => { focused = false; }}
@@ -308,6 +318,8 @@ onMount(() => {
     gone={false}
     editing
     status=""
+    {textScale}
+    onresettext={() => setTextScale(1)}
     onopacity={setOpacity}
     opacityOpen={opacityOpen && !collapsed}
     ontoggleopacity={toggleOpacity}
