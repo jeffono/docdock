@@ -724,7 +724,12 @@ writing history to disk.
   nearest, which also grows to 3 px in `--color-muted`; at once a speech bubble (`--color-surface`,
   1 px `--color-line` border, `--radius-sm`) names its heading, centered on that line with its
   tail pointing to it. A click opens that section and its parents and scrolls to it. The text keeps
-  room for the rail, which keeps `--space-1` clear of the scrollbar.
+  room for the rail, which keeps `--space-1` clear of the scrollbar. In the editor, holding a line
+  (300 ms, without moving) lifts it in the accent; dragging shows a 2 px accent line at the nearest
+  place the section may land (before a section of its level or above, or at the end) with the
+  bubble naming it there, and releasing moves the section with its subsections, keeping its level,
+  as one undoable edit; Esc or a release before it lifts cancels. Alt+Shift+↑ / ↓ with the caret in
+  a heading swaps the section with its previous or next sibling.
 - **Current heading:** the panel's expanded card scrolls inside the list, so instead of the rail,
   lines stuck under the card's header name the sections of the text in sight, outermost first, one
   row each indented by depth with no rule between them (`--font-size-sm`, semibold, parents in
