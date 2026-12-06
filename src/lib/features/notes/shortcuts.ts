@@ -8,6 +8,7 @@ export const panelShortcuts: [string, MessageKey][] = [
   ["Ctrl+PgUp / Ctrl+PgDn", "shortcut.scratchpad"],
   ["Ctrl+,", "shortcut.preferences"],
   ["Ctrl+Shift+D", "shortcut.panelPin"],
+  ["Ctrl+= / Ctrl+− / Ctrl+0", "shortcut.textSize"],
   ["Ctrl+/", "shortcut.sheet"],
   ["↑ / ↓", "shortcut.arrows"],
   ["Ctrl+↑ / Ctrl+↓", "shortcut.section"],

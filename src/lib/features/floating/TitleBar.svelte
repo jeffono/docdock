@@ -14,11 +14,14 @@ let {
   gone,
   editing,
   status,
+  textScale,
   canCollapse,
+  canClickThrough = !editing,
   onopacity,
   opacityOpen,
   ontoggleopacity,
   ontoggle,
+  onresettext,
   onedit,
   onpanel,
   onfit,
@@ -35,12 +38,17 @@ let {
   editing: boolean;
   /** "Saving…" or "Saved" while editing, else empty. */
   status: string;
+  /** The window's own text size; away from 1 it shows, and a click returns it there. */
+  textScale: number;
   /** Only while reading: an edit keeps the post-it expanded. */
   canCollapse: boolean;
+  /** A post-it editing takes clicks; the Scratchpad, always editing, may let them through. */
+  canClickThrough?: boolean;
   onopacity: (value: number) => void;
   opacityOpen: boolean;
   ontoggleopacity: () => void;
   ontoggle: () => void;
+  onresettext: () => void;
   onedit: () => void;
   onpanel: () => void;
   /** Fits the window's height to the note's content. */
@@ -55,8 +63,13 @@ const labels = $derived.by(() => {
     panel: t("postIt.openInPanel"),
     fit: t("postIt.fit"),
     toggle: t(collapsed ? "postIt.expand" : "postIt.collapse"),
+    textSize: t("float.textSize"),
   };
 });
+
+/** Over the bar every control shows; over the rest of the window only Edit and Close. */
+let barHovered = $state(false);
+const full = $derived(shown && (barHovered || opacityOpen));
 
 // The native move loop can take the pointer release away from the WebView. Match two nearby
 // presses instead of waiting for a DOM double-click, which depends on both releases.
@@ -93,17 +106,37 @@ function pointerdown(event: PointerEvent) {
 
 {#snippet actions()}
   {#if !gone}
-    {#if !editing}
-      <IconButton icon="pencil" quiet label={labels.edit} tabindex={-1} onclick={onedit} />
-      {#if !collapsed}
-        <IconButton icon="fitHeight" quiet label={labels.fit} tabindex={-1} onclick={onfit} />
-      {/if}
+    {#if !editing && !collapsed}
+      <IconButton icon="fitHeight" quiet label={labels.fit} tabindex={-1} onclick={onfit} />
     {/if}
     <IconButton icon="panelRight" quiet label={labels.panel} tabindex={-1} onclick={onpanel} />
   {/if}
 {/snippet}
 
-<div class="title-bar" class:shown class:collapsed role="group" onpointerdown={pointerdown}>
+{#snippet lead()}
+  {@render textSize()}
+  {#if !gone && !editing}
+    <IconButton icon="pencil" quiet label={labels.edit} tabindex={-1} onclick={onedit} />
+  {/if}
+{/snippet}
+
+<!-- Beside the pencil, right of the controls the bar adds, so it never moves under the pointer. -->
+{#snippet textSize()}
+  {#if Math.round(textScale * 100) !== 100}
+    <button class="text-size" type="button" title={labels.textSize} aria-label={`${labels.textSize}: ${Math.round(textScale * 100)}%`} tabindex="-1" onclick={onresettext}>{Math.round(textScale * 100)}%</button>
+  {/if}
+{/snippet}
+
+<div
+  class="title-bar"
+  class:shown
+  class:full
+  class:collapsed
+  role="group"
+  onpointerdown={pointerdown}
+  onpointerenter={() => { barHovered = true; }}
+  onpointerleave={() => { barHovered = false; }}
+>
   <div class="collapse-toggle">
     <IconButton
       icon={collapsed ? "chevronRight" : "chevronDown"}
@@ -124,9 +157,11 @@ function pointerdown(event: PointerEvent) {
     {locale}
     {onopacity}
     {actions}
+    {lead}
+    expand={full}
     {opacityOpen}
     {ontoggleopacity}
-    canClickThrough={!editing}
+    {canClickThrough}
     {onclose}
   />
 </div>
@@ -172,13 +207,33 @@ function pointerdown(event: PointerEvent) {
     transition: opacity var(--duration);
   }
 
-  .title-bar:is(.shown, .collapsed, :has(:global(:focus-visible))) .collapse-toggle {
+  .title-bar:is(.full, .collapsed, :has(:global(:focus-visible))) .collapse-toggle {
     opacity: 1;
     pointer-events: auto;
   }
 
-  .title-bar:is(.shown, .collapsed, :has(:global(:focus-visible))) .title {
+  .title-bar:is(.full, .collapsed, :has(:global(:focus-visible))) .title {
     transform: none;
+  }
+
+  /* The window's own text size, as the image window shows its zoom; a click returns it to 100%. */
+  .text-size {
+    flex: none;
+    height: var(--size-control);
+    margin: 0 var(--space-1);
+    padding: 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-muted);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .text-size:hover {
+    color: var(--color-fg);
   }
 
   @media (max-width: 10rem) {

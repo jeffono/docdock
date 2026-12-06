@@ -1,6 +1,7 @@
 <script lang="ts">
 // Floating controls: an image's pill or the inline actions of a post-it title bar. They stay opaque
-// while the content fades and keep the class `bar`, which the window's wheel reads.
+// while the content fades and keep the class `bar`, which the window's wheel reads. Over the window
+// only `before`, `lead` and Close show; the rest join them, to their left, over the bar itself.
 import type { Snippet } from "svelte";
 import { t } from "../../i18n";
 import { floatClose, floatSetClickThrough } from "../../ipc";
@@ -16,6 +17,8 @@ let {
   onopacity,
   before,
   actions,
+  lead,
+  expand = false,
   inline = false,
   opacityOpen = false,
   ontoggleopacity,
@@ -31,6 +34,10 @@ let {
   onopacity: (value: number) => void;
   before?: Snippet;
   actions?: Snippet;
+  /** Beside Close, always shown with it. */
+  lead?: Snippet;
+  /** All controls show, as over the bar: a post-it's whole title bar, or its open slider. */
+  expand?: boolean;
   inline?: boolean;
   opacityOpen?: boolean;
   ontoggleopacity?: () => void;
@@ -41,6 +48,9 @@ let {
 } = $props();
 
 let range = $state<HTMLInputElement>();
+let hovered = $state(false);
+// Alt held over a window letting clicks through reveals the controls to turn that off.
+const full = $derived(expand || hovered || (clickThrough && shown));
 const labels = $derived.by(() => {
   void locale;
   return {
@@ -72,8 +82,16 @@ $effect(() => {
   />
 {/snippet}
 
-<div class="bar" class:shown class:inline>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="bar"
+  class:shown
+  class:inline
+  onpointerenter={() => { hovered = true; }}
+  onpointerleave={() => { hovered = false; }}
+>
   {#if before}{@render before()}{/if}
+  {#if full}
   {#if actions}{@render actions()}{/if}
   {#if inline}
     <div class="opacity-control">
@@ -107,6 +125,8 @@ $effect(() => {
       onclick={() => void floatSetClickThrough(!clickThrough).catch(() => {})}
     />
   {/if}
+  {/if}
+  {#if lead}{@render lead()}{/if}
   <IconButton icon="x" quiet label={labels.close} tabindex={-1} onclick={onclose} />
 </div>
 

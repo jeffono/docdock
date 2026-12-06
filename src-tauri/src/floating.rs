@@ -78,6 +78,12 @@ pub struct Update {
     note_text: crate::note_text::NoteText,
     /// The theme chosen in Preferences, which the page applies as its `color-scheme`.
     theme: crate::notes::Theme,
+    /// Rises when text waits for the Scratchpad window (`scratchpad_send`): it takes it with
+    /// `float_scratchpad_inbox`.
+    inbox: u64,
+    /// The exit or a folder or primary space change holds edits: the Scratchpad, once it saved
+    /// for it (`finish`), takes no edit until this is false again.
+    held: bool,
 }
 
 #[derive(Serialize)]
@@ -146,6 +152,10 @@ struct Live {
     version: u64,
     /// The window's channel, from its latest load.
     channel: Option<Channel<Update>>,
+    /// See `Update::inbox`.
+    inbox: u64,
+    /// See `Update::held`.
+    held: bool,
 }
 
 impl Live {
@@ -169,7 +179,25 @@ impl Live {
             close_requested: self.close_requested,
             note_text: crate::note_text::cached(),
             theme: crate::notes::cached_theme(),
+            inbox: self.inbox,
+            held: self.held,
         }
+    }
+
+    /// Marks it closed by the user.
+    fn close(&mut self) -> Closing {
+        self.closing = true;
+        Closing {
+            label: self.label.clone(),
+            id: self.id.clone(),
+            kind: self.kind,
+            folder: self.folder.clone(),
+        }
+    }
+
+    /// Holds text to save: a post-it editing, or the Scratchpad, which always edits.
+    fn edits(&self) -> bool {
+        self.editing || self.kind == Kind::Scratchpad
     }
 
     /// Shows `section` instead, with its folds not applied yet; the same section, or a window
@@ -337,6 +365,7 @@ struct Ended {
 struct Closing {
     label: String,
     id: String,
+    kind: Kind,
     folder: FolderIdentity,
 }
 
@@ -396,12 +425,27 @@ impl Registry {
             Hold::Exit => self.exit_held = true,
             Hold::Choice => self.choices_held += 1,
         }
+        self.tell_held();
     }
 
     fn release(&mut self, hold: Hold) {
         match hold {
             Hold::Exit => self.exit_held = false,
             Hold::Choice => self.choices_held = self.choices_held.saturating_sub(1),
+        }
+        self.tell_held();
+    }
+
+    /// Tells the Scratchpad whether edits are held: it edits on otherwise, after saving.
+    fn tell_held(&mut self) {
+        let held = self.exit_held || self.choices_held > 0;
+        for live in self
+            .live
+            .iter_mut()
+            .filter(|live| live.kind == Kind::Scratchpad && live.held != held)
+        {
+            live.held = held;
+            live.changed();
         }
     }
 
@@ -586,7 +630,9 @@ impl Registry {
             .find(|live| live.label == label)
             .ok_or_else(|| Error::unexpected("command restricted to floating windows"))?;
         match live.kind {
-            Kind::Image => Err(Error::unexpected("command restricted to post-its")),
+            Kind::Image | Kind::Scratchpad => {
+                Err(Error::unexpected("command restricted to post-its"))
+            }
             Kind::Note if live.editing && !live.closing && live.lease == lease => {
                 Ok((live.path.clone(), live.folder.clone()))
             }
@@ -608,6 +654,9 @@ impl Registry {
             Kind::Note if live.editing && !live.closing && !live.parked => Ok(()),
             Kind::Note if self.reading_note(label).is_ok() => Ok(()),
             Kind::Note => Err(Error::unexpected("post-it neither editing nor readable")),
+            // Its Copy all and its editor's copies, while it shows its text.
+            Kind::Scratchpad if !live.closing && live.shown && !live.collapse.get() => Ok(()),
+            Kind::Scratchpad => Err(Error::unexpected("Scratchpad window not shown")),
         }
     }
 
@@ -740,7 +789,7 @@ impl Registry {
             revision: 0,
             raw: 0,
             aspect: Aspect::new(1.0),
-            collapse: Collapse::new(entry.kind == Kind::Note && entry.collapsed),
+            collapse: Collapse::new(entry.kind.has_text() && entry.collapsed),
             expanded_height: entry.height,
             shown: false,
             folder: folder.clone(),
@@ -760,6 +809,8 @@ impl Registry {
             lease: 0,
             version: 1,
             channel: None,
+            inbox: 0,
+            held: self.exit_held || self.choices_held > 0,
         });
         Ok((label, open))
     }
@@ -779,11 +830,16 @@ impl Registry {
     fn revoke(&mut self) -> Vec<Live> {
         self.epoch += 1;
         self.panel_editing = None;
+        // The Scratchpad belongs to no notes folder (decision 0023): it stays as it is.
         let (kept, gone) = std::mem::take(&mut self.live)
             .into_iter()
-            .partition(|live| live.editing);
+            .partition(|live| live.edits());
         self.live = kept;
-        for live in self.live.iter_mut().filter(|live| !live.parked) {
+        for live in self
+            .live
+            .iter_mut()
+            .filter(|live| !live.parked && live.kind != Kind::Scratchpad)
+        {
             live.parked = true;
             live.changed();
         }
@@ -810,7 +866,11 @@ impl Registry {
         {
             self.panel_editing = Some(to);
         }
-        for live in self.live.iter_mut() {
+        for live in self
+            .live
+            .iter_mut()
+            .filter(|live| live.kind != Kind::Scratchpad)
+        {
             // Renames another folder's watcher saw, as one still flushing after a folder change,
             // name other notes.
             let here = root.is_some_and(|root| live.folder.is_at(root));
@@ -856,19 +916,23 @@ impl Registry {
     fn mark_closing_where(&mut self, picked: impl Fn(&Live) -> bool) -> Vec<Closing> {
         let mut closing = Vec::new();
         for live in self.live.iter_mut().filter(|live| picked(live)) {
-            if live.editing {
+            if live.edits() {
                 live.close_requested += 1;
                 live.changed();
                 continue;
             }
-            live.closing = true;
-            closing.push(Closing {
-                label: live.label.clone(),
-                id: live.id.clone(),
-                folder: live.folder.clone(),
-            });
+            closing.push(live.close());
         }
         closing
+    }
+
+    /// Marks the window `label` closed, even one with text to save: it closes itself.
+    fn mark_closed(&mut self, label: &str) -> Vec<Closing> {
+        self.live
+            .iter_mut()
+            .filter(|live| live.label == label)
+            .map(Live::close)
+            .collect()
     }
 
     /// The images and notes the open windows show, as saved.
@@ -876,7 +940,7 @@ impl Registry {
         let mut paths: Vec<_> = self
             .live
             .iter()
-            .filter(|live| !live.closing && !live.parked)
+            .filter(|live| !live.closing && !live.parked && live.kind != Kind::Scratchpad)
             .map(|live| live.path.clone())
             .collect();
         paths.sort();
@@ -922,6 +986,32 @@ impl Registry {
             .iter()
             .find(|live| live.label == label && live.raw != 0 && !live.closing)
             .map(|live| (live.raw, live.aspect.get()))
+    }
+
+    /// The Scratchpad window, closing or not: until it is gone, the panel does not edit.
+    fn scratchpad(&self) -> Option<&Live> {
+        self.live.iter().find(|live| live.kind == Kind::Scratchpad)
+    }
+
+    /// Takes a label for the Scratchpad window, the only one: refused while one is there.
+    fn reserve_scratchpad(&mut self, entry: &Entry) -> Result<String, Error> {
+        if self.scratchpad().is_some() {
+            return Err(Error::unexpected("the Scratchpad floats already"));
+        }
+        let epoch = self.epoch;
+        self.reserve(epoch, entry, &FolderIdentity::none())
+            .map(|(label, _)| label)
+    }
+
+    /// Refuses every caller but the Scratchpad window, while it is not closing.
+    fn scratchpad_caller(&self, label: &str) -> Result<(), Error> {
+        match self.live.iter().find(|live| live.label == label) {
+            Some(live) if live.kind == Kind::Scratchpad && !live.closing => Ok(()),
+            Some(_) => Err(Error::unexpected(
+                "command restricted to the Scratchpad window",
+            )),
+            None => Err(Error::unexpected("command restricted to floating windows")),
+        }
     }
 }
 
@@ -1031,10 +1121,18 @@ struct Dirty {
     epoch: u64,
 }
 
+/// What a move or fade changes: a saved entry, or the Scratchpad's place in the settings.
+enum Changed {
+    Entry(String, Dirty),
+    Scratchpad(floats::ScratchpadPlace),
+}
+
 struct Worker {
     app: AppHandle,
     /// By saved id. A window destroyed before the save, as on exit, is still saved.
     dirty: BTreeMap<String, Dirty>,
+    /// The Scratchpad's place waiting to be saved.
+    scratchpad: Option<floats::ScratchpadPlace>,
     save_at: Option<Instant>,
 }
 
@@ -1075,9 +1173,24 @@ impl Worker {
                         .then(|| platform::window_rect(live.raw))
                         .flatten()?;
                     let collapsed = live.collapse.get();
+                    let saved = floats::saved_rect(rect, collapsed, live.expanded_height);
+                    if live.kind == Kind::Scratchpad {
+                        let mut place = floats::ScratchpadPlace {
+                            x: 0,
+                            y: 0,
+                            width: 0,
+                            height: 0,
+                            opacity: live.opacity,
+                            text_scale: live.text_scale,
+                            collapsed,
+                            open: true,
+                        };
+                        place.set_rect(saved);
+                        return Some(Changed::Scratchpad(place));
+                    }
                     let note = live.kind == Kind::Note;
                     let dirty = Dirty {
-                        rect: floats::saved_rect(rect, collapsed, live.expanded_height),
+                        rect: saved,
                         opacity: live.opacity,
                         text_scale: note.then_some(live.text_scale),
                         collapsed: note.then_some(collapsed),
@@ -1086,12 +1199,16 @@ impl Worker {
                         folder: live.folder.clone(),
                         epoch: live.epoch,
                     };
-                    Some((live.id.clone(), dirty))
+                    Some(Changed::Entry(live.id.clone(), dirty))
                 });
-                if let Ok(Some((id, dirty))) = changed {
-                    self.dirty.insert(id, dirty);
-                    self.save_at = Some(Instant::now() + SAVE_DELAY);
+                match changed {
+                    Ok(Some(Changed::Entry(id, dirty))) => {
+                        self.dirty.insert(id, dirty);
+                    }
+                    Ok(Some(Changed::Scratchpad(place))) => self.scratchpad = Some(place),
+                    _ => return,
                 }
+                self.save_at = Some(Instant::now() + SAVE_DELAY);
             }
             Message::Wake => {}
             Message::Close(label) => close(&self.app, &label),
@@ -1116,6 +1233,16 @@ impl Worker {
     /// a window closed meanwhile changes nothing.
     fn save(&mut self) {
         self.save_at = None;
+        if let Some(place) = self.scratchpad.take() {
+            // Whether it floats changes only as it opens and closes.
+            let saved = crate::notes::set_scratchpad_place(&self.app, |saved| {
+                let open = saved.is_some_and(|saved| saved.open);
+                *saved = Some(floats::ScratchpadPlace { open, ..place });
+            });
+            if let Err(error) = saved {
+                eprintln!("[floating] Scratchpad place not saved: {error:?}");
+            }
+        }
         let mut by_folder: Vec<(FolderIdentity, Vec<(String, Dirty)>)> = Vec::new();
         for (id, dirty) in std::mem::take(&mut self.dirty) {
             match by_folder
@@ -1202,11 +1329,18 @@ fn report(app: &AppHandle) {
     // One report at a time, each reading the registry inside: `main` and the tray never end on an
     // older state than the last change. Never taken on the main thread nor under the registry.
     let _reporting = REPORTING.lock().unwrap_or_else(|e| e.into_inner());
-    let (through, open, paths, editing) = {
+    let (through, open, paths, editing, scratchpad) = {
         let registry = registry();
         let through = registry.live.iter().any(|live| live.click_through);
         let open = !registry.live.is_empty();
-        (through, open, registry.paths(), registry.editing_paths())
+        let scratchpad = registry.scratchpad().is_some();
+        (
+            through,
+            open,
+            registry.paths(),
+            registry.editing_paths(),
+            scratchpad,
+        )
     };
     crate::tray::set_floating_items(app, through, open);
     if let Err(error) = app.emit_to("main", PATHS, paths) {
@@ -1214,6 +1348,9 @@ fn report(app: &AppHandle) {
     }
     if let Err(error) = app.emit_to("main", EDITING, editing) {
         eprintln!("[floating] edited notes not reported: {error}");
+    }
+    if let Err(error) = app.emit_to("main", SCRATCHPAD_FLOATING, scratchpad) {
+        eprintln!("[floating] floating Scratchpad not reported: {error}");
     }
 }
 
@@ -1265,6 +1402,7 @@ pub fn start(app: &AppHandle) {
     let worker = Worker {
         app: app.clone(),
         dirty: BTreeMap::new(),
+        scratchpad: None,
         save_at: None,
     };
     thread::spawn(move || worker.run(messages));
@@ -1308,7 +1446,7 @@ fn build(app: &AppHandle, label: &str, kind: Kind, aspect: f64) -> Result<(), Er
     // A post-it collapses to its title bar, so its window may get that short.
     let least_height = match kind {
         Kind::Image => side,
-        Kind::Note => f64::from(floats::TITLE_HEIGHT + 2 * floats::SHADOW_PAD),
+        Kind::Note | Kind::Scratchpad => f64::from(floats::TITLE_HEIGHT + 2 * floats::SHADOW_PAD),
     };
     let collapse = with_live(label, |live| live.collapse.clone())?;
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
@@ -1331,6 +1469,10 @@ fn build(app: &AppHandle, label: &str, kind: Kind, aspect: f64) -> Result<(), Er
         }
     };
     platform::prepare_floating(raw);
+    // Always editing, the Scratchpad takes focus when clicked (decision 0023).
+    if kind == Kind::Scratchpad {
+        platform::set_activatable(raw, true);
+    }
     // Resizing keeps an image's proportions, so the window never shows margins around it; a
     // post-it takes any.
     let aspect = Aspect::new(aspect);
@@ -1341,7 +1483,7 @@ fn build(app: &AppHandle, label: &str, kind: Kind, aspect: f64) -> Result<(), Er
             let min = scale_dpi(dpi, floats::MIN_SIDE);
             match kind {
                 Kind::Image => floats::constrain_sizing(rect, edge, hooked.get(), pad, min, work),
-                Kind::Note => {
+                Kind::Note | Kind::Scratchpad => {
                     let bar = collapse.get().then(|| floats::collapsed_height(dpi, pad));
                     floats::constrain_free(rect, edge, pad, min, work, bar)
                 }
@@ -1723,7 +1865,7 @@ pub fn ready(label: &str, requests: &Sender<Request>) {
 /// `window` on the monitors there are now and, for an image of `aspect`, reshaped to it.
 fn fitted(window: Rect, kind: Kind, aspect: f64, monitors: &[platform::Monitor]) -> Rect {
     let rect = floats::fit_to_monitors(window, monitors);
-    if kind == Kind::Note {
+    if kind.has_text() {
         return rect;
     }
     let dpi = floats::monitor_of(rect, monitors).map_or(platform::BASE_DPI, |m| m.dpi);
@@ -1764,13 +1906,15 @@ fn open_saved(
     let aspect = floats::aspect_of(floats::inset(rect, scale_dpi(dpi, floats::SHADOW_PAD)));
     let pad = scale_dpi(dpi, floats::SHADOW_PAD);
     let kind = entry.kind;
-    let collapsed = kind == Kind::Note && entry.collapsed;
+    let collapsed = kind.has_text() && entry.collapsed;
     // The image may have loaded and told its real proportions (`natural`) while hidden.
     let shown = build(app, &label, kind, aspect).and_then(|()| {
         let fit = |raw, aspect| match kind {
             Kind::Image => show(raw, floats::contain(rect, aspect, pad)),
-            Kind::Note if collapsed => show(raw, floats::collapsed_rect(rect, dpi, pad)),
-            Kind::Note => show(raw, rect),
+            Kind::Note | Kind::Scratchpad if collapsed => {
+                show(raw, floats::collapsed_rect(rect, dpi, pad));
+            }
+            Kind::Note | Kind::Scratchpad => show(raw, rect),
         };
         show_if_current(&REGISTRY, &label, epoch, fit)
             .then_some(())
@@ -1934,6 +2078,8 @@ impl Drop for SwitchGuard {
     fn drop(&mut self) {
         // The hold `finish_edits` took for a choice from the panel is the panel's to release.
         let ended = registry().end_switch();
+        // The primary space may be the folder chosen.
+        scratchpad_changed();
         if ended {
             folder_returned(&self.0);
         }
@@ -1953,7 +2099,7 @@ pub fn folder_of(label: &str) -> Option<FolderIdentity> {
     registry()
         .live
         .iter()
-        .find(|live| live.label == label)
+        .find(|live| live.label == label && live.kind != Kind::Scratchpad)
         .map(|live| live.folder.clone())
 }
 
@@ -1979,6 +2125,12 @@ pub fn close(app: &AppHandle, label: &str) {
 /// once nothing is left to save (or the user discarded it), so its edit ends first, giving focus
 /// back. A parked post-it then goes keeping its entry, which its folder, gone, cannot forget.
 pub fn close_own(app: &AppHandle, label: &str) -> Result<(), Error> {
+    // The Scratchpad always edits: closing itself, it saved, or the user discarded its text.
+    if with_live(label, |live| live.kind)? == Kind::Scratchpad {
+        let closing = registry().mark_closed(label);
+        forget_closed(app, closing);
+        return Ok(());
+    }
     if with_live(label, |live| live.editing)? {
         end_edit(app, label, false)?;
     }
@@ -2019,7 +2171,7 @@ pub fn close_all(app: &AppHandle) {
 
 /// Picks the windows showing `path`, compared as saved image paths are (`attachments::normalize`).
 fn same_path(path: &str) -> impl Fn(&Live) -> bool {
-    move |live| same(&live.path, path)
+    move |live| live.kind != Kind::Scratchpad && same(&live.path, path)
 }
 
 /// Two paths relative to the notes folder name the same file, as `attachments::normalize` compares
@@ -2036,7 +2188,7 @@ fn forget_closed(app: &AppHandle, closing: Vec<Closing>) {
         return;
     }
     let mut by_folder: Vec<(&FolderIdentity, Vec<&str>)> = Vec::new();
-    for closed in &closing {
+    for closed in closing.iter().filter(|c| c.kind != Kind::Scratchpad) {
         match by_folder
             .iter_mut()
             .find(|(folder, _)| **folder == closed.folder)
@@ -2058,12 +2210,313 @@ fn forget_closed(app: &AppHandle, closing: Vec<Closing>) {
         take(&closed.label);
         destroy(app, &closed.label);
     }
+    if closing.iter().any(|c| c.kind == Kind::Scratchpad) {
+        scratchpad_closed(app);
+    }
     report(app);
 }
 
 /// From the tray: every window closes. Safe on the main thread.
 pub fn close_all_requested() {
     send(Message::CloseAll);
+}
+
+// The floating Scratchpad (decision 0023): one window of its own kind in this registry, belonging
+// to no notes folder, its place in the settings. It always edits; its pads are written through
+// the panel's Scratchpad functions, which keep checking the pad and the primary space.
+
+/// Tells `main` whether the Scratchpad floats, which it then neither edits nor saves.
+const SCRATCHPAD_FLOATING: &str = "scratchpad-floating";
+/// Asks `main` to create a note from the floating Scratchpad's text (`PromoteRequest`).
+const SCRATCHPAD_PROMOTE: &str = "scratchpad-promote";
+/// Asks `main` to show the Scratchpad tab, where the primary space is unlocked or trusted.
+const SCRATCHPAD_TO_PANEL: &str = "scratchpad-to-panel";
+/// The Scratchpad's id in the registry; it has no entry in `floating.json`.
+const SCRATCHPAD_ID: &str = "scratchpad";
+/// How long the floating Scratchpad waits for the panel to create its note, a dialog included.
+const PROMOTE_WAIT: Duration = Duration::from_secs(300);
+
+/// Text Clipboard sent to the floating Scratchpad, until it takes it. Never taken under the
+/// registry.
+static INBOX: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Promotions waiting for the panel's answer, by request.
+static PROMOTIONS: Mutex<BTreeMap<u64, Sender<Promoted>>> = Mutex::new(BTreeMap::new());
+static NEXT_PROMOTION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Serialize)]
+struct PromoteRequest {
+    request: u64,
+    content: String,
+}
+
+/// The panel's answer to a promotion: the note was created, or `problem` says why not.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Promoted {
+    created: bool,
+    problem: Option<String>,
+}
+
+/// Whether the Scratchpad floats, closing or not: the panel then neither edits nor saves it.
+pub fn scratchpad_floats() -> bool {
+    registry().scratchpad().is_some()
+}
+
+/// Refuses every caller but the live Scratchpad window.
+pub fn scratchpad_caller(label: &str) -> Result<(), Error> {
+    registry().scratchpad_caller(label)
+}
+
+/// Floats the Scratchpad, or shows it if it floats already: where it was, as far as the monitors
+/// allow, or in the middle of the cursor's monitor. The panel saved its text first and edits it
+/// no more. `focus`: it takes keyboard focus, as when the user asked for it.
+pub fn open_scratchpad(app: &AppHandle, focus: bool) -> Result<(), Error> {
+    if registry().scratchpad().is_some() {
+        return if focus { show_scratchpad(app) } else { Ok(()) };
+    }
+    let place = crate::notes::scratchpad_place(app);
+    let monitors = platform::monitors();
+    let rect = match place {
+        Some(place) => floats::fit_to_monitors(place.rect(), &monitors),
+        None => scratchpad_rect(&monitors),
+    };
+    let collapsed = place.is_some_and(|place| place.collapsed);
+    let mut entry = Entry {
+        id: SCRATCHPAD_ID.to_owned(),
+        kind: Kind::Scratchpad,
+        path: String::new(),
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        opacity: place.map_or(1.0, |place| place.opacity),
+        text_scale: place.map(|place| place.text_scale),
+        section: None,
+        section_folds: None,
+        collapsed,
+    };
+    entry.set_rect(rect);
+    let label = {
+        let mut registry = registry();
+        let label = registry.reserve_scratchpad(&entry)?;
+        admit(&label);
+        label
+    };
+    let dpi = floats::monitor_of(rect, &monitors).map_or(platform::BASE_DPI, |m| m.dpi);
+    let pad = scale_dpi(dpi, floats::SHADOW_PAD);
+    let shown = build(app, &label, Kind::Scratchpad, 1.0).and_then(|()| {
+        let mut registry = registry();
+        let live = registry
+            .live
+            .iter_mut()
+            .find(|live| live.label == label && live.raw != 0 && !live.closing)
+            .ok_or_else(|| Error::unexpected("Scratchpad window closed while opening"))?;
+        show(
+            live.raw,
+            if collapsed {
+                floats::collapsed_rect(rect, dpi, pad)
+            } else {
+                rect
+            },
+        );
+        live.shown = true;
+        if focus {
+            platform::activate(live.raw);
+        }
+        Ok(())
+    });
+    match &shown {
+        Ok(()) => {
+            let saved = crate::notes::set_scratchpad_place(app, |saved| {
+                let mut opened = floats::ScratchpadPlace {
+                    x: 0,
+                    y: 0,
+                    width: 0,
+                    height: 0,
+                    opacity: entry.opacity,
+                    text_scale: entry.text_scale.unwrap_or(1.0),
+                    collapsed,
+                    open: true,
+                };
+                opened.set_rect(rect);
+                *saved = Some(opened);
+            });
+            if let Err(error) = saved {
+                eprintln!("[floating] floating Scratchpad not saved: {error:?}");
+            }
+        }
+        Err(_) => {
+            take(&label);
+            destroy(app, &label);
+        }
+    }
+    report(app);
+    shown
+}
+
+/// Where the Scratchpad first floats: `SCRATCHPAD_SIZE`, in the middle of the cursor's monitor.
+fn scratchpad_rect(monitors: &[platform::Monitor]) -> Rect {
+    let cursor = platform::cursor_pos();
+    let monitor = monitors
+        .iter()
+        .find(|monitor| cursor.is_some_and(|cursor| monitor.bounds.contains(cursor)))
+        .or(monitors.first());
+    let (dpi, work) = monitor.map_or(
+        (
+            platform::BASE_DPI,
+            Rect {
+                left: 0,
+                top: 0,
+                right: 1280,
+                bottom: 720,
+            },
+        ),
+        |monitor| (monitor.dpi, monitor.work),
+    );
+    let width = scale_dpi(dpi, floats::SCRATCHPAD_SIZE.0 + 2 * floats::SHADOW_PAD);
+    let height = scale_dpi(dpi, floats::SCRATCHPAD_SIZE.1 + 2 * floats::SHADOW_PAD);
+    let left = (work.left + work.right - width) / 2;
+    let top = (work.top + work.bottom - height) / 2;
+    floats::fit_to_monitors(
+        Rect {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        },
+        monitors,
+    )
+}
+
+/// Reopens the Scratchpad at startup if it floated when the app last ran. Off the main thread.
+pub fn restore_scratchpad(app: &AppHandle) {
+    if !crate::notes::scratchpad_place(app).is_some_and(|place| place.open) {
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        if let Err(error) = open_scratchpad(&app, false) {
+            eprintln!("[floating] Scratchpad not reopened: {error:?}");
+        }
+    });
+}
+
+/// Brings the floating Scratchpad to the user: expanded, taking clicks, with keyboard focus.
+pub fn show_scratchpad(app: &AppHandle) -> Result<(), Error> {
+    let label = registry()
+        .scratchpad()
+        .filter(|live| !live.closing)
+        .map(|live| live.label.clone())
+        .ok_or_else(|| Error::unexpected("the Scratchpad does not float"))?;
+    if with_live(&label, |live| live.click_through)? {
+        set_click_through(app, &label, false)?;
+    }
+    set_collapsed(&label, false)?;
+    let (raw, _) = shown(&label)?;
+    platform::activate(raw);
+    Ok(())
+}
+
+/// Asks the floating Scratchpad to close: it does once its pad is saved (`close_own`), and the
+/// panel's tab edits it again.
+pub fn bring_back_scratchpad(app: &AppHandle) {
+    let closing = registry().mark_closing_where(|live| live.kind == Kind::Scratchpad);
+    forget_closed(app, closing);
+}
+
+/// The Scratchpad closed: it does not reopen at startup. Its place stays.
+fn scratchpad_closed(app: &AppHandle) {
+    let saved = crate::notes::set_scratchpad_place(app, |saved| {
+        if let Some(saved) = saved {
+            saved.open = false;
+        }
+    });
+    if let Err(error) = saved {
+        eprintln!("[floating] closed Scratchpad not saved: {error:?}");
+    }
+}
+
+/// The Scratchpad's files or the primary space may have changed: the floating one reads them
+/// again.
+pub fn scratchpad_changed() {
+    let mut registry = registry();
+    if let Some(live) = registry
+        .live
+        .iter_mut()
+        .find(|live| live.kind == Kind::Scratchpad)
+    {
+        live.revision += 1;
+        live.changed();
+    }
+}
+
+/// Sends `text` to the floating Scratchpad, which appends it; false when it does not float.
+pub fn scratchpad_send(text: String) -> bool {
+    let mut registry = registry();
+    let Some(live) = registry
+        .live
+        .iter_mut()
+        .find(|live| live.kind == Kind::Scratchpad && !live.closing)
+    else {
+        return false;
+    };
+    INBOX.lock().unwrap_or_else(|e| e.into_inner()).push(text);
+    live.inbox += 1;
+    live.changed();
+    true
+}
+
+/// The text sent to the floating Scratchpad `label` since it last took it.
+pub fn scratchpad_inbox(label: &str) -> Result<Vec<String>, Error> {
+    scratchpad_caller(label)?;
+    Ok(std::mem::take(
+        &mut *INBOX.lock().unwrap_or_else(|e| e.into_inner()),
+    ))
+}
+
+/// Asks the panel to create a note with `content`, the floating Scratchpad `label`'s text, and
+/// waits for its answer. Never on the main thread.
+pub fn promote_scratchpad(
+    app: &AppHandle,
+    label: &str,
+    content: String,
+) -> Result<Promoted, Error> {
+    scratchpad_caller(label)?;
+    let request = NEXT_PROMOTION.fetch_add(1, Ordering::SeqCst) + 1;
+    let (reply, answer) = mpsc::channel();
+    promotions().insert(request, reply);
+    let asked = app
+        .emit_to(
+            "main",
+            SCRATCHPAD_PROMOTE,
+            PromoteRequest { request, content },
+        )
+        .map_err(Error::unexpected);
+    let answered = asked.and_then(|()| {
+        answer
+            .recv_timeout(PROMOTE_WAIT)
+            .map_err(|_| Error::unexpected("the panel did not answer"))
+    });
+    promotions().remove(&request);
+    answered
+}
+
+/// The panel answers the promotion `request`.
+pub fn scratchpad_promoted(request: u64, promoted: Promoted) {
+    if let Some(reply) = promotions().remove(&request) {
+        let _ = reply.send(promoted);
+    }
+}
+
+fn promotions() -> MutexGuard<'static, BTreeMap<u64, Sender<Promoted>>> {
+    PROMOTIONS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The floating Scratchpad `label` sends the user to the panel's Scratchpad tab.
+pub fn scratchpad_to_panel(app: &AppHandle, label: &str) -> Result<(), Error> {
+    scratchpad_caller(label)?;
+    app.emit_to("main", SCRATCHPAD_TO_PANEL, ())
+        .map_err(Error::unexpected)
 }
 
 /// The window's state when it loads; later changes go to `channel`, replacing the one it handed
@@ -2170,7 +2623,7 @@ fn live_note(label: &str) -> Result<(String, crate::notes::FolderIdentity), Erro
 /// Sizes the post-it's text against the panel's.
 pub fn set_text_scale(label: &str, scale: f64) -> Result<(), Error> {
     with_live(label, |live| {
-        if live.kind != Kind::Note {
+        if !live.kind.has_text() {
             return Err(Error::unexpected("command restricted to post-its"));
         }
         live.text_scale = floats::clamp_text_scale(scale);
@@ -2190,7 +2643,7 @@ pub fn set_collapsed(label: &str, collapsed: bool) -> Result<(), Error> {
     let (kind, collapse, expanded_height) = with_live(label, |live| {
         (live.kind, live.collapse.clone(), live.expanded_height)
     })?;
-    if kind != Kind::Note {
+    if !kind.has_text() {
         return Err(Error::unexpected("command restricted to post-its"));
     }
     let (raw, _) = shown(label)?;
@@ -2221,7 +2674,7 @@ pub fn set_collapsed(label: &str, collapsed: bool) -> Result<(), Error> {
 pub fn fit(label: &str, width: f64, height: f64) -> Result<(), Error> {
     let _collapsing = COLLAPSING.lock().unwrap_or_else(|e| e.into_inner());
     let (kind, collapsed) = with_live(label, |live| (live.kind, live.collapse.get()))?;
-    if kind != Kind::Note {
+    if !kind.has_text() {
         return Err(Error::unexpected("command restricted to post-its"));
     }
     let valid = |value: f64| value.is_finite() && value > 0.0;
@@ -2624,8 +3077,8 @@ fn standing(registry: &Registry, key: &str) -> Standing {
         };
     }
     match registry.live.iter().find(|live| live.label == key) {
-        Some(live) if live.editing && live.parked => Standing::Parked,
-        Some(live) if live.editing => Standing::Editing,
+        Some(live) if live.edits() && live.parked => Standing::Parked,
+        Some(live) if live.edits() => Standing::Editing,
         _ => Standing::Done,
     }
 }
@@ -2643,7 +3096,7 @@ fn finish_where(hold: Option<Hold>, picked: impl Fn(&Live) -> bool) -> bool {
         for live in registry
             .live
             .iter_mut()
-            .filter(|live| live.editing && picked(live))
+            .filter(|live| live.edits() && picked(live))
         {
             if live.parked {
                 editors.push((live.label.clone(), Standing::Parked));
@@ -2731,10 +3184,12 @@ fn answer_finish(request: u64, key: &str, saved: bool) {
 /// its edit as `end_edit` does, or could not and goes on editing. Focus stays: whoever asked, an
 /// editor taking the note, the exit or a folder choice, takes it next.
 pub fn finished(app: &AppHandle, label: &str, request: u64, saved: bool) -> Result<(), Error> {
-    if with_live(label, |live| live.kind)? != Kind::Note {
+    let kind = with_live(label, |live| live.kind)?;
+    if !kind.has_text() {
         return Err(Error::unexpected("command restricted to post-its"));
     }
-    if saved {
+    // The Scratchpad goes on editing once saved: it always edits.
+    if saved && kind == Kind::Note {
         end_edit(app, label, true)?;
     }
     answer_finish(request, label, saved);
@@ -2756,6 +3211,13 @@ pub fn panel_released(request: u64, path: &str, released: bool) {
 /// for one parked, which cannot save until its folder returns. Waits, so never on the main thread.
 pub fn finish_edits(hold: Hold) -> bool {
     finish_where(Some(hold), |_| true)
+}
+
+/// Before a primary space change: no edit begins until `release_edits(Hold::Choice)`, and the
+/// floating Scratchpad saves and takes no edit meanwhile. Answers whether it saved. Waits, so
+/// never on the main thread.
+pub fn finish_scratchpad() -> bool {
+    finish_where(Some(Hold::Choice), |live| live.kind == Kind::Scratchpad)
 }
 
 /// Edits may begin again as far as `hold` goes: the exit or folder choice `finish_edits` held them
@@ -2864,7 +3326,9 @@ pub struct Zoomed {
 fn image_only(label: &str) -> Result<(), Error> {
     match with_live(label, |live| live.kind)? {
         Kind::Image => Ok(()),
-        Kind::Note => Err(Error::unexpected("command restricted to floating images")),
+        Kind::Note | Kind::Scratchpad => {
+            Err(Error::unexpected("command restricted to floating images"))
+        }
     }
 }
 
@@ -3948,5 +4412,112 @@ mod tests {
         let mut registry = post_its(&["a.md"]);
         registry.live[0].click_through = true;
         assert!(!registry.focusable_note(&registry.live[0]));
+    }
+
+    fn scratchpad_entry() -> Entry {
+        Entry {
+            kind: Kind::Scratchpad,
+            path: String::new(),
+            ..image("a.png")
+        }
+    }
+
+    /// A registry with a post-it of `a.md` and the Scratchpad, both shown.
+    fn with_scratchpad() -> (Registry, String) {
+        let mut registry = post_its(&["a.md"]);
+        let label = registry.reserve_scratchpad(&scratchpad_entry()).unwrap();
+        for live in &mut registry.live {
+            (live.raw, live.shown) = (7, true);
+        }
+        (registry, label)
+    }
+
+    // Catches a post-it, an image or a closing Scratchpad reaching the Scratchpad's pads.
+    #[test]
+    fn only_the_scratchpad_window_reaches_its_commands() {
+        let (mut registry, label) = with_scratchpad();
+        assert!(registry.scratchpad_caller(&label).is_ok());
+        assert!(registry.scratchpad_caller("float-1").is_err());
+        assert!(registry.scratchpad_caller("main").is_err());
+        assert!(registry.scratchpad_caller("float-424242").is_err());
+        registry.mark_closed(&label);
+        assert!(registry.scratchpad_caller(&label).is_err());
+    }
+
+    // Catches a second Scratchpad window, which would edit the same pad as the first.
+    #[test]
+    fn the_scratchpad_floats_in_one_window_at_a_time() {
+        let (mut registry, label) = with_scratchpad();
+        assert!(registry.reserve_scratchpad(&scratchpad_entry()).is_err());
+        // Still closing, it saves: the panel does not edit yet, nor does another window open.
+        registry.mark_closed(&label);
+        assert!(registry.scratchpad().is_some());
+        assert!(registry.reserve_scratchpad(&scratchpad_entry()).is_err());
+        registry.take(&label);
+        assert!(registry.scratchpad().is_none());
+        assert!(registry.reserve_scratchpad(&scratchpad_entry()).is_ok());
+    }
+
+    // Catches a vault locking or another folder chosen closing or parking the Scratchpad, which
+    // belongs to the primary space, not to the notes folder.
+    #[test]
+    fn a_folder_change_keeps_the_scratchpad() {
+        let (mut registry, label) = with_scratchpad();
+        let gone: Vec<_> = registry
+            .revoke()
+            .into_iter()
+            .map(|live| live.label)
+            .collect();
+        assert_eq!(gone, ["float-1"]);
+        assert!(registry.begin_switch().is_empty());
+        let live = registry.scratchpad().unwrap();
+        assert_eq!(live.label, label);
+        assert!(!live.parked && !live.closing);
+        assert!(registry.paths().is_empty());
+    }
+
+    // Catches the Scratchpad closing with its text unsaved, or never closing once it saved.
+    #[test]
+    fn a_close_asks_the_scratchpad_to_save_first() {
+        let (mut registry, label) = with_scratchpad();
+        let closing = registry.mark_closing_where(|live| live.kind == Kind::Scratchpad);
+        assert!(closing.is_empty());
+        assert_eq!(registry.scratchpad().unwrap().close_requested, 1);
+        let closed = registry.mark_closed(&label);
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0].kind, Kind::Scratchpad);
+    }
+
+    // Catches the exit or a folder choice not waiting for the Scratchpad's save.
+    #[test]
+    fn the_scratchpad_always_has_text_to_finish() {
+        let (registry, label) = with_scratchpad();
+        assert_eq!(standing(&registry, &label), Standing::Editing);
+        assert_eq!(standing(&registry, "float-1"), Standing::Done);
+    }
+
+    // Catches the Scratchpad taking edits after it saved for the exit or a folder change, which
+    // the exit would then lose.
+    #[test]
+    fn the_scratchpad_hears_while_edits_are_held() {
+        let (mut registry, _) = with_scratchpad();
+        registry.hold(Hold::Exit);
+        assert!(registry.scratchpad().unwrap().held);
+        registry.hold(Hold::Choice);
+        registry.release(Hold::Exit);
+        assert!(registry.scratchpad().unwrap().held);
+        registry.release(Hold::Choice);
+        assert!(!registry.scratchpad().unwrap().held);
+    }
+
+    // Catches the Scratchpad taking a note's edit lease or showing as one of the notes floating.
+    #[test]
+    fn the_scratchpad_holds_no_note() {
+        let (mut registry, label) = with_scratchpad();
+        assert!(registry.begin_edit(&label).is_err());
+        assert!(registry.editing(&label, 0).is_err());
+        assert!(registry.editing_paths().is_empty());
+        assert_eq!(registry.paths(), ["a.md"]);
+        assert!(begins(&mut registry, "float-1"));
     }
 }

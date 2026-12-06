@@ -679,6 +679,16 @@ is an empty pad.
   the edge tab), with live Markdown formatting, slash commands, find and replace, spelling,
   `NoteStats` and text transforms, without frontmatter folding or metadata commands. Esc flushes
   and closes/unfocuses the panel once saved.
+- **Floating window:** `Float` (picture-in-picture icon) in the action bar saves the pad and opens
+  it in a floating window with a post-it's frame and controls (title "Scratchpad", collapse,
+  opacity, click-through, Alt+drag, resize, text size and its keys), first `SCRATCHPAD_SIZE` in the
+  middle of the cursor's monitor, then where the user left it, reopened at startup. It keeps the
+  tab's content, without `Float`: dots, actions, notices and editor, always editing, taking focus
+  when clicked; Esc only saves. "Open in panel" and close both bring it back. Meanwhile the tab
+  shows "The Scratchpad is floating in its own window." with `Show` (expands and focuses it) and
+  `Bring back`, plus Unlock and "Use this folder" while the primary space is away; the window's own
+  notice offers "Open in panel" instead. Send to Scratchpad appends in the window and expands it;
+  Promote to note opens the new note in the panel.
 
 ## Clipboard
 
@@ -792,8 +802,9 @@ writing history to disk.
   then, past a 1 px `--color-line` divider, a small muted `blend` icon and a short opacity slider
   from 15% to 100% in 5% steps, its thin track `--color-fg` up to the small `--color-fg` thumb and
   `--color-line` after it, no accent; "Let clicks through" as a quiet
-  `IconButton` whose pointer icon is outlined when off and filled when on; and Close. Only the
-  image fades: the pill stays opaque. Alt+wheel anywhere, or the wheel over the pill, changes the
+  `IconButton` whose pointer icon is outlined when off and filled when on; and Close. Over the
+  image only the zoom and Close show; the rest join them, to their left, with the pointer over the
+  pill, or whenever Alt reveals a window letting clicks through. Only the image fades: the pill stays opaque. Alt+wheel anywhere, or the wheel over the pill, changes the
   opacity. Ctrl+wheel zooms: the window grows or shrinks around its center, stopping at the image's
   natural size (1:1) on the way. The window, including its gutter, can grow to the edges of the
   monitor's work area. Past that the image zooms inside the window, toward the pointer, up to 8×,
@@ -843,11 +854,12 @@ writing history to disk.
   reopening behavior. The sheet uses `--color-surface`, a 1 px `--color-line` border and
   `--radius-sm`. The note renders as in the panel, title included, inside `--space-2` by
   `--space-3` padding, which the text keeps from both edges even while it scrolls, scrolling with
-  the wheel. The title bar shows the note name. On window hover or keyboard focus, the name slides
-  right to reveal the collapse chevron on its left, using the note list's transform and opacity
-  transitions. While collapsed, the right-pointing chevron stays visible for expanding the note.
-  On hover, the pencil, "Open in panel", opacity, "Let clicks through" and Close appear on the
-  right. Double-clicking the bar background also collapses or expands it. A collapsed post-it
+  the wheel. The title bar shows the note name. On window hover, the pencil and Close appear on the
+  right, after the text size while it is not 100%. With the pointer over the bar itself, or its
+  opacity slider open, "Fit to content", "Open in panel", opacity and "Let clicks through" join
+  them on their left, and the name slides right to reveal the collapse chevron on its left (also on
+  keyboard focus), using the note list's transform and opacity transitions. While collapsed, the
+  right-pointing chevron stays visible for expanding the note. Double-clicking the bar background also collapses or expands it. A collapsed post-it
   shows only the bar and resizes horizontally.
   The opacity button opens a slider below the bar, expanding a collapsed note to make room. The
   slider goes from 15% to 100% in 5% steps. Pressing Esc, pressing outside the slider and its
@@ -872,9 +884,12 @@ writing history to disk.
   Keep mine above the editor, keeping the text and staying open until the choice succeeds; a
   failure shows its error below, to choose again. If the notes folder goes, the editor hides at once and
   "Waiting for the notes folder; your changes are kept." offers "Discard changes"; with nothing
-  unsaved the window just goes, as others do. Ctrl+wheel sizes the
-  text in 10% steps from 50% to 300%, kept with the window, and Ctrl+double-click returns it to
-  100%. A note link opens its destination in the panel, and its right-click menu can open the note
+  unsaved the window just goes, as others do. Ctrl+wheel, Ctrl+= and Ctrl+− (also while editing)
+  size the text in 10% steps from 50% to 300%, kept with the window, over the text size in
+  Preferences. Away from 100% the size shows in the title bar (`--font-size-sm`, `--color-muted`,
+  tabular figures, tooltip naming these keys) just left of the pencil, where the controls the bar
+  adds never move it; clicking it, Ctrl+0 outside the editor (where it makes a paragraph), or
+  Ctrl+double-click while reading returns it to 100%. A note link opens its destination in the panel, and its right-click menu can open the note
   or copy the link. Web links in the post-it are inactive. Clicking a task or choosing "Focus
   floating note" in the panel's card menu gives the post-it keyboard focus for reading controls.
   Escape gives keyboard focus back. A right click elsewhere outside the editor opens the note's card
@@ -1016,7 +1031,8 @@ tab label.
   changes only notes (cards, post-its, the preview, the editor), "Text font" and "Code font" fields
   listing the default, the suggested families and the installed ones, each in its own font and
   filtered as typed, then "Text size" radio buttons (Small, Default, Large, Larger: 12, 13, 15 and
-  17 px of body text, its spacing scaled along) and "Restore default text"; all applied at once, a
+  17 px of body text, its spacing scaled along; in the panel Ctrl+= and Ctrl+− step through them and
+  Ctrl+0 outside the editor returns to Default) and "Restore default text"; all applied at once, a
   post-it's own zoom on top. "Text colors": a hint with the syntax, "Adjust the other theme
   automatically" (checked; choosing one theme's value sets the other's to the same hue at the mirrored
   CIELAB tone, 120 − L*, as Material pairs text roles 40 ↔ 80), then a borderless table headed Name,

@@ -6,7 +6,7 @@ git history (`git log --merges`) and releases in the tags.
 
 ## Next
 
-No stage is planned; choose one from Later or a new need.
+No stage planned: choose the next one from "Later" or a new request.
 
 ## Later
 
@@ -18,8 +18,6 @@ Reassess later, without a stage:
   cloud API, likely as a plugin ([0019](decisions/0019-plugins.md)). Post-it checkboxes still flip
   only the marker (Rust), without `✅` or recurrence.
 
-- Optionally float the Scratchpad (standard, M), with its own window kind and save command, and an
-  edit lease shared between the tab and the floating window.
 - Privacy deterrents (former M18): Windows Hello lock after inactivity (advanced, M; high friction
   against the quick-reference hover flow, and Cryptomator already covers real encryption and
   biometrics; `floating::hide_all` and `show_all` remain in place if revisited) and optional

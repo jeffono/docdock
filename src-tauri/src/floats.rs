@@ -31,6 +31,8 @@ pub const TITLE_HEIGHT: u32 = 28;
 const LABEL_PREFIX: &str = "float-";
 /// The size a post-it opens at, in logical pixels, without its gutter.
 pub const NOTE_SIZE: (u32, u32) = (300, 320);
+/// The size the Scratchpad first floats at: room for its tools on one row.
+pub const SCRATCHPAD_SIZE: (u32, u32) = (400, 440);
 /// How small or large a post-it's text gets against the panel's, in whole percents.
 pub const MIN_TEXT_SCALE: f64 = 0.5;
 pub const MAX_TEXT_SCALE: f64 = 3.0;
@@ -78,6 +80,58 @@ pub enum Kind {
     Image,
     /// A note shown read-only: a post-it.
     Note,
+    /// The Scratchpad (decision 0023): at most one, saved in the settings, never in `floating.json`.
+    Scratchpad,
+}
+
+impl Kind {
+    /// Shows text under a title bar, so it collapses to the bar and takes any proportions.
+    pub fn has_text(self) -> bool {
+        matches!(self, Self::Note | Self::Scratchpad)
+    }
+}
+
+/// The floating Scratchpad's place in the settings, as an `Entry`'s, and whether it was open.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ScratchpadPlace {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub opacity: f64,
+    pub text_scale: f64,
+    #[serde(default)]
+    pub collapsed: bool,
+    /// It floated when the app last ran: it reopens at startup.
+    #[serde(default)]
+    pub open: bool,
+}
+
+impl ScratchpadPlace {
+    pub fn rect(&self) -> Rect {
+        Rect {
+            left: self.x,
+            top: self.y,
+            right: self.x.saturating_add(self.width),
+            bottom: self.y.saturating_add(self.height),
+        }
+    }
+
+    pub fn set_rect(&mut self, rect: Rect) {
+        (self.x, self.y) = (rect.left, rect.top);
+        (self.width, self.height) = (rect.right - rect.left, rect.bottom - rect.top);
+    }
+
+    /// A place that reads back as one: positive sizes, opacity and text size within their bounds.
+    pub fn valid(mut self) -> Option<Self> {
+        if self.width <= 0 || self.height <= 0 {
+            return None;
+        }
+        self.opacity = clamp_opacity(self.opacity);
+        self.text_scale = clamp_text_scale(self.text_scale);
+        Some(self)
+    }
 }
 
 /// One saved floating window. Coordinates are physical pixels on the virtual screen.
@@ -125,7 +179,12 @@ impl Entry {
     }
 
     fn valid(&self) -> bool {
-        valid_id(&self.id) && !self.path.is_empty() && self.width > 0 && self.height > 0
+        // The Scratchpad's place is in the settings: an entry naming it is not one of ours.
+        self.kind != Kind::Scratchpad
+            && valid_id(&self.id)
+            && !self.path.is_empty()
+            && self.width > 0
+            && self.height > 0
     }
 }
 
@@ -856,6 +915,41 @@ mod tests {
         assert_eq!(saved["entries"][0], note);
         assert_eq!(saved["entries"][1], broken);
         assert_eq!(saved["entries"][2]["path"], "b.png");
+    }
+
+    // Catches a notes folder's `floating.json` opening a Scratchpad window, which belongs to the
+    // settings (decision 0023).
+    #[test]
+    fn a_scratchpad_entry_in_a_notes_folder_is_not_opened() {
+        let mut scratchpad = entry(ID, "a.md");
+        scratchpad.kind = Kind::Scratchpad;
+        let file = serde_json::json!({ "version": 1, "entries": [scratchpad] });
+        let store = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
+        assert_eq!(store.entries().count(), 0);
+    }
+
+    // Catches a hand-edited place reopening the Scratchpad invisible or with no size.
+    #[test]
+    fn a_scratchpad_place_reads_back_within_bounds() {
+        let place = ScratchpadPlace {
+            x: 10,
+            y: 20,
+            width: 300,
+            height: 0,
+            opacity: 0.0,
+            text_scale: 9.0,
+            collapsed: false,
+            open: true,
+        };
+        assert_eq!(place.valid(), None);
+        let place = ScratchpadPlace {
+            height: 200,
+            ..place
+        }
+        .valid()
+        .unwrap();
+        assert_eq!(place.opacity, MIN_OPACITY);
+        assert_eq!(place.text_scale, MAX_TEXT_SCALE);
     }
 
     // Catches an older build opening or overwriting a file a newer one wrote.

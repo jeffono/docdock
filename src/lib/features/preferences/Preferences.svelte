@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { applyNoteText } from "../../fonts";
+import { applyNoteText, textSizes } from "../../fonts";
 import { dateTime, errorText, type MessageKey, t } from "../../i18n";
 import {
   type ActiveFolder,
@@ -304,7 +304,6 @@ let noteText = $state<NoteTextStyle | null>(null);
 /** The installed families; empty until listed, or when they cannot be. */
 let families = $state<string[]>([]);
 let familiesFailed = $state(false);
-const textSizes = ["small", "default", "large", "larger"] as const;
 function setNoteText(change: Partial<NoteTextStyle>) {
   if (!noteText) return;
   const next = { ...noteText, ...change };

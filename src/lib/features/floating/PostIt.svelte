@@ -65,7 +65,7 @@ import FloatEdges from "./FloatEdges.svelte";
 import { latestSender, stepOpacity } from "./opacity";
 import type { FloatSession } from "./session";
 import TitleBar from "./TitleBar.svelte";
-import { stepTextScale } from "./text-scale";
+import { fromEditor, stepTextScale, zoomKey } from "./text-scale";
 
 let { session }: { session: FloatSession } = $props();
 
@@ -992,6 +992,15 @@ const copyKeys = (event: KeyboardEvent) =>
   !event.shiftKey &&
   (event.key.toLowerCase() === "c" || event.key === "Insert");
 
+/** Ctrl+= / Ctrl+− / Ctrl+0 size the text, reading or editing, ahead of the editor. */
+function zoomKeys(event: KeyboardEvent) {
+  const zoom = zoomKey(event, fromEditor(event));
+  if (!zoom) return;
+  event.preventDefault();
+  event.stopPropagation();
+  setTextScale(zoom === "reset" ? 1 : stepTextScale(textScale, zoom === "in"));
+}
+
 function keydown(event: KeyboardEvent) {
   // The reading view copies its selection itself, as its Copy item does, rather than rely on the
   // browser's copy of a selection made while the window had no focus.
@@ -1060,7 +1069,7 @@ onMount(() => {
 });
 </script>
 
-<svelte:window onresize={measureRail} onkeydown={keydown} onpointerup={pointerup} onpointercancel={pointerup} onfocus={focusReadingTask} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
+<svelte:window onresize={measureRail} onkeydowncapture={zoomKeys} onkeydown={keydown} onpointerup={pointerup} onpointercancel={pointerup} onfocus={focusReadingTask} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
 
 <div
   class="float"
@@ -1156,6 +1165,8 @@ onMount(() => {
     gone={gone || edit.mode === "parked"}
     editing={edit.mode !== "read"}
     status={statusText}
+    {textScale}
+    onresettext={() => setTextScale(1)}
     onopacity={setOpacity}
     opacityOpen={opacityOpen && !collapsed}
     ontoggleopacity={toggleOpacity}

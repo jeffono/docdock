@@ -4,19 +4,16 @@ import { onMount, tick } from "svelte";
 import { on } from "svelte/events";
 import { errorText, type MessageKey, t } from "../../i18n";
 import {
-  clipboardWrite,
+  floatScratchpadToPanel,
   type OpenNote,
   onPanelHidden,
   onScratchpadChanged,
-  openExternal,
+  onScratchpadFloating,
   panelClose,
   type ScratchpadFolder,
-  scratchpadContents,
-  scratchpadFolder,
-  scratchpadOpen,
-  scratchpadSave,
-  scratchpadSelect,
-  scratchpadSelected,
+  scratchpadBringBack,
+  scratchpadFloat,
+  scratchpadFloating,
   scratchpadTrust,
 } from "../../ipc";
 import Button from "../../ui/Button.svelte";
@@ -28,12 +25,15 @@ import { systemLink } from "../notes/link-actions";
 import MarkdownEditor from "../notes/MarkdownEditor.svelte";
 import { spaces } from "../notes/spaces-store";
 import UnlockVault from "../preferences/UnlockVault.svelte";
+import { panelApi, type ScratchpadApi } from "./api";
 import { appendDraftEdit } from "./draft";
 import { scratchpadSyncAction } from "./folder-sync";
 import { createPadSession, type PadSession, switchPadAfterFlush } from "./session";
 
 let {
   active = false,
+  api = panelApi,
+  floating = false,
   choose,
   exclusive,
   onfoldertrusted,
@@ -41,13 +41,23 @@ let {
   onopenpage,
 }: {
   active?: boolean;
-  choose: () => Promise<string | undefined>;
+  /** The panel's commands, or the floating window's own. */
+  api?: ScratchpadApi;
+  /** In the floating window (decision 0023): its folder is chosen, trusted and unlocked in the panel. */
+  floating?: boolean;
+  choose?: () => Promise<string | undefined>;
   /** Runs a trust of the primary space as Notes runs a choice, after its work under way. */
-  exclusive: <T>(run: () => Promise<T>) => Promise<T | undefined>;
-  onfoldertrusted: () => Promise<void>;
+  exclusive?: <T>(run: () => Promise<T>) => Promise<T | undefined>;
+  onfoldertrusted?: () => Promise<void>;
   onpromote: (content: string, afterCreate: () => Promise<void>) => Promise<string | undefined>;
-  onopenpage: (url: string) => Promise<void>;
+  /** Opens a link in the panel's browser; the floating window has none. */
+  onopenpage?: (url: string) => Promise<void>;
 } = $props();
+
+/** The panel's tab while the Scratchpad floats in its own window: it then edits nothing. */
+let floated = $state(false);
+/** The tab saves its text before the window opens. */
+let floatingOut = $state(false);
 
 /** The primary space's folder, which holds the Scratchpad whichever space is active (0017). */
 let folder = $state<ScratchpadFolder | null>(null);
@@ -136,7 +146,7 @@ async function openLinkMenu(
   if (menuLink?.url === url && from.isConnected) linkMenu.show({ at, from });
 }
 function openSystemLink(url: URL) {
-  void openExternal(url.href).catch((e) => {
+  void api.openExternal(url.href).catch((e) => {
     error = errorText(e);
   });
 }
@@ -163,7 +173,7 @@ function setupAutosave(baseVersion: string, from: string) {
   saving?.stop();
   status = "saved";
   error = "";
-  session = createPadSession(selectedPad, from, baseVersion, scratchpadSave, (next, cause) => {
+  session = createPadSession(selectedPad, from, baseVersion, api.save, (next, cause) => {
     revision++;
     status = next;
     if (next === "saved") folderGone = null;
@@ -176,7 +186,7 @@ function setupAutosave(baseVersion: string, from: string) {
  * that never answer do not hold it. */
 let loading = $state(0);
 function locked() {
-  return busy() || folderSwitching;
+  return busy() || folderSwitching || floatingOut;
 }
 /** What defers a sync. A folder switch does not: its reload is the sync that brings the new text in. */
 function busy() {
@@ -186,7 +196,7 @@ function busy() {
 async function refreshContents() {
   const current = generation;
   try {
-    const result = await scratchpadContents();
+    const result = await api.contents();
     if (current === generation && result.folder === folder?.path) contents = result.contents;
   } catch {
     // Indicators are best-effort; they must never block opening or saving the current draft.
@@ -209,12 +219,7 @@ async function switchPad(pad: number) {
   try {
     // The old autosave keeps its pad and base until all pending writes finish. A failure leaves
     // the old editor (including its undo history) in place, with the existing save notice.
-    const note = await switchPadAfterFlush(
-      session,
-      pad,
-      scratchpadOpen,
-      () => current === generation,
-    );
+    const note = await switchPadAfterFlush(session, pad, api.open, () => current === generation);
     if (!note) return;
     const state = editorCore?.getView()?.state;
     if (state && session)
@@ -236,7 +241,7 @@ async function switchPad(pad: number) {
         ? remembered.state
         : undefined;
     try {
-      await scratchpadSelect(pad);
+      await api.select(pad);
     } catch (e) {
       selectionError = errorText(e);
     }
@@ -270,8 +275,8 @@ async function loadFolder(value: ScratchpadFolder | null) {
     editorStates.clear();
     clearState();
     contents = pads.map(() => false);
-    if (value?.state !== "available") return;
-    const note = await scratchpadOpen(selectedPad);
+    if (value?.state !== "available" || floated) return;
+    const note = await api.open(selectedPad);
     if (current !== generation) return;
     opened = note;
     raw = note.text;
@@ -317,6 +322,12 @@ function scheduleReload() {
 }
 
 async function syncWithDisk() {
+  // The window edits: the tab only follows its folder's state, to unlock or trust it.
+  if (floated) {
+    const value = await api.folder();
+    if (floated) folder = value;
+    return;
+  }
   if (!selectionReady || busy()) {
     syncAfterUnlock = true;
     return;
@@ -327,7 +338,7 @@ async function syncWithDisk() {
     if (current !== generation) again = true;
     return current !== generation;
   };
-  const value = await scratchpadFolder();
+  const value = await api.folder();
   if (busy()) {
     syncAfterUnlock = true;
     return;
@@ -369,7 +380,7 @@ async function syncWithDisk() {
     return;
   }
   if (stale() || dirty() || status !== "saved") return;
-  const note = await scratchpadOpen(selectedPad);
+  const note = await api.open(selectedPad);
   if (locked()) {
     syncAfterUnlock = true;
     return;
@@ -398,7 +409,7 @@ async function resolve(keep: boolean) {
   if (resolving || promoting || !opened) return;
   resolving = true;
   try {
-    const disk = await scratchpadOpen(selectedPad);
+    const disk = await api.open(selectedPad);
     if (keep) {
       saving?.stop();
       setupAutosave(disk.version, disk.folder);
@@ -427,7 +438,7 @@ async function discardChanges() {
   if (folder?.state === "available") {
     await loadFolder(folder);
   } else {
-    await loadFolder(await scratchpadFolder().catch(() => folder));
+    await loadFolder(await api.folder().catch(() => folder));
   }
 }
 
@@ -436,9 +447,15 @@ async function trustFolder() {
     error = "";
     const space = folder?.space ?? "";
     const current = generation;
+    if (!exclusive || !onfoldertrusted) return;
     const next = await exclusive(() => scratchpadTrust(space));
     if (next === undefined) {
       error = t("notes.exitBusy");
+      return;
+    }
+    if (floated) {
+      folder = next;
+      await onfoldertrusted();
       return;
     }
     // The primary changed meanwhile: what this answer names is no longer what is shown.
@@ -465,14 +482,69 @@ async function trustFolder() {
 }
 
 async function chooseFolder() {
-  error = (await choose()) ?? "";
+  if (choose) error = (await choose()) ?? "";
+}
+
+function toPanel() {
+  void floatScratchpadToPanel().catch((e) => {
+    error = errorText(e);
+  });
+}
+
+/** The tab hands its pads to a window of their own, once its text is saved. */
+async function floatOut() {
+  if (floating || floated || locked()) return;
+  floatingOut = true;
+  editorCore?.setReadOnly(true);
+  error = "";
+  try {
+    if (opened && (await flush()) !== "saved") return;
+    await scratchpadFloat();
+    setFloated(true);
+  } catch (e) {
+    error = errorText(e);
+  } finally {
+    floatingOut = false;
+    editorCore?.setReadOnly(locked());
+  }
+}
+
+/** The Scratchpad floats now, or came back to the tab, which then reads its pad again. */
+function setFloated(next: boolean) {
+  if (next === floated) return;
+  floated = next;
+  generation++;
+  if (next) {
+    // Only the window saves now.
+    saving?.stop();
+    saving = null;
+    editorStates.clear();
+    clearState();
+    scheduleReload();
+    return;
+  }
+  // The window may have chosen another pad.
+  void api
+    .selected()
+    .then((pad) => {
+      if (!floated) selectedPad = pad;
+    })
+    .catch(() => {})
+    .finally(scheduleReload);
+}
+
+function act(run: () => Promise<void>) {
+  error = "";
+  void run().catch((e) => {
+    error = errorText(e);
+  });
 }
 
 async function copyAll() {
   if (!raw) return;
   try {
     error = "";
-    await clipboardWrite(raw);
+    await api.copy(raw);
     copied = true;
     clearTimeout(copyTimer);
     copyTimer = setTimeout(() => {
@@ -553,6 +625,11 @@ export async function flush(): Promise<AutosaveState> {
   return saving.flush();
 }
 
+/** The Scratchpad floats in its own window: text sent to it goes there. */
+export function isFloated(): boolean {
+  return floated;
+}
+
 export async function prepareExit(): Promise<boolean> {
   if (promoting || resolving || folderSwitching) {
     error = t("scratchpad.exitBusy");
@@ -605,24 +682,34 @@ export function appendText(addition: string): string | undefined {
 }
 
 export async function handleEscape() {
+  // The floating window stays: Esc only saves.
+  if (floating) {
+    await flush();
+    return;
+  }
   if (!opened || (await flush()) === "saved") {
     await panelClose();
   }
 }
 
 onMount(() => {
-  const scratchChanged = onScratchpadChanged(scheduleReload);
-  const hidden = onPanelHidden(() => {
-    closeLinkMenu();
-    copied = false;
-    clearTimeout(copyTimer);
-    if (opened) void flush();
-  });
+  // The floating window hears of changes through its channel instead (`reloadFolder`).
+  const scratchChanged = floating ? null : onScratchpadChanged(scheduleReload);
+  const floats = floating ? null : onScratchpadFloating(setFloated);
+  const hidden = floating
+    ? null
+    : onPanelHidden(() => {
+        closeLinkMenu();
+        copied = false;
+        clearTimeout(copyTimer);
+        if (opened) void flush();
+      });
   // Only if no later read replaced what is shown meanwhile, as after a primary change.
   const first = generation;
-  void Promise.all([scratchpadFolder(), scratchpadSelected()])
-    .then(([value, pad]) => {
+  void Promise.all([api.folder(), api.selected(), floating ? false : scratchpadFloating()])
+    .then(([value, pad, floats]) => {
       selectedPad = pad;
+      floated = floated || floats;
       selectionReady = true;
       if (first === generation) return loadFolder(value);
       scheduleReload();
@@ -635,8 +722,9 @@ onMount(() => {
   return () => {
     clearTimeout(copyTimer);
     saving?.stop();
-    void scratchChanged.then((stop) => stop());
-    void hidden.then((stop) => stop());
+    void scratchChanged?.then((stop) => stop());
+    void floats?.then((stop) => stop());
+    void hidden?.then((stop) => stop());
   };
 });
 </script>
@@ -669,15 +757,29 @@ onMount(() => {
   {#if menuLink}
     {@const target = menuLink}
     <button role="menuitem" tabindex="-1" onclick={() => openSystemLink(target.url)}>{t("link.openBrowser")}</button>
-    {#if target.url.protocol !== "mailto:"}
+    {#if target.url.protocol !== "mailto:" && onopenpage}
       <button role="menuitem" tabindex="-1" onclick={() => void onopenpage(target.url.href).catch((e) => { error = errorText(e); })}>{t("link.openHere")}</button>
     {/if}
-    <button role="menuitem" tabindex="-1" onclick={() => void clipboardWrite(target.href).catch((e) => { error = errorText(e); })}>{t("link.copy")}</button>
+    <button role="menuitem" tabindex="-1" onclick={() => void api.copy(target.href).catch((e) => { error = errorText(e); })}>{t("link.copy")}</button>
   {/if}
 </Menu>
 
-<section bind:this={container} class="scratchpad" hidden={!active} aria-label={t("scratchpad.label")}>
-  {#if opened}
+<section bind:this={container} class="scratchpad" class:floating hidden={!active} aria-label={t("scratchpad.label")}>
+  {#if floated}
+    <div class="empty">
+      <p>{t("scratchpad.floating")}</p>
+      <div class="actions">
+        <Button onclick={() => act(scratchpadFloat)}>{t("scratchpad.show")}</Button>
+        <Button variant="neutral" onclick={() => act(scratchpadBringBack)}>{t("scratchpad.bringBack")}</Button>
+      </div>
+      {#if folder && folder.state !== "available"}
+        <p>{t(folderNotice(folder.state))}</p>
+        <UnlockVault space={folder.space} />
+        {#if folder.state === "unrecognized"}<Button variant="neutral" onclick={trustFolder}>{t("notes.trust")}</Button>{/if}
+      {/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+    </div>
+  {:else if opened}
     <div class="tools">
       <button type="button" class="action" class:copied disabled={raw.length === 0} onclick={copyAll}>
         <Icon name={copied ? "check" : "copy"} />
@@ -691,6 +793,12 @@ onMount(() => {
         <Icon name="filePlus" />
         <span>{t("scratchpad.promote")}</span>
       </button>
+      {#if !floating}
+        <button type="button" class="action" disabled={locked() || folderGone !== null || status === "conflict" || status === "error"} onclick={floatOut}>
+          <Icon name="pictureInPicture" />
+          <span>{t("scratchpad.float")}</span>
+        </button>
+      {/if}
       {#if saveText && status !== "conflict" && status !== "error" && !folderGone}
         <small class="status" role="status">{saveText}</small>
       {/if}
@@ -715,8 +823,12 @@ onMount(() => {
         <div class="notice" role="status">
           <p>{t(goneText[folderGone])}</p>
           <div class="actions">
-            <UnlockVault space={folder?.space} />
-            {#if folderGone === "unrecognized"}<Button onclick={trustFolder}>{t("notes.trust")}</Button>{/if}
+            {#if floating}
+              <Button onclick={toPanel}>{t("postIt.openInPanel")}</Button>
+            {:else}
+              <UnlockVault space={folder?.space} />
+              {#if folderGone === "unrecognized"}<Button onclick={trustFolder}>{t("notes.trust")}</Button>{/if}
+            {/if}
             <button class="discard" onclick={discardChanges}>{t("editor.discard")}</button>
           </div>
         </div>
@@ -783,11 +895,16 @@ onMount(() => {
       <p>{folder && folder.state !== "available" ? t(folderNotice(folder.state)) : t("notes.chooseHint")}</p>
       {#if folder}<p class="path">{folder.path}</p>{/if}
       {#if folder && !folder.active}<p>{t("spaces.scratchpadPrimary", { name: primaryName })}</p>{/if}
-      {#if folder}<UnlockVault space={folder.space} />{/if}
-      {#if folder?.state === "unrecognized"}<Button variant="neutral" onclick={trustFolder}>{t("notes.trust")}</Button>{/if}
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <!-- Choosing changes the active space's folder: only when that is where the Scratchpad is. -->
-      {#if !folder || folder.active}<Button variant="neutral" onclick={chooseFolder}>{t("notes.choose")}</Button>{/if}
+      {#if floating}
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
+        <Button variant="neutral" onclick={toPanel}>{t("postIt.openInPanel")}</Button>
+      {:else}
+        {#if folder}<UnlockVault space={folder.space} />{/if}
+        {#if folder?.state === "unrecognized"}<Button variant="neutral" onclick={trustFolder}>{t("notes.trust")}</Button>{/if}
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
+        <!-- Choosing changes the active space's folder: only when that is where the Scratchpad is. -->
+        {#if !folder || folder.active}<Button variant="neutral" onclick={chooseFolder}>{t("notes.choose")}</Button>{/if}
+      {/if}
     </div>
   {/if}
 </section>
@@ -907,6 +1024,11 @@ onMount(() => {
     --editor-pad-right: var(--space-3);
     --editor-pad-bottom: var(--space-3);
     --editor-pad-left: var(--space-3);
+  }
+
+  /* The floating window's own text size (Ctrl+wheel). */
+  .floating .editor-shell {
+    zoom: var(--text-zoom, 1);
   }
 
   .pads {

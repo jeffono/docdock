@@ -771,8 +771,8 @@ export type FloatUpdate = {
   /** Changes on Escape over a post-it, even while another window has focus. */
   escapeRevision: number;
   version: number;
-  /** A floating image, or a post-it showing a note. */
-  kind: "image" | "note";
+  /** A floating image, a post-it showing a note, or the floating Scratchpad (decision 0023). */
+  kind: "image" | "note" | "scratchpad";
   path: string | null;
   section: string | null;
   /** Changes whenever a post-it's note may have changed: read it again with `floatNote`. */
@@ -813,6 +813,13 @@ export type FloatUpdate = {
   noteText: NoteTextStyle;
   /** The theme chosen in Preferences. */
   theme: Theme;
+  /** Rises when Clipboard sent text to the floating Scratchpad: take it with `floatScratchpadInbox`. */
+  inbox: number;
+  /**
+   * The exit or a folder or primary space change holds edits: the floating Scratchpad, once it
+   * saved for it (`finish`), takes no edit until this is false again.
+   */
+  held: boolean;
 };
 export function floatState(onUpdate: (update: FloatUpdate) => void) {
   const channel = new Channel<FloatUpdate>();
@@ -1041,6 +1048,58 @@ export const scratchpadSave = (pad: number, folder: string, content: string, bas
   invoke<SaveResult>("scratchpad_save", { pad, folder, content, base });
 export const onScratchpadChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("scratchpad-changed", () => handler());
+/** Floats the Scratchpad in its own window, or shows it; save the panel's text first. */
+export const scratchpadFloat = () => invoke<void>("scratchpad_float");
+/** Whether the Scratchpad floats: the panel then neither edits nor saves it. */
+export const scratchpadFloating = () => invoke<boolean>("scratchpad_floating");
+export const onScratchpadFloating = (handler: (floats: boolean) => void): Promise<UnlistenFn> =>
+  listen<boolean>("scratchpad-floating", (event) => handler(event.payload));
+/**
+ * Before a primary space change: the floating Scratchpad saves and takes no edit until
+ * `floatingReleaseEdits(false)`. False when it could not save.
+ */
+export const scratchpadFinishFloat = () => invoke<boolean>("scratchpad_finish_float");
+/** Asks the floating Scratchpad to save and close; the panel edits it again once it did. */
+export const scratchpadBringBack = () => invoke<void>("scratchpad_bring_back");
+/** Sends Clipboard text to the floating Scratchpad; false when it does not float. */
+export const scratchpadSendFloat = (text: string) =>
+  invoke<boolean>("scratchpad_send_float", { text });
+/** The panel's answer to a floating Scratchpad's promotion. */
+export type ScratchpadPromoted = { created: boolean; problem: string | null };
+export const scratchpadPromoted = (request: number, promoted: ScratchpadPromoted) =>
+  invoke<void>("scratchpad_promoted", { request, promoted });
+/** The floating Scratchpad asks for a note with `content`: answer with `scratchpadPromoted`. */
+export const onScratchpadPromote = (
+  handler: (request: number, content: string) => void,
+): Promise<UnlistenFn> =>
+  listen<{ request: number; content: string }>("scratchpad-promote", (event) =>
+    handler(event.payload.request, event.payload.content),
+  );
+/** The floating Scratchpad sends the user to the panel's tab, to unlock or trust its folder. */
+export const onScratchpadToPanel = (handler: () => void): Promise<UnlistenFn> =>
+  listen("scratchpad-to-panel", () => handler());
+
+// The floating Scratchpad window's own commands: Rust runs them only for that window.
+export const floatScratchpadFolder = () =>
+  invoke<ScratchpadFolder | null>("float_scratchpad_folder");
+export const floatScratchpadOpen = (pad: number) =>
+  invoke<OpenNote & { folder: string }>("float_scratchpad_open", { pad });
+export const floatScratchpadContents = () =>
+  invoke<{ folder: string; contents: boolean[] }>("float_scratchpad_contents");
+export const floatScratchpadSelected = () => invoke<number>("float_scratchpad_selected");
+export const floatScratchpadSelect = (pad: number) =>
+  invoke<void>("float_scratchpad_select", { pad });
+export const floatScratchpadSave = (pad: number, folder: string, content: string, base: string) =>
+  invoke<SaveResult>("float_scratchpad_save", { pad, folder, content, base });
+/** The text Clipboard sent since the window last asked. */
+export const floatScratchpadInbox = () => invoke<string[]>("float_scratchpad_inbox");
+/** Asks the panel to create a note with `content`; answers once it did, or why not. */
+export const floatScratchpadPromote = (content: string) =>
+  invoke<ScratchpadPromoted>("float_scratchpad_promote", { content });
+export const floatScratchpadOpenExternal = (url: string) =>
+  invoke<void>("float_scratchpad_open_external", { url });
+/** Shows the panel's Scratchpad tab, where its folder is unlocked or trusted. */
+export const floatScratchpadToPanel = () => invoke<void>("float_scratchpad_to_panel");
 
 export type ClipboardEntry = {
   id: string;

@@ -205,6 +205,8 @@ const en = {
   "shortcut.scratchpad": "Previous / next Scratchpad (wraps at either end)",
   "shortcut.preferences": "Open / close Preferences",
   "shortcut.panelPin": "Pin / unpin panel",
+  "shortcut.textSize":
+    "Note text larger / smaller / default size (Preferences; Ctrl+0 outside the editor)",
   "shortcut.sheet": "Open / close shortcut sheet",
   "shortcut.arrows": "Select item; scroll expanded content first",
   "shortcut.section": "Previous / next section (list focus only)",
@@ -399,6 +401,8 @@ const en = {
   "float.label": "Floating image",
   "float.opacity": "Opacity",
   "float.zoom": "Zoom (Ctrl+wheel)",
+  "float.textSize":
+    "Text size (Ctrl+wheel, Ctrl+= / Ctrl+−); click for 100%, as Ctrl+0 does outside the editor",
   "float.clickThrough": "Let clicks through (hold Alt over the window to reach these controls)",
   "float.close": "Close",
   "postIt.label": "Floating note",
@@ -620,6 +624,12 @@ const en = {
   "scratchpad.copied": "Copied",
   "scratchpad.clear": "Clear",
   "scratchpad.promote": "Promote to note",
+  "scratchpad.float": "Float",
+  "scratchpad.floating": "The Scratchpad is floating in its own window.",
+  "scratchpad.show": "Show",
+  "scratchpad.bringBack": "Bring back",
+  "scratchpad.inboxWaiting":
+    "Text sent from Clipboard is waiting for the Scratchpad; it closes once the text is added.",
   "scratchpad.conflict": "The scratchpad changed outside the app. Your edits are kept here.",
   "scratchpad.exitBusy": "Wait for the scratchpad operation to finish, then try quitting again.",
   "clipboard.label": "Clipboard",
@@ -760,6 +770,7 @@ const en = {
     "The note was restored, but the pinned list could not follow; pin it again.",
   "error.folderEditing": "A note in this folder is being edited; finish editing and try again.",
   "error.noteEditing": "The note is being edited; finish there first.",
+  "error.scratchpadFloating": "The Scratchpad is floating in its own window; edit it there.",
   "error.folderUndoPending":
     "Undo can still bring back an item deleted from this folder, and needs the folder where it is. Close the notice and hide the panel, then move it.",
   "error.movedSince":
@@ -987,6 +998,8 @@ const ptBR: Record<MessageKey, string> = {
   "shortcut.scratchpad": "Scratchpad anterior / seguinte (volta ao início ou ao fim)",
   "shortcut.preferences": "Abrir / fechar Preferências",
   "shortcut.panelPin": "Fixar / desafixar painel",
+  "shortcut.textSize":
+    "Texto das notas maior / menor / tamanho padrão (Preferências; Ctrl+0 fora do editor)",
   "shortcut.sheet": "Abrir / fechar lista de atalhos",
   "shortcut.arrows": "Selecionar item; rolar conteúdo expandido primeiro",
   "shortcut.section": "Seção anterior / seguinte (com foco na lista)",
@@ -1181,6 +1194,8 @@ const ptBR: Record<MessageKey, string> = {
   "float.label": "Imagem flutuante",
   "float.opacity": "Opacidade",
   "float.zoom": "Zoom (Ctrl+roda)",
+  "float.textSize":
+    "Tamanho do texto (Ctrl+roda, Ctrl+= / Ctrl+−); clique para 100%, como Ctrl+0 fora do editor",
   "float.clickThrough":
     "Deixar cliques passarem (segure Alt sobre a janela para alcançar estes controles)",
   "float.close": "Fechar",
@@ -1405,6 +1420,12 @@ const ptBR: Record<MessageKey, string> = {
   "scratchpad.copied": "Copiado",
   "scratchpad.clear": "Limpar",
   "scratchpad.promote": "Promover para nota",
+  "scratchpad.float": "Flutuar",
+  "scratchpad.floating": "O Scratchpad está flutuando em uma janela própria.",
+  "scratchpad.show": "Mostrar",
+  "scratchpad.bringBack": "Trazer de volta",
+  "scratchpad.inboxWaiting":
+    "Há texto enviado pelo Clipboard aguardando o Scratchpad; ele fecha quando o texto for adicionado.",
   "scratchpad.conflict": "O Scratchpad mudou fora do app. Suas edições estão mantidas aqui.",
   "scratchpad.exitBusy": "Aguarde a operação no Scratchpad terminar e tente sair novamente.",
   "clipboard.label": "Clipboard",
@@ -1552,6 +1573,7 @@ const ptBR: Record<MessageKey, string> = {
     "A nota foi restaurada, mas a lista de fixados não acompanhou; fixe-a de novo.",
   "error.folderEditing": "Uma nota desta pasta está em edição; termine a edição e tente de novo.",
   "error.noteEditing": "A nota está em edição; termine lá primeiro.",
+  "error.scratchpadFloating": "O Scratchpad está flutuando em uma janela própria; edite-o lá.",
   "error.folderUndoPending":
     "Desfazer ainda pode trazer de volta um item excluído desta pasta e precisa dela onde está. Feche o aviso e oculte o painel, depois mova a pasta.",
   "error.movedSince":

@@ -30,7 +30,12 @@ if (isImagePreviewWindow()) {
   const session = await floatSession().catch(() => null);
   // A post-it's editor copies through its own command, which Rust grants only while it edits.
   if (session) keepCopiesPrivate(floatClipboardWrite);
-  if (session?.state.kind === "note") {
+  if (session?.state.kind === "scratchpad") {
+    const { default: ScratchpadFloat } = await import(
+      "./lib/features/scratchpad/ScratchpadFloat.svelte"
+    );
+    mount(ScratchpadFloat, { target: document.body, props: { session } });
+  } else if (session?.state.kind === "note") {
     const { default: PostIt } = await import("./lib/features/floating/PostIt.svelte");
     mount(PostIt, { target: document.body, props: { session } });
   } else if (session) {

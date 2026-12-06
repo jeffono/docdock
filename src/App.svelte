@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import Clipboard from "./lib/features/clipboard/Clipboard.svelte";
+import { fromEditor, type ZoomKey, zoomKey } from "./lib/features/floating/text-scale";
 import Notes from "./lib/features/notes/Notes.svelte";
 import ShortcutSheet from "./lib/features/notes/ShortcutSheet.svelte";
 import {
@@ -14,8 +15,11 @@ import { loadTabWheelMode, tabWheelMode } from "./lib/features/preferences/tab-w
 import Scratchpad from "./lib/features/scratchpad/Scratchpad.svelte";
 import EdgeTab from "./lib/features/tab/EdgeTab.svelte";
 import Tasks from "./lib/features/tasks/Tasks.svelte";
+import { stepTextSize } from "./lib/fonts";
 import { errorText, t } from "./lib/i18n";
 import {
+  appNoteText,
+  appSetNoteText,
   exitReady,
   floatingEditCurrent,
   floatingFinishEdits,
@@ -28,6 +32,8 @@ import {
   onPanelPinned,
   onPanelSearch,
   onPanelTabShape,
+  onScratchpadPromote,
+  onScratchpadToPanel,
   onSelectTab,
   onToggleMode,
   onWebState,
@@ -40,6 +46,10 @@ import {
   panelResize,
   panelSetPinned,
   panelTabShape,
+  type ScratchpadPromoted,
+  scratchpadFinishFloat,
+  scratchpadPromoted,
+  scratchpadSendFloat,
   type TabShape,
   type TabSize,
   webHistory,
@@ -150,6 +160,21 @@ function closeReader() {
 let extracting = $state(false);
 let exiting = false;
 let error = $state("");
+/**
+ * Ctrl+= / Ctrl+− / Ctrl+0 step note text's size in Preferences, which the floating windows' own
+ * sizes multiply. One at a time, each from the size kept.
+ */
+let sizing = Promise.resolve();
+function sizeText(zoom: ZoomKey) {
+  sizing = sizing.then(() =>
+    action(
+      appNoteText().then((text) => {
+        const size = zoom === "reset" ? "default" : stepTextSize(text.size, zoom === "in");
+        return size === text.size ? text : appSetNoteText({ ...text, size });
+      }),
+    ),
+  );
+}
 async function action(work: Promise<unknown>) {
   try {
     error = "";
@@ -268,6 +293,18 @@ onMount(() => {
   const stop = onPanelFocus((value) => {
     focus = value;
   });
+  const promoteFloat = onScratchpadPromote((request, content) => {
+    void promoteFromFloat(request, content);
+  });
+  // The floating Scratchpad's folder is unlocked or trusted here.
+  const toScratchpad = onScratchpadToPanel(() => {
+    void action(
+      (async () => {
+        await panelActivate();
+        await switchTab("scratchpad", { shouldFocus: true });
+      })(),
+    );
+  });
   const unpinned = onPanelPinned((value) => {
     pinned = value;
   });
@@ -358,6 +395,13 @@ onMount(() => {
       void action(togglePreferences());
       return;
     }
+    const zoom = zoomKey(event, fromEditor(event));
+    if (zoom) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      sizeText(zoom);
+      return;
+    }
     if (
       !event.isComposing &&
       event.ctrlKey &&
@@ -411,6 +455,8 @@ onMount(() => {
     window.removeEventListener("keydown", shortcut, true);
     for (const listener of [
       stop,
+      promoteFloat,
+      toScratchpad,
       unpinned,
       state,
       visible,
@@ -490,6 +536,16 @@ async function togglePreferences() {
 
 /** A primary space change (0017): the Scratchpad saves first and reads the new primary's file after. */
 async function switchScratchpad(change: () => Promise<void>): Promise<boolean> {
+  // Floating, its window saves and holds its edits; it reads the new primary once released.
+  if (scratchpad.isFloated()) {
+    try {
+      if (!(await scratchpadFinishFloat())) return false;
+      await change();
+    } finally {
+      await floatingReleaseEdits(false);
+    }
+    return true;
+  }
   if (!(await scratchpad.prepareFolderSwitch())) return false;
   try {
     await change();
@@ -499,6 +555,25 @@ async function switchScratchpad(change: () => Promise<void>): Promise<boolean> {
     scratchpad.finishFolderSwitch();
   }
   return true;
+}
+
+/** The floating Scratchpad's promotion: the panel creates and opens the note, then answers it. */
+async function promoteFromFloat(request: number, content: string) {
+  let answered = false;
+  const answer = async (promoted: ScratchpadPromoted) => {
+    if (answered) return;
+    answered = true;
+    await scratchpadPromoted(request, promoted);
+  };
+  try {
+    await panelActivate();
+    const problem = await promoteFromScratchpad(content, () =>
+      answer({ created: true, problem: null }),
+    );
+    await answer({ created: false, problem: problem ?? null });
+  } catch (e) {
+    await answer({ created: false, problem: errorText(e) });
+  }
 }
 
 async function promoteFromScratchpad(
@@ -517,6 +592,8 @@ async function promoteFromScratchpad(
 }
 
 async function sendToScratchpad(text: string): Promise<string | undefined> {
+  // Floating, the Scratchpad takes it in its window (decision 0023).
+  if (scratchpad.isFloated() && (await scratchpadSendFloat(text))) return;
   const problem = scratchpad.appendText(text);
   if (problem) return problem;
   await switchTab("scratchpad", { shouldFocus: true });
