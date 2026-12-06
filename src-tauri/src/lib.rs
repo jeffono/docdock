@@ -213,6 +213,11 @@ pub fn run() {
         commands::scratchpad_selected,
         commands::scratchpad_select,
         commands::scratchpad_save,
+        commands::scratchpad_float,
+        commands::scratchpad_floating,
+        commands::scratchpad_bring_back,
+        commands::scratchpad_send_float,
+        commands::scratchpad_promoted,
         commands::spelling_enabled,
         commands::spelling_set_enabled,
         commands::spelling_languages,
@@ -266,6 +271,16 @@ pub fn run() {
         commands::float_drag,
         commands::float_ready,
         commands::float_resize,
+        commands::float_scratchpad_folder,
+        commands::float_scratchpad_open,
+        commands::float_scratchpad_contents,
+        commands::float_scratchpad_selected,
+        commands::float_scratchpad_select,
+        commands::float_scratchpad_save,
+        commands::float_scratchpad_inbox,
+        commands::float_scratchpad_promote,
+        commands::float_scratchpad_open_external,
+        commands::float_scratchpad_to_panel,
     ];
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
@@ -314,6 +329,7 @@ pub fn run() {
             );
             floating::start(app.handle());
             floating::folder_returned(app.handle());
+            floating::restore_scratchpad(app.handle());
             Ok(())
         })
         // Alt+F4 on the panel would destroy the only UI that can flush saves.

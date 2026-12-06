@@ -84,6 +84,8 @@ pub enum Error {
     FolderEditing,
     /// The note is being edited, in the panel or a post-it; nothing was written.
     NoteEditing,
+    /// The Scratchpad floats in its own window, which alone saves it (decision 0023).
+    ScratchpadFloating,
     /// A note or folder deleted from inside the folder can still come back with Undo, which needs it
     /// where it was; nothing moved.
     FolderUndoPending,

@@ -66,7 +66,9 @@ pub fn spaces_remove(app: AppHandle, id: String) -> Result<crate::notes::Spaces,
 }
 #[tauri::command(async)]
 pub fn spaces_set_primary(app: AppHandle, id: String) -> Result<crate::notes::Spaces, Error> {
-    crate::notes::set_primary_space(&app, &id)
+    let spaces = crate::notes::set_primary_space(&app, &id);
+    crate::floating::scratchpad_changed();
+    spaces
 }
 /// `async`: looking at an offline share can take seconds.
 #[tauri::command(async)]
@@ -1381,7 +1383,9 @@ pub fn scratchpad_trust(
     app: AppHandle,
     space: String,
 ) -> Result<Option<crate::notes::ScratchpadFolder>, Error> {
-    crate::notes::scratchpad_trust(&app, &space)
+    let folder = crate::notes::scratchpad_trust(&app, &space);
+    crate::floating::scratchpad_changed();
+    folder
 }
 #[tauri::command(async)]
 pub fn scratchpad_open(app: AppHandle, pad: u8) -> Result<crate::notes::ScratchpadNote, Error> {
@@ -1407,7 +1411,129 @@ pub fn scratchpad_save(
     content: String,
     base: String,
 ) -> Result<crate::notes::Saved, Error> {
+    // One editor at a time: while the Scratchpad floats, only its window saves it.
+    if crate::floating::scratchpad_floats() {
+        return Err(Error::ScratchpadFloating);
+    }
     crate::notes::scratchpad_save(&app, pad, &folder, &content, &base)
+}
+/// Floats the Scratchpad in its own window, or shows it; the panel saved its text first.
+#[tauri::command(async)]
+pub fn scratchpad_float(app: AppHandle) -> Result<(), Error> {
+    crate::floating::open_scratchpad(&app, true)
+}
+/// Whether the Scratchpad floats, for a panel that loaded after `scratchpad-floating`.
+#[tauri::command(async)]
+pub fn scratchpad_floating() -> bool {
+    crate::floating::scratchpad_floats()
+}
+/// Asks the floating Scratchpad to save and close, so the panel edits it again.
+#[tauri::command(async)]
+pub fn scratchpad_bring_back(app: AppHandle) {
+    crate::floating::bring_back_scratchpad(&app);
+}
+/// Sends Clipboard text to the floating Scratchpad; false when it does not float.
+#[tauri::command(async)]
+pub fn scratchpad_send_float(text: String) -> Result<bool, Error> {
+    crate::notes::too_large(text.len() as u64)?;
+    Ok(crate::floating::scratchpad_send(text))
+}
+/// The panel answers the floating Scratchpad's promotion `request`.
+#[tauri::command(async)]
+pub fn scratchpad_promoted(request: u64, promoted: crate::floating::Promoted) {
+    crate::floating::scratchpad_promoted(request, promoted);
+}
+
+// The floating Scratchpad's commands (decision 0023): each reaches only the live Scratchpad window
+// that calls it, and runs the panel's Scratchpad functions, which check the pad and the primary
+// space; the folder a save names only refuses it once the primary moved.
+
+#[tauri::command(async)]
+pub fn float_scratchpad_folder(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<crate::notes::ScratchpadFolder>, Error> {
+    crate::floating::scratchpad_caller(window.label())?;
+    crate::notes::scratchpad_folder(&app)
+}
+#[tauri::command(async)]
+pub fn float_scratchpad_open(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    pad: u8,
+) -> Result<crate::notes::ScratchpadNote, Error> {
+    crate::floating::scratchpad_caller(window.label())?;
+    crate::notes::scratchpad_open(&app, pad)
+}
+#[tauri::command(async)]
+pub fn float_scratchpad_contents(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<crate::notes::ScratchpadContents, Error> {
+    crate::floating::scratchpad_caller(window.label())?;
+    crate::notes::scratchpad_contents(&app)
+}
+#[tauri::command(async)]
+pub fn float_scratchpad_selected(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<u8, Error> {
+    crate::floating::scratchpad_caller(window.label())?;
+    Ok(crate::notes::scratchpad_selected(&app))
+}
+#[tauri::command(async)]
+pub fn float_scratchpad_select(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    pad: u8,
+) -> Result<(), Error> {
+    crate::floating::scratchpad_caller(window.label())?;
+    crate::notes::scratchpad_select(&app, pad)
+}
+#[tauri::command(async)]
+pub fn float_scratchpad_save(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    pad: u8,
+    folder: String,
+    content: String,
+    base: String,
+) -> Result<crate::notes::Saved, Error> {
+    crate::floating::scratchpad_caller(window.label())?;
+    crate::notes::scratchpad_save(&app, pad, &folder, &content, &base)
+}
+/// The text Clipboard sent to the floating Scratchpad since it last asked.
+#[tauri::command(async)]
+pub fn float_scratchpad_inbox(window: tauri::WebviewWindow) -> Result<Vec<String>, Error> {
+    crate::floating::scratchpad_inbox(window.label())
+}
+/// Asks the panel to create a note with the floating Scratchpad's text; answers once it did.
+#[tauri::command(async)]
+pub fn float_scratchpad_promote(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    content: String,
+) -> Result<crate::floating::Promoted, Error> {
+    crate::notes::too_large(content.len() as u64)?;
+    crate::floating::promote_scratchpad(&app, window.label(), content)
+}
+/// Opens a link of the floating Scratchpad's text in the browser, as `open_external` does.
+#[tauri::command(async)]
+pub fn float_scratchpad_open_external(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    url: String,
+) -> Result<(), Error> {
+    crate::floating::scratchpad_caller(window.label())?;
+    open_external(app, url)
+}
+/// Shows the panel's Scratchpad tab, where the primary space is unlocked or trusted.
+#[tauri::command(async)]
+pub fn float_scratchpad_to_panel(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), Error> {
+    crate::floating::scratchpad_to_panel(&app, window.label())
 }
 #[tauri::command]
 pub fn spelling_enabled(app: AppHandle) -> Result<bool, Error> {

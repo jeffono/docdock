@@ -90,6 +90,7 @@ fn emit(app: &AppHandle, changes: Changes, root: Option<&Path>) {
     }
 }
 fn emit_scratchpad(app: &AppHandle) {
+    crate::floating::scratchpad_changed();
     if let Err(error) = app.emit_to("main", SCRATCHPAD_EVENT, ()) {
         eprintln!("[watch] failed to notify the scratchpad UI: {error}");
     }

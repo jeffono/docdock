@@ -147,6 +147,13 @@ struct Settings {
         deserialize_with = "scratchpad_or_default"
     )]
     selected_scratchpad: u8,
+    /// The floating Scratchpad's place, and whether it floats (decision 0023).
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    scratchpad_window: Option<crate::floats::ScratchpadPlace>,
     /// Wins over `group_by_date`; two flags keep settings written before folder grouping valid.
     #[serde(default, deserialize_with = "lenient")]
     group_by_folder: bool,
@@ -229,6 +236,7 @@ impl Default for Settings {
             dark_scheme: Default::default(),
             imported_schemes: Default::default(),
             selected_scratchpad: first_scratchpad(),
+            scratchpad_window: Default::default(),
             group_by_folder: Default::default(),
             spaces: Default::default(),
             active_space_id: Default::default(),
@@ -1872,7 +1880,7 @@ fn resolve_below(
     }
     Ok(target)
 }
-fn too_large(size: u64) -> Result<(), Error> {
+pub(crate) fn too_large(size: u64) -> Result<(), Error> {
     if size > MAX_NOTE_BYTES {
         return Err(Error::TooLarge {
             size_mb: size / 1_048_576,
@@ -3969,6 +3977,21 @@ fn scratchpad_save_in(root: &Path, pad: u8, content: &str, base: &str) -> Result
     replace_note(&real_target, content.as_bytes(), base, false)
 }
 
+/// The floating Scratchpad's saved place, if any.
+pub fn scratchpad_place(app: &AppHandle) -> Option<crate::floats::ScratchpadPlace> {
+    config(app)
+        .ok()
+        .and_then(|path| load(&path).scratchpad_window)
+        .and_then(crate::floats::ScratchpadPlace::valid)
+}
+/// Changes the floating Scratchpad's saved place.
+pub fn set_scratchpad_place(
+    app: &AppHandle,
+    change: impl FnOnce(&mut Option<crate::floats::ScratchpadPlace>),
+) -> Result<(), Error> {
+    update(app, |settings| change(&mut settings.scratchpad_window))
+}
+
 /// Saves the Scratchpad read from `folder`, refused once the primary space is elsewhere.
 pub fn scratchpad_save(
     app: &AppHandle,
@@ -4017,6 +4040,13 @@ pub struct FolderIdentity {
     id: String,
 }
 impl FolderIdentity {
+    /// No notes folder's: the floating Scratchpad's, which belongs to none (decision 0023).
+    pub fn none() -> Self {
+        Self {
+            path: PathBuf::new(),
+            id: String::new(),
+        }
+    }
     /// The folder was chosen at `path`, as the watcher names it.
     pub fn is_at(&self, path: &Path) -> bool {
         self.path == path
@@ -4049,6 +4079,8 @@ fn floating_kind(kind: crate::floats::Kind) -> fn(&Path) -> bool {
     match kind {
         crate::floats::Kind::Image => is_image,
         crate::floats::Kind::Note => markdown,
+        // It shows no file of the notes folder.
+        crate::floats::Kind::Scratchpad => |_| false,
     }
 }
 /// The notes folder, if `path`, relative to it, is what a floating window of `kind` may show.
