@@ -1428,7 +1428,7 @@ pub fn app_set_note_text(
     if let Err(error) = tauri::Emitter::emit_to(&app, "main", "note-text", &text) {
         eprintln!("[note-text] the panel was not told: {error}");
     }
-    crate::floating::note_text_changed();
+    crate::floating::appearance_changed();
     Ok(text)
 }
 /// The base16 schemes imported from files, offered beside the bundled catalog.

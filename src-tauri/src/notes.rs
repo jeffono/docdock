@@ -427,11 +427,31 @@ pub fn allowed_sites(app: &AppHandle) -> Vec<String> {
 pub fn set_allowed_sites(app: &AppHandle, sites: Vec<String>) -> Result<(), Error> {
     update(app, |settings| settings.allowed_sites = sites)
 }
+static THEME: Mutex<Option<Theme>> = Mutex::new(None);
+/// The theme last read or set, for the post-its' and the preview's updates, which have no
+/// `AppHandle` at hand; System before either.
+pub fn cached_theme() -> Theme {
+    THEME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_default()
+}
+fn cache_theme(theme: Theme) {
+    *THEME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(theme);
+}
 pub fn theme(app: &AppHandle) -> Theme {
-    config(app).map(|p| load(&p).theme).unwrap_or_default()
+    let theme = config(app).map(|p| load(&p).theme).unwrap_or_default();
+    cache_theme(theme);
+    theme
 }
 pub fn set_theme(app: &AppHandle, theme: Theme) -> Result<(), Error> {
     update(app, |settings| settings.theme = theme)?;
+    cache_theme(theme);
+    // Their pages set `color-scheme` from their updates: a window's own theme does not reach
+    // the page's `light-dark()`.
+    crate::floating::appearance_changed();
     // Saved already: the page applies it either way, so a window that refuses only keeps its frame.
     for window in app.webview_windows().values() {
         if let Err(error) = window.set_theme(theme.native()) {

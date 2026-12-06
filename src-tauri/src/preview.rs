@@ -168,6 +168,7 @@ impl Preview {
             side: self.side,
             arrow_y: self.arrow_y,
             note_text: crate::note_text::cached(),
+            theme: crate::notes::cached_theme(),
         }
     }
 }
@@ -229,6 +230,8 @@ pub struct Update {
     arrow_y: f64,
     /// Read when the preview shows: one shown while it changes keeps the previous until the next.
     note_text: crate::note_text::NoteText,
+    /// The theme chosen in Preferences, read the same way.
+    theme: crate::notes::Theme,
 }
 
 #[derive(Serialize)]

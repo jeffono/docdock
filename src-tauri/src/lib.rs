@@ -286,6 +286,7 @@ pub fn run() {
             let side = notes::side(app.handle());
             // Cached before any post-it or preview window asks for it.
             notes::note_text(app.handle());
+            notes::theme(app.handle());
             let locale = i18n::Locale::current();
             let (requests, receiver) = mpsc::channel();
             let hwnd = window.hwnd()?.0 as isize;

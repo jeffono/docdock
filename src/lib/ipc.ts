@@ -666,6 +666,7 @@ export type ImagePreviewUpdate = {
   side: "left" | "right";
   arrowY: number;
   noteText: NoteTextStyle;
+  theme: Theme;
 };
 export function imagePreviewState(onUpdate: (update: ImagePreviewUpdate) => void) {
   const channel = new Channel<ImagePreviewUpdate>();
@@ -810,6 +811,8 @@ export type FloatUpdate = {
   closeRequested: number;
   /** Note text's font and size, from Preferences. */
   noteText: NoteTextStyle;
+  /** The theme chosen in Preferences. */
+  theme: Theme;
 };
 export function floatState(onUpdate: (update: FloatUpdate) => void) {
   const channel = new Channel<FloatUpdate>();
