@@ -478,6 +478,7 @@ const en = {
   "editor.folderUnrecognized":
     "The folder at this path is not the notes folder you chose. Your text stays here and is saved when that folder is back.",
   "editor.toggle": "Edit (Ctrl+E)",
+  "editor.endEditing": "End editing (Esc / Ctrl+E)",
   "editor.saving": "Saving…",
   "editor.saved": "Saved",
   "editor.label": "Note text",
@@ -1272,6 +1273,7 @@ const ptBR: Record<MessageKey, string> = {
   "editor.folderUnrecognized":
     "A pasta neste caminho não é a pasta de notas que você escolheu. Seu texto fica aqui e é salvo quando aquela pasta voltar.",
   "editor.toggle": "Editar (Ctrl+E)",
+  "editor.endEditing": "Encerrar edição (Esc / Ctrl+E)",
   "editor.saving": "Salvando…",
   "editor.saved": "Salvo",
   "editor.label": "Texto da nota",

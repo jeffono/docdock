@@ -1176,7 +1176,7 @@ onMount(() => {
     }}
     onedit={() => {
       asked = undefined;
-      dispatch({ type: "begin" });
+      dispatch(edit.mode === "read" ? { type: "begin" } : { type: "leave", after: "read" });
     }}
     onpanel={() => dispatch({ type: "leave", after: "panel" })}
     onfit={() => {
