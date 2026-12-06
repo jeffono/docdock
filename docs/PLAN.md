@@ -4,33 +4,9 @@ Each stage shows its model level (see `AGENTS.md`) and cost: S (up to a day), M 
 weeks), XL (several weeks, high risk). Detail a stage before starting it. Completed stages are in the
 git history (`git log --merges`) and releases in the tags.
 
-## In progress
-
-- Stage 1 (floating Scratchpad) is on branch `float-scratchpad`, detailed below: implemented and
-  tested; awaiting approval of screenshots and a manual check with the real mouse.
-
 ## Next
 
-1. **Floating Scratchpad** (advanced, L; decision record first, it is a new secondary window).
-
-### Stage 1 detail: floating Scratchpad
-
-- **Opening:** a "Float" action in the Scratchpad tab saves the pad and opens one floating window
-  beside the panel; the tab then shows that the Scratchpad floats, with Show (focuses it) and Bring
-  back (the window saves and closes, and the tab reads the pad again). Only one place edits.
-- **Window:** a floating window of its own kind, like a post-it: always on top, Alt+drag, resize,
-  collapse to its title bar, opacity and click-through, its place remembered in the settings (not
-  in a notes folder, since the Scratchpad belongs to the primary space) and reopened at startup.
-  Always editing: it takes focus when clicked.
-- **Content:** the same five pads with their dots and Ctrl+PgUp / PgDn, Copy all, Clear, Promote
-  to note (the panel creates and opens the note), Saving… / Saved, conflicts and "Updated from
-  disk". The primary space away, locked or unrecognized shows its notice and sends to the panel.
-- **Rust:** the window's own commands, each checking its caller is the live Scratchpad window, call
-  the same Scratchpad functions as the panel; the panel's Scratchpad save is refused while it
-  floats. Clipboard's "Send to Scratchpad", the exit gate, updates and the primary space changing
-  reach it through Rust.
-- **Tests:** the command barrier for the new kind, the panel's refusal while floating, folder
-  changes keeping the window, the saved place. Screenshots for approval.
+No stage planned: choose the next one from "Later" or a new request.
 
 ## Later
 
