@@ -14,6 +14,7 @@ import { editorExtensions, editorState, restoreEditorState } from "./editor";
 import cssUrl from "./editor.css?url";
 import { applyFolds, docSections, foldedKeys, sectionFolding } from "./editor-folds";
 import { editorLinkAt, editorLinkClick } from "./editor-links";
+import { moveSectionTo } from "./editor-section-move";
 import { openTo, sectionAt } from "./folds";
 import { keepInPlace } from "./keep-in-place";
 import { linkAction, linkMenuKey } from "./link-actions";
@@ -23,6 +24,7 @@ import type { LinkChoice } from "./note-completion";
 import type { EditStart } from "./reading-position";
 import { diskReload, exactText, rawHistory, rawText } from "./reload";
 import SectionRail from "./SectionRail.svelte";
+import { validTargets } from "./section-move";
 import type { Section } from "./sections";
 import { learned, type Misspelling, spelling } from "./spelling";
 import { loadSpelling, spellingOn } from "./spelling-store";
@@ -496,7 +498,7 @@ onMount(() => {
     {ondropcapture}
   ></div>
   {#if railShown}
-    <SectionRail sections={railSections} current={railCurrent} onjump={jump} />
+    <SectionRail sections={railSections} current={railCurrent} onjump={jump} reorder={{ targets: (index) => (view && !view.state.readOnly ? validTargets(view.state.doc.toString(), docSections(view.state), index) : []), onmove: (index, target) => view && moveSectionTo(view, index, target) }} />
   {/if}
   {#if stats && total}
     <div class="stats">
