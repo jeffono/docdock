@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import type { Section } from "./sections";
 
 // The navigation rail: one short line per heading at the view's right edge, wider for higher
@@ -36,8 +37,16 @@ let lifted = $state<number>();
 let dropAt = $state<number>();
 let dropTop = $state(0);
 let liftedTargets: number[] = [];
-/** A drag ends with a click on the rail, which must not jump. */
-let dropped = false;
+/** When a drag ended: the click that follows on the rail must not jump. */
+let droppedAt = 0;
+
+// A list that changes mid-drag (an edit, a reload) makes the lifted index and targets stale.
+// The rail is handed the list again on scroll: only a different one counts.
+const shape = $derived(sections.map((section) => `${section.key}@${section.from}`).join("|"));
+$effect(() => {
+  void shape;
+  untrack(release);
+});
 
 let rail: HTMLElement;
 /** The line nearest the pointer, whose heading the bubble names. */
@@ -88,7 +97,7 @@ function drop() {
   const [index, target] = [lifted, dropAt];
   release();
   if (index === undefined || target === undefined) return;
-  dropped = true;
+  droppedAt = performance.now();
   reorder?.onmove(index, target);
 }
 
@@ -157,8 +166,7 @@ function calm() {
       onmousedown={(event) => event.preventDefault()}
       onpointerdown={(event) => hold(event, index)}
       onclick={() => {
-        if (dropped) dropped = false;
-        else onjump(section);
+        if (performance.now() - droppedAt > 300) onjump(section);
       }}
     ></button>
   {/each}

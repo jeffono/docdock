@@ -24,7 +24,7 @@ import type { LinkChoice } from "./note-completion";
 import type { EditStart } from "./reading-position";
 import { diskReload, exactText, rawHistory, rawText } from "./reload";
 import SectionRail from "./SectionRail.svelte";
-import { dropTargets } from "./section-move";
+import { validTargets } from "./section-move";
 import type { Section } from "./sections";
 import { learned, type Misspelling, spelling } from "./spelling";
 import { loadSpelling, spellingOn } from "./spelling-store";
@@ -498,7 +498,7 @@ onMount(() => {
     {ondropcapture}
   ></div>
   {#if railShown}
-    <SectionRail sections={railSections} current={railCurrent} onjump={jump} reorder={{ targets: (index) => dropTargets(railSections, index), onmove: (index, target) => view && moveSectionTo(view, index, target) }} />
+    <SectionRail sections={railSections} current={railCurrent} onjump={jump} reorder={{ targets: (index) => (view && !view.state.readOnly ? validTargets(view.state.doc.toString(), docSections(view.state), index) : []), onmove: (index, target) => view && moveSectionTo(view, index, target) }} />
   {/if}
   {#if stats && total}
     <div class="stats">

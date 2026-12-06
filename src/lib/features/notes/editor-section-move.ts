@@ -6,6 +6,8 @@ import { moveSection, siblingTarget } from "./section-move";
 
 /** Moves section `index` before section `target` (the end at the count); false if it cannot. */
 export function moveSectionTo(view: EditorView, index: number, target: number): boolean {
+  // Read-only while a paste waits, whose place a move would shift.
+  if (view.state.readOnly) return false;
   const list = docSections(view.state);
   const section = list[index];
   if (!section) return false;

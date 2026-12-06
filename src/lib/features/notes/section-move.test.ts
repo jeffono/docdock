@@ -106,8 +106,25 @@ describe("moveSection", () => {
   });
 
   it("keeps a horizontal rule that closes a section in its place", () => {
-    const text = "# A\na\n\n---\n\n# B\nb\n";
-    expect(move(text, "A", null)?.out).toBe("---\n\n# B\nb\n\n# A\na\n");
+    const text = "p\n\n# A\na\n\n---\n\n# B\nb\n";
+    expect(move(text, "A", null)?.out).toBe("p\n\n---\n\n# B\nb\n\n# A\na\n");
+  });
+
+  // Catches a rule left on the first line opening frontmatter, which hides the sections after it.
+  it("refuses a move that leaves a rule at the top of the note", () => {
+    expect(move("# A\na\n\n---\n\n# B\nb\n\n---\n\n# C\nc\n", "A", null)).toBeNull();
+  });
+
+  // Catches trailing spaces, a hard line break, trimmed from text that does not move.
+  it("keeps the spaces ending the lines it does not move", () => {
+    expect(move("# A\na  \n\n# B\nb\n", "B", "A")?.out).toBe("# B\nb\n\n# A\na  \n");
+    expect(move("# A\na\n\n# B\nb  \n", "A", null)?.out).toBe("# B\nb  \n\n# A\na\n");
+  });
+
+  // Catches a section after a rule counted inside the one the rule closed.
+  it("treats what follows a rule as outside the section before it", () => {
+    const text = "p\n\n# A\na\n\n---\n\n## B\nb\n";
+    expect(move(text, "A", null)?.out).toBe("p\n\n---\n\n## B\nb\n\n# A\na\n");
   });
 
   it("refuses a target inside its own block or where it already is", () => {
