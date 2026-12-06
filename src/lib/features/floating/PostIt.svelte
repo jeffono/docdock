@@ -7,7 +7,8 @@
 // over a click-through window reveals them; the sheet fades, never the controls. Its text selects
 // as in a page, and Alt+drag anywhere moves the window. A double click, or the pencil, edits the
 // note in place (`edit-state.ts` decides, this file runs the effects); "Open in panel" edits it
-// there. A right click opens the note's card menu, whose items the panel runs, as for the card.
+// there. Local images share the panel's floating-image actions; elsewhere a right click opens
+// the note's card menu, whose items the panel runs, as for the card.
 import { onMount, tick } from "svelte";
 import { applyNoteText } from "../../fonts";
 import { errorText, setLocale, t } from "../../i18n";
@@ -26,6 +27,7 @@ import {
   floatLinkDestination,
   floatNote,
   floatNoteAction,
+  floatNoteImage,
   floatOpenExternal,
   floatOpenPage,
   floatPinned,
@@ -48,7 +50,13 @@ import type { EditorLink } from "../notes/editor-links";
 import { focusOn, openTo, reveal, toggle } from "../notes/folds";
 import { DateSession } from "../notes/frontmatter-dates";
 import { holdPlace } from "../notes/hold-place";
-import { linkAction, linkDestination, menuDestinations, systemLink } from "../notes/link-actions";
+import {
+  linkAction,
+  linkDestination,
+  linkMenuKey,
+  menuDestinations,
+  systemLink,
+} from "../notes/link-actions";
 import type MarkdownEditor from "../notes/MarkdownEditor.svelte";
 import { repairTags, taskMarkerOffset } from "../notes/markdown";
 import NoteMenu, { type NoteMenuAction } from "../notes/NoteMenu.svelte";
@@ -65,6 +73,14 @@ import SectionRail from "../notes/SectionRail.svelte";
 import { missesDates } from "../notes/search";
 import { liveKeys, normalize, type Section, sections } from "../notes/sections";
 import "../notes/content.css";
+import {
+  badgeImage,
+  decorate,
+  imageTarget,
+  markFloating,
+  normalizePath,
+  openFloating,
+} from "./detach";
 import { type EditEvent, type EditState, type Effect, reading, step } from "./edit-state";
 import FloatEdges from "./FloatEdges.svelte";
 import { latestSender, stepOpacity } from "./opacity";
@@ -95,6 +111,8 @@ let hovered = $state(false);
 let opacityOpen = $state(false);
 /** The note is gone, as after a rename the post-it did not see: only that shows, until it returns. */
 let gone = $state(false);
+let floatingPaths = $state<ReadonlySet<string>>(new Set());
+let imageError = $state("");
 let edit = $state<EditState>(reading);
 /** The shown note's sections, folded keys and the auto-collapse preference, read with the note. */
 let noteSections = $state<Section[]>([]);
@@ -145,6 +163,10 @@ let closeSeen = 0;
 function apply(update: FloatUpdate) {
   if (update.version <= latest) return;
   latest = update.version;
+  const paths = update.floatingPaths.map(normalizePath);
+  // Every update carries the set: only a changed one marks the images again.
+  if (paths.length !== floatingPaths.size || paths.some((path) => !floatingPaths.has(path)))
+    floatingPaths = new Set(paths);
   applyColorScheme(update.theme);
   const style = JSON.stringify(update.noteText);
   if (style !== noteStyle) {
@@ -561,6 +583,8 @@ async function read() {
   shown = snapshot;
   for (const element of fragment.querySelectorAll<HTMLElement>("a, button")) element.tabIndex = -1;
   replaceReading(body, fragment);
+  decorate(body);
+  markImages();
   markFolds(body, noteSections, folds, foldLabels());
   if (fitPending) {
     fitPending = false;
@@ -880,7 +904,10 @@ function doubleClick(event: MouseEvent) {
   if (edit.mode !== "read" || theirs(event) || altGr(event)) return;
   event.preventDefault();
   if (event.ctrlKey) setTextScale(1);
-  else if (!gone && !(event.target as Element).closest("a[href], .fold-toggle")) {
+  else if (
+    !gone &&
+    !(event.target as Element).closest("a[href], .fold-toggle, img, .image-thumb, .float-badge")
+  ) {
     asked = shown ? editStart(body, shown.text, event) : undefined;
     dispatch({ type: "begin" });
   }
@@ -888,8 +915,75 @@ function doubleClick(event: MouseEvent) {
 
 const noDrag = (event: DragEvent) => event.preventDefault();
 
+/** No autoscroll over what a middle click opens, as in the panel. */
+function noAutoscroll(event: MouseEvent) {
+  const target = event.target as Element;
+  if (event.button === 1 && (target.closest("a[href]") || imageTarget(target)))
+    event.preventDefault();
+}
+
 let menu: Menu;
 let linkMenu: Menu;
+let imageMenu: Menu;
+let menuImage = $state<HTMLElement | null>(null);
+const imageFloats = (image: HTMLElement) =>
+  floatingPaths.has(normalizePath(image.dataset.image ?? ""));
+function markImages() {
+  if (body)
+    markFloating(body, floatingPaths, { float: t("float.open"), unfloat: t("float.unfloat") });
+}
+$effect(() => {
+  void floatingPaths;
+  void locale;
+  markImages();
+});
+function floatImage(image: HTMLElement, toggle: boolean) {
+  if (!image.isConnected || gone || edit.mode !== "read") return;
+  imageError = "";
+  call(() =>
+    openFloating(image, (path, _rect, natural) => floatNoteImage(path, natural, toggle)).catch(
+      (e) => {
+        imageError = errorText(e);
+      },
+    ),
+  );
+}
+function readingImage(event: MouseEvent) {
+  if (edit.mode !== "read" || gone || dragged) return;
+  const image =
+    event.type === "click"
+      ? badgeImage(event.target)
+      : event.button === 1
+        ? imageTarget(event.target)
+        : null;
+  if (!image) return;
+  event.preventDefault();
+  event.stopPropagation();
+  floatImage(image, event.type === "click");
+}
+async function showImageMenu(event: MouseEvent | KeyboardEvent, image: HTMLElement) {
+  event.preventDefault();
+  event.stopPropagation();
+  closeMenu();
+  opacityOpen = false;
+  menuImage = image;
+  const box = image.getBoundingClientRect();
+  const at =
+    event instanceof MouseEvent
+      ? { x: event.clientX, y: event.clientY }
+      : { x: box.left, y: box.bottom };
+  await tick();
+  if (menuImage === image && image.isConnected && !gone && edit.mode === "read")
+    imageMenu.show({
+      at,
+      focus: event instanceof KeyboardEvent,
+      from:
+        event instanceof KeyboardEvent && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null,
+    });
+}
+
 /** The link the link menu acts on: a note by its relative destination, or a web or email URL. */
 let menuLink = $state.raw<{ note: string } | { url: URL; destinations: LinkDestination[] }>();
 
@@ -993,8 +1087,9 @@ let menuState = $state<{
 } | null>(null);
 let menuRequests = 0;
 /**
- * A right click opens the note's card menu, as on its card in the panel; the editor and text fields
- * keep their own. A collapsed post-it expands first to make room, as for the opacity slider. Outside
+ * A right click on an image opens its menu; elsewhere it opens the note's card menu, as on its card
+ * in the panel. The editor and text fields keep their own. A collapsed post-it expands first to
+ * make room, as for the opacity slider. Outside
  * editing nothing in the menu takes focus, since the window never activates.
  */
 async function contextMenu(event: MouseEvent) {
@@ -1006,6 +1101,13 @@ async function contextMenu(event: MouseEvent) {
   if (!at || menuless()) return;
   const request = ++menuRequests;
   opacityOpen = false;
+  const image =
+    edit.mode === "read" ? (imageTarget(event.target) ?? badgeImage(event.target)) : null;
+  if (image) {
+    await showImageMenu(event, image);
+    return;
+  }
+  imageMenu.close();
   const selected = selectedText();
   const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
   const link = anchor && edit.mode === "read" ? readingTarget(anchor) : null;
@@ -1065,6 +1167,8 @@ function closeMenu() {
   menuRequests++;
   menu?.close();
   linkMenu?.close();
+  imageMenu?.close();
+  menuImage = null;
 }
 
 /** A menu opened while editing gives the focus back to the editor, if the window still has it. */
@@ -1094,6 +1198,13 @@ function zoomKeys(event: KeyboardEvent) {
 }
 
 function keydown(event: KeyboardEvent) {
+  if (edit.mode === "read" && linkMenuKey(event)) {
+    const image = imageTarget(event.target) ?? badgeImage(event.target);
+    if (image) {
+      void showImageMenu(event, image);
+      return;
+    }
+  }
   // The reading view copies its selection itself, as its Copy item does, rather than rely on the
   // browser's copy of a selection made while the window had no focus.
   if (copyKeys(event) && edit.mode === "read") {
@@ -1143,19 +1254,25 @@ onMount(() => {
   apply(session.state);
   session.listen(apply);
   body.addEventListener("click", readingLink);
+  body.addEventListener("click", readingImage);
+  body.addEventListener("auxclick", readingImage);
   body.addEventListener("click", foldToggle);
   body.addEventListener("auxclick", readingLink);
   // Images, links and selected text never drag out: they could carry note addresses elsewhere.
   body.addEventListener("dragstart", noDrag);
+  body.addEventListener("mousedown", noAutoscroll);
   // Not passive: Ctrl+wheel would otherwise zoom the page itself.
   sheet.parentElement?.addEventListener("wheel", wheel, { passive: false });
   return () => {
     clearTimeout(busyTimer);
     saving?.stop();
     body.removeEventListener("click", readingLink);
+    body.removeEventListener("click", readingImage);
+    body.removeEventListener("auxclick", readingImage);
     body.removeEventListener("click", foldToggle);
     body.removeEventListener("auxclick", readingLink);
     body.removeEventListener("dragstart", noDrag);
+    body.removeEventListener("mousedown", noAutoscroll);
     sheet.parentElement?.removeEventListener("wheel", wheel);
   };
 });
@@ -1177,10 +1294,11 @@ onMount(() => {
   ondblclick={doubleClick}
   oncontextmenu={contextMenu}
 >
-  <div class="sheet" class:collapsed bind:this={sheet}>
+  <div class="sheet reading" class:collapsed bind:this={sheet}>
     <div class="scroller" hidden={collapsed || editing} bind:this={scroller} class:railed={overflows} onscroll={measureRail}>
       {#if busy}<div class="notices"><Notice icon="alert">{labels.busy}</Notice></div>{/if}
       {#if taskNotice}<div class="notices"><Notice icon="alert">{taskNotice}</Notice></div>{/if}
+      {#if imageError}<p class="image-error" role="alert">{imageError}</p>{/if}
       {#if sectionNotice}<div class="notices"><Notice icon="alert">{sectionNotice}</Notice></div>{/if}
       {#if gone}<p class="gone" role="status">{labels.gone}</p>{/if}
       <!-- Built from the editor's parser as DOM nodes; note text never becomes HTML. -->
@@ -1311,6 +1429,12 @@ onMount(() => {
       <button role="menuitem" tabindex="-1" onclick={() => call(() => floatClipboardWrite(url.href))}>{labels.copyLink}</button>
     {/if}
   </Menu>
+  <Menu bind:this={imageMenu} label={t("image.menu")} ontoggle={(open) => { if (!open) menuImage = null; }}>
+    {#if menuImage}
+      {@const image = menuImage}
+      <button role="menuitem" tabindex="-1" onclick={() => floatImage(image, true)}>{t(imageFloats(image) ? "float.unfloat" : "float.open")}</button>
+    {/if}
+  </Menu>
 </div>
 
 <style>
@@ -1407,6 +1531,12 @@ onMount(() => {
   .body {
     font-size: var(--font-size-md);
     overflow-wrap: anywhere;
+  }
+
+  .image-error {
+    margin: var(--space-2) var(--space-3);
+    color: var(--color-danger);
+    font-size: var(--font-size-sm);
   }
 
   .body > :global(:first-child) {

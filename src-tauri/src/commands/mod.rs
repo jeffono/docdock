@@ -1132,6 +1132,17 @@ pub fn float_note_action(
 pub fn float_pinned(app: AppHandle, window: tauri::WebviewWindow) -> Result<bool, Error> {
     crate::floating::pinned(&app, window.label())
 }
+/// Opens or toggles an image beside the calling post-it.
+#[tauri::command(async)]
+pub fn float_note_image(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+    natural: (u32, u32),
+    toggle: bool,
+) -> Result<(), Error> {
+    crate::floating::note_image(&app, window.label(), path, natural, toggle)
+}
 #[tauri::command(async)]
 pub fn float_drag(window: tauri::WebviewWindow) -> Result<(), Error> {
     crate::floating::drag(&window)

@@ -779,7 +779,8 @@ writing history to disk.
   Space again on thumbnails, a click, scrolling, dragging, focus leaving, editing, Browser or
   Preferences, any menu or dialog, the shortcut and hiding the panel also hide it. Not shown with
   too little room beside the panel (120 logical px).
-- **Floating images:** a local image, single or a grid thumbnail (not one inside a link), has a
+- **Floating images:** in the panel and in a post-it's reading view, a local image, single or a
+  grid thumbnail (not one inside a link), has a
   `pictureInPicture` badge in its top right corner, `--space-1` from the edges, with
   `--color-surface`, a 1 px `--color-line` border and `--radius-sm`, scrolling with the image and
   never moving the note. Its icon is `--size-icon` minus `--space-1`, inside a `--size-control`
@@ -790,7 +791,10 @@ writing history to disk.
   toggle, and a middle click on the image opens it. Opening detaches the image into its own window
   where the preview would show it, each later window 24
   logical px lower and away from the panel (left of a panel on the right, right of one on the
-  left), staying in the room beside the panel; at most 8 at once ("Up to 8 floating windows can be
+  left), staying in the room beside the panel. From a post-it it opens beside that post-it,
+  on the side with more room, with the same cascade, kept within the monitor's work area; if
+  neither side has room, it opens near the monitor's center. At most 8 floating windows of all
+  kinds can be open at once ("Up to 8 floating windows can be
   open; close one first." in the danger color otherwise). Floating images are borderless and have
   no title bar. They are topmost and excluded from capture. Clicking or dragging them keeps focus
   in the app in use. The window keeps the image's proportions, so the image fills it, with a
@@ -898,7 +902,10 @@ writing history to disk.
   content): a note link expands its destination in the panel, and a web link opens in the preferred
   browser. Clicking a task or choosing "Focus
   floating note" in the panel's card menu gives the post-it keyboard focus for reading controls.
-  Escape gives keyboard focus back. A right click elsewhere outside the editor opens the note's card
+  Escape gives keyboard focus back. Local images in the reading view share the panel's floating
+  image badges, image menu and middle click (see "Floating images"); an image's right click opens
+  that menu instead of the note's. Images inside links and images in the editor have no floating
+  image actions. A right click elsewhere outside the editor opens the note's card
   menu at the pointer, with the same items and rules but no shortcuts, and "Copy" first, above a
   separator, while text in the note is selected. A collapsed post-it first
   expands to make room, as for opacity, and

@@ -271,6 +271,7 @@ pub fn run() {
         commands::float_fit,
         commands::float_note_action,
         commands::float_pinned,
+        commands::float_note_image,
         commands::float_drag,
         commands::float_ready,
         commands::float_resize,
