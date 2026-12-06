@@ -297,7 +297,9 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   whether it floats are in `settings.json` (`scratchpad_window`), reopened at startup
   (`restore_scratchpad`). It is activatable from the start and always counts as editing
   (`Live::edits`): a close only raises `close_requested` until the window saved and calls
-  `float_close`, and the exit or a folder choice waits for its `float_finished`. While it is
+  `float_close`, and the exit, a folder choice or a primary change (`scratchpad_finish_float`)
+  waits for its `float_finished`; it then takes no edit while `Update::held` lasts. Clipboard text
+  still waiting keeps it from closing or answering, until added or discarded. While it is
   registered, even closing, the panel's `scratchpad_save` fails with `scratchpadFloating`; `report`
   tells `main` through `scratchpad-floating`. `float_scratchpad_*` check that the caller is the live
   Scratchpad window and run the panel's functions, which validate the pad and the primary space.
