@@ -1,5 +1,6 @@
 //! Native-only update download and a fail-closed save handshake before either kind of exit.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -44,7 +45,10 @@ impl ExitGate {
     }
 }
 
-struct UpdateItem(MenuItem<Wry>);
+struct UpdateItem {
+    item: MenuItem<Wry>,
+    revision: AtomicU64,
+}
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
@@ -142,15 +146,51 @@ fn ready_label(locale: Locale) -> &'static str {
     }
 }
 
+fn menu_state(phase: Phase, locale: Locale, version: &str) -> (String, bool) {
+    let label = match (phase, locale) {
+        // A failed install keeps the verified download: restarting retries it.
+        (Phase::Ready | Phase::InstallFailed, _) => ready_label(locale).to_owned(),
+        (Phase::Disabled | Phase::UpToDate, Locale::En) => format!("Up to date: version {version}"),
+        (Phase::Disabled | Phase::UpToDate, Locale::PtBr) => {
+            format!("Atualizado: versão {version}")
+        }
+        (Phase::Checking | Phase::Downloading, Locale::En) => "Checking for updates…".to_owned(),
+        (Phase::Checking | Phase::Downloading, Locale::PtBr) => "Buscando atualizações…".to_owned(),
+        (_, Locale::En) => "Check for updates".to_owned(),
+        (_, Locale::PtBr) => "Buscar atualizações".to_owned(),
+    };
+    let enabled = matches!(
+        phase,
+        Phase::Ready
+            | Phase::NotChecked
+            | Phase::CheckFailed
+            | Phase::DownloadFailed
+            | Phase::InstallFailed
+    );
+    (label, enabled)
+}
+
+fn updates_enabled() -> bool {
+    // Development runs, including Tauri dev in release mode, cannot replace the installed app.
+    !cfg!(debug_assertions) && !tauri::is_dev()
+}
+
 pub fn menu_item(app: &tauri::App, locale: Locale) -> tauri::Result<MenuItem<Wry>> {
-    let item = MenuItem::with_id(app, "update", ready_label(locale), false, None::<&str>)?;
-    app.manage(UpdateItem(item.clone()));
+    let (label, enabled) = menu_state(
+        CheckState::new(updates_enabled()).phase,
+        locale,
+        &app.package_info().version.to_string(),
+    );
+    let item = MenuItem::with_id(app, "update", label, enabled, None::<&str>)?;
+    app.manage(UpdateItem {
+        item: item.clone(),
+        revision: AtomicU64::new(0),
+    });
     Ok(item)
 }
 
 pub fn start(app: &AppHandle, window: isize) {
-    // Development runs, including Tauri dev in release mode, cannot replace the installed app.
-    let enabled = !cfg!(debug_assertions) && !tauri::is_dev();
+    let enabled = updates_enabled();
     app.manage(Mutex::new(State {
         exit: ExitGate::default(),
         check: CheckState::new(enabled),
@@ -197,8 +237,44 @@ fn status(app: &AppHandle, check: CheckState) -> UpdateStatus {
 
 /// Call while holding the state lock so concurrent changes are emitted in order.
 fn publish(app: &AppHandle, check: CheckState) {
+    let (label, enabled) = menu_state(
+        check.phase,
+        *app.state::<Locale>(),
+        &app.package_info().version.to_string(),
+    );
+    let revision = app
+        .state::<UpdateItem>()
+        .revision
+        .fetch_add(1, Ordering::SeqCst)
+        + 1;
+    let menu_app = app.clone();
+    // Native menu setters wait for the main thread: never wait while holding the state lock.
+    // A queued change must not replace a newer one published on the main thread itself.
+    if let Err(error) = app.run_on_main_thread(move || {
+        let menu = menu_app.state::<UpdateItem>();
+        if menu.revision.load(Ordering::SeqCst) != revision {
+            return;
+        }
+        if let Err(error) = menu.item.set_text(label) {
+            eprintln!("[updater] {error}");
+        }
+        if let Err(error) = menu.item.set_enabled(enabled) {
+            eprintln!("[updater] {error}");
+        }
+    }) {
+        eprintln!("[updater] {error}");
+    }
     if let Err(error) = app.emit_to("main", "update-state", status(app, check)) {
         eprintln!("[updater] {error}");
+    }
+}
+
+pub fn menu_clicked(app: &AppHandle) {
+    let phase = locked(app).check.phase;
+    if matches!(phase, Phase::Ready | Phase::InstallFailed) {
+        request_exit(app, true);
+    } else {
+        begin_check(app);
     }
 }
 
@@ -244,9 +320,6 @@ async fn check_and_download(app: &AppHandle) -> tauri_plugin_updater::Result<()>
             state.downloaded = Some((update, bytes));
             state.check.downloaded();
             publish(app, state.check);
-        }
-        if let Err(error) = app.state::<UpdateItem>().0.set_enabled(true) {
-            eprintln!("[updater] {error}");
         }
         crate::tray::set_update_tooltip(app, ready_label(*app.state::<Locale>()));
     }
@@ -349,7 +422,64 @@ pub async fn exit_ready(app: AppHandle, id: u64, saved: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{CheckState, ExitGate, Phase};
+    use super::{CheckState, ExitGate, Phase, menu_state};
+    use crate::i18n::Locale;
+
+    #[test]
+    fn a_downloaded_update_offers_restart_even_after_a_failed_install() {
+        for phase in [Phase::Ready, Phase::InstallFailed] {
+            assert_eq!(
+                menu_state(phase, Locale::En, "1.2.3"),
+                ("Update available — restart".to_owned(), true)
+            );
+            assert_eq!(
+                menu_state(phase, Locale::PtBr, "1.2.3"),
+                ("Atualização disponível — reiniciar".to_owned(), true)
+            );
+        }
+    }
+
+    #[test]
+    fn current_version_is_informational_when_up_to_date_or_updates_are_disabled() {
+        for phase in [Phase::UpToDate, Phase::Disabled] {
+            assert_eq!(
+                menu_state(phase, Locale::En, "1.2.3"),
+                ("Up to date: version 1.2.3".to_owned(), false)
+            );
+            assert_eq!(
+                menu_state(phase, Locale::PtBr, "1.2.3"),
+                ("Atualizado: versão 1.2.3".to_owned(), false)
+            );
+        }
+    }
+
+    #[test]
+    fn work_in_progress_does_not_offer_another_check() {
+        for phase in [Phase::Checking, Phase::Downloading] {
+            assert_eq!(
+                menu_state(phase, Locale::En, "1.2.3"),
+                ("Checking for updates…".to_owned(), false)
+            );
+            assert_eq!(
+                menu_state(phase, Locale::PtBr, "1.2.3"),
+                ("Buscando atualizações…".to_owned(), false)
+            );
+        }
+    }
+
+    #[test]
+    fn unchecked_or_failed_updates_offer_a_check_instead_of_restart() {
+        for phase in [Phase::NotChecked, Phase::CheckFailed, Phase::DownloadFailed] {
+            assert_eq!(
+                menu_state(phase, Locale::En, "1.2.3"),
+                ("Check for updates".to_owned(), true)
+            );
+            assert_eq!(
+                menu_state(phase, Locale::PtBr, "1.2.3"),
+                ("Buscar atualizações".to_owned(), true)
+            );
+        }
+    }
 
     #[test]
     fn development_refuses_even_manual_checks() {

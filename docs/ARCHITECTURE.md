@@ -225,7 +225,11 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   badge laid in each rendered image's corner (`features/floating/detach.ts`), which closes their
   windows (`floating_close_path`); paths compare as `attachments::normalize` does. Closing by
   path, from the tray ("Close all floating windows") or one window at a time all go through the
-  same user close.
+  same user close. Reading post-its reuse the same image helpers; their channel updates carry
+  `floatingPaths` from that report to keep badges synchronized. Their `float_note_image` command
+  derives the folder and epoch from the calling post-it, validates the image there, and uses
+  the same reservation and opening path. `floats::beside_note` supplies placement beside the
+  post-it's own native rectangle through the preview's sizing and the shared cascade rules.
   A post-it (`floating_open_note`, `floating_drag_start`/`floating_drag_end`, `PostIt.svelte`) opens the same way beside
   the note's card, or via pointer-capture drag (`floating_drag_start` preparing either
   `Kind::PostIt` via `preview::begin_post_it` or grabbing an open `Existing` post-it window, tracked
@@ -249,8 +253,12 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   It summons the panel as the shortcut does, except for Pin, Unpin and Copy link, and emits
   `panel-note` to `main` with the post-it's epoch. The panel drops the request when
   `floating_edit_current` detects a folder change. Card actions use the card's own handlers,
-  which check again that no post-it edits the note. Link actions carry the destination relative to
-  the post-it's note and use the panel's listing and clipboard. The menu reads whether the
+  which check again that no post-it edits the note. Note link actions carry the destination relative
+  to the post-it's note and use the panel's listing and clipboard, reading or editing. Web links
+  follow the preference read through `float_link_destination`: `float_open_external` opens the system
+  browser, and `float_open_page` emits `panel-open-page` to `main`, which summons the panel and opens
+  the page as its own links do; both refuse image windows (`floating::link_caller`), and the
+  floating Scratchpad uses them too. The menu reads whether the
   note is pinned through `float_pinned`; Close stays in the post-it. Commands of one kind refuse
   windows of the other.
   Click-through is `WS_EX_LAYERED | WS_EX_TRANSPARENT`; while any window has it, one worker thread
@@ -324,7 +332,10 @@ instance exits.
 
 `updates.rs` checks at production startup, every six hours and on Windows resume; development builds
 disable updates. Triggers share one check or download, and Rust verifies the download and keeps it in
-memory. Quit and update share a native exit gate. An event asks the UI to freeze input and finish
+memory. Each published state also updates the tray item's label and enabled state. Its action checks
+again unless a download is ready, when it requests a restart; a failed install keeps the verified
+download and offers the restart again, never a fresh download. Quit and update share a
+native exit gate. An event asks the UI to freeze input and finish
 the panel note and Scratchpad edits through their save guards, then finish post-it edits through
 the Rust handshake. Exit requires a successful acknowledgement
 ([0008](decisions/0008-distribution.md)).
@@ -795,7 +806,10 @@ resize. Vite builds it as a second page (`vite.config.js`); the UI's own page ne
 **Note links** carry their relative Markdown destination as data on an inert reading anchor.
 `notePath` in `features/notes/links.ts` resolves it inside the notes folder and ignores its fragment.
 The panel matches the result against the current listing, ignoring case, and expands that card
-through the editor's save guard. CodeMirror's `[[` completion in the panel uses the listing and
+through the editor's save guard. In editors, `editorLinkAt` (`features/notes/editor-links.ts`) finds
+the same links in the syntax tree; `link-actions.ts` maps a gesture to the preferred or the other
+destination and accepts only `http`, `https` and `mailto` URLs (`systemLink`), which Rust checks
+again before opening. CodeMirror's `[[` completion in the panel uses the listing and
 indexed titles to insert a relative Markdown link with percent-encoded path segments.
 
 **Spelling** uses the Windows Spell Checking API (`spelling.rs`), not WebView2's checker, which drops

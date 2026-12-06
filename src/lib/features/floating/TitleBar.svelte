@@ -59,7 +59,7 @@ let {
 const labels = $derived.by(() => {
   void locale;
   return {
-    edit: t("postIt.edit"),
+    edit: t(editing ? "editor.endEditing" : "postIt.edit"),
     panel: t("postIt.openInPanel"),
     fit: t("postIt.fit"),
     toggle: t(collapsed ? "postIt.expand" : "postIt.collapse"),
@@ -115,8 +115,8 @@ function pointerdown(event: PointerEvent) {
 
 {#snippet lead()}
   {@render textSize()}
-  {#if !gone && !editing}
-    <IconButton icon="pencil" quiet label={labels.edit} tabindex={-1} onclick={onedit} />
+  {#if !gone}
+    <IconButton icon="pencil" quiet accent={editing} pressed={editing} label={labels.edit} tabindex={-1} onclick={onedit} />
   {/if}
 {/snippet}
 

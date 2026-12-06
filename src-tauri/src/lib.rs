@@ -198,6 +198,8 @@ pub fn run() {
         commands::clipboard_restore_item,
         commands::clipboard_delete_item,
         commands::clipboard_open_settings,
+        commands::links_destination,
+        commands::links_set_destination,
         commands::search_escape_clears,
         commands::search_set_escape_clears,
         commands::note_search_suggestions,
@@ -269,6 +271,7 @@ pub fn run() {
         commands::float_fit,
         commands::float_note_action,
         commands::float_pinned,
+        commands::float_note_image,
         commands::float_drag,
         commands::float_ready,
         commands::float_resize,
@@ -280,7 +283,9 @@ pub fn run() {
         commands::float_scratchpad_save,
         commands::float_scratchpad_inbox,
         commands::float_scratchpad_promote,
-        commands::float_scratchpad_open_external,
+        commands::float_link_destination,
+        commands::float_open_external,
+        commands::float_open_page,
         commands::float_scratchpad_to_panel,
     ];
     tauri::Builder::default()

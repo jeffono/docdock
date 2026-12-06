@@ -510,7 +510,7 @@ function middleClickFloats(event: MouseEvent): boolean {
       {/if}
       {#if card.level === "expanded"}
         <div class="pencil" class:active={editing}>
-          <IconButton tabindex={-1} quiet accent={editing} icon="pencil" label={t("editor.toggle")} pressed={editing} onclick={() => onedit()} />
+          <IconButton tabindex={-1} quiet accent={editing} icon="pencil" label={t(editing ? "editor.endEditing" : "editor.toggle")} pressed={editing} onclick={() => onedit()} />
         </div>
       {/if}
       {#if floats}

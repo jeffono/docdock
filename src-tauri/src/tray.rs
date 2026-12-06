@@ -116,7 +116,7 @@ pub fn setup(
             "quit" => app.exit(0),
             "unlock-floating" => crate::floating::unlock_all(),
             "close-all-floating" => crate::floating::close_all_requested(),
-            "update" => crate::updates::request_exit(app, true),
+            "update" => crate::updates::menu_clicked(app),
             "side-right" | "side-left" => {
                 let side = if event.id().as_ref() == "side-right" {
                     Side::Right

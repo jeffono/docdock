@@ -49,6 +49,8 @@ pub struct Update {
     version: u64,
     kind: Kind,
     path: Option<String>,
+    /// Open image and note paths, so post-it image badges follow changes from every window.
+    floating_paths: Vec<String>,
     section: Option<String>,
     /// Changes whenever a post-it's note may have changed on disk: the window reads it again.
     revision: u64,
@@ -103,6 +105,7 @@ struct Live {
     id: String,
     kind: Kind,
     path: String,
+    floating_paths: Vec<String>,
     section: Option<String>,
     section_folds: Option<Vec<String>>,
     /// See `Update::revision`.
@@ -164,6 +167,7 @@ impl Live {
             version: self.version,
             kind: self.kind,
             path: Some(self.path.clone()),
+            floating_paths: self.floating_paths.clone(),
             section: self.section.clone(),
             revision: self.revision,
             opacity: self.opacity,
@@ -784,6 +788,7 @@ impl Registry {
             id: entry.id.clone(),
             kind: entry.kind,
             path: entry.path.clone(),
+            floating_paths: self.paths(),
             section: entry.section.clone(),
             section_folds: entry.section_folds.clone(),
             revision: 0,
@@ -1009,6 +1014,18 @@ impl Registry {
             Some(live) if live.kind == Kind::Scratchpad && !live.closing => Ok(()),
             Some(_) => Err(Error::unexpected(
                 "command restricted to the Scratchpad window",
+            )),
+            None => Err(Error::unexpected("command restricted to floating windows")),
+        }
+    }
+
+    /// Refuses every caller but a post-it or the Scratchpad window, while it is not closing: the
+    /// windows whose text has links to open.
+    fn link_caller(&self, label: &str) -> Result<(), Error> {
+        match self.live.iter().find(|live| live.label == label) {
+            Some(live) if live.kind != Kind::Image && !live.closing => Ok(()),
+            Some(_) => Err(Error::unexpected(
+                "command restricted to post-its and the Scratchpad window",
             )),
             None => Err(Error::unexpected("command restricted to floating windows")),
         }
@@ -1330,17 +1347,18 @@ fn report(app: &AppHandle) {
     // older state than the last change. Never taken on the main thread nor under the registry.
     let _reporting = REPORTING.lock().unwrap_or_else(|e| e.into_inner());
     let (through, open, paths, editing, scratchpad) = {
-        let registry = registry();
+        let mut registry = registry();
+        let paths = registry.paths();
+        for live in &mut registry.live {
+            if live.kind == Kind::Note && live.floating_paths != paths {
+                live.floating_paths.clone_from(&paths);
+                live.changed();
+            }
+        }
         let through = registry.live.iter().any(|live| live.click_through);
         let open = !registry.live.is_empty();
         let scratchpad = registry.scratchpad().is_some();
-        (
-            through,
-            open,
-            registry.paths(),
-            registry.editing_paths(),
-            scratchpad,
-        )
+        (through, open, paths, registry.editing_paths(), scratchpad)
     };
     crate::tray::set_floating_items(app, through, open);
     if let Err(error) = app.emit_to("main", PATHS, paths) {
@@ -1650,15 +1668,77 @@ fn open_kind(
         |_| {},
         |open| {
             let placed = place(requests, from, natural)?;
-            let aspect = match natural {
-                (width, height) if width > 0 && height > 0 => f64::from(width) / f64::from(height),
-                _ => floats::aspect_of(placed.image),
-            };
-            let pad = scale_dpi(placed.dpi, floats::SHADOW_PAD);
-            let window = floats::outset(placed.image, pad);
-            let window = floats::cascade(window, open, placed.dpi, placed.side, placed.free);
-            let rect = fitted(window, kind, aspect, &platform::monitors());
-            Ok((aspect, rect))
+            Ok(placed_rect(placed, natural, kind, open))
+        },
+    )
+}
+
+fn placed_rect(
+    placed: floats::Placed,
+    natural: (u32, u32),
+    kind: Kind,
+    open: usize,
+) -> (f64, Rect) {
+    let aspect = match natural {
+        (width, height) if width > 0 && height > 0 => f64::from(width) / f64::from(height),
+        _ => floats::aspect_of(placed.image),
+    };
+    let pad = scale_dpi(placed.dpi, floats::SHADOW_PAD);
+    let window = floats::outset(placed.image, pad);
+    let window = floats::cascade(window, open, placed.dpi, placed.side, placed.free);
+    (aspect, fitted(window, kind, aspect, &platform::monitors()))
+}
+
+/// A reading post-it opens or closes an image in its own folder, through the same reservation,
+/// validation, persistence and limit as the panel. The caller never chooses a folder or window.
+pub fn note_image(
+    app: &AppHandle,
+    label: &str,
+    path: String,
+    natural: (u32, u32),
+    toggle: bool,
+) -> Result<(), Error> {
+    let (_, folder) = live_note(label)?;
+    let (epoch, raw, reading) = with_live(label, |live| {
+        (
+            live.epoch,
+            live.raw,
+            !live.editing && !live.parked && !live.closing,
+        )
+    })?;
+    if !reading {
+        return Err(Error::unexpected("image action requires a reading post-it"));
+    }
+    let current = crate::notes::floating_folder(app, Kind::Image, &path)?;
+    if current != folder {
+        return Err(Error::FolderChanged);
+    }
+    if toggle {
+        let closing = {
+            let mut registry = registry();
+            if !registry.current(epoch) {
+                return Err(Error::FolderChanged);
+            }
+            registry.mark_closing_where(|live| {
+                live.kind == Kind::Image && live.folder == folder && same(&live.path, &path)
+            })
+        };
+        if !closing.is_empty() {
+            forget_closed(app, closing);
+            return Ok(());
+        }
+    }
+    let (note, monitor, _, _) = measured(raw)?;
+    open_with_rect(
+        app,
+        Kind::Image,
+        path,
+        None,
+        Some((epoch, folder)),
+        |_| {},
+        |open| {
+            let placed = floats::beside_note(monitor.work, note, natural, monitor.dpi);
+            Ok(placed_rect(placed, natural, Kind::Image, open))
         },
     )
 }
@@ -2231,6 +2311,8 @@ const SCRATCHPAD_FLOATING: &str = "scratchpad-floating";
 const SCRATCHPAD_PROMOTE: &str = "scratchpad-promote";
 /// Asks `main` to show the Scratchpad tab, where the primary space is unlocked or trusted.
 const SCRATCHPAD_TO_PANEL: &str = "scratchpad-to-panel";
+/// Asks `main` to show a web page from a post-it's or the floating Scratchpad's link in its Browser.
+const OPEN_PAGE: &str = "panel-open-page";
 /// The Scratchpad's id in the registry; it has no entry in `floating.json`.
 const SCRATCHPAD_ID: &str = "scratchpad";
 /// How long the floating Scratchpad waits for the panel to create its note, a dialog included.
@@ -2265,6 +2347,19 @@ pub fn scratchpad_floats() -> bool {
 /// Refuses every caller but the live Scratchpad window.
 pub fn scratchpad_caller(label: &str) -> Result<(), Error> {
     registry().scratchpad_caller(label)
+}
+
+pub fn link_caller(label: &str) -> Result<(), Error> {
+    registry().link_caller(label)
+}
+
+/// Asks `main` to show the web page `url`, from a link of the post-it's or the Scratchpad's text,
+/// in its Browser tab. Only web addresses: the panel opens nothing else as a page.
+pub fn open_page(app: &AppHandle, label: &str, url: &str) -> Result<(), Error> {
+    link_caller(label)?;
+    let url = crate::web::parse_url(url)?;
+    app.emit_to("main", OPEN_PAGE, url.as_str())
+        .map_err(Error::unexpected)
 }
 
 /// Floats the Scratchpad, or shows it if it floats already: where it was, as far as the monitors
@@ -2699,18 +2794,12 @@ pub fn note_action(
     href: Option<String>,
     requests: &Sender<Request>,
 ) -> Result<(), Error> {
-    let (kind, path, epoch, editing) = with_live(label, |live| {
-        (live.kind, live.path.clone(), live.epoch, live.editing)
-    })?;
+    let (kind, path, epoch) = with_live(label, |live| (live.kind, live.path.clone(), live.epoch))?;
     if kind != Kind::Note {
         return Err(Error::unexpected("command restricted to post-its"));
     }
-    if matches!(action, NoteAction::FollowLink | NoteAction::CopyLink)
-        && (editing || href.is_none())
-    {
-        return Err(Error::unexpected(
-            "link action requires a reading post-it and a destination",
-        ));
+    if matches!(action, NoteAction::FollowLink | NoteAction::CopyLink) && href.is_none() {
+        return Err(Error::unexpected("link action requires a destination"));
     }
     requests
         .send(Request::Note(NoteRequest {
@@ -4442,6 +4531,19 @@ mod tests {
         assert!(registry.scratchpad_caller("float-424242").is_err());
         registry.mark_closed(&label);
         assert!(registry.scratchpad_caller(&label).is_err());
+    }
+
+    // Catches an image window, or a window on its way out, opening links in the browser or panel.
+    #[test]
+    fn only_post_its_and_the_scratchpad_open_links() {
+        let (mut registry, scratchpad) = with_scratchpad();
+        let image = registry.reserve(0, &image("b.png"), &folder()).unwrap().0;
+        assert!(registry.link_caller("float-1").is_ok());
+        assert!(registry.link_caller(&scratchpad).is_ok());
+        assert!(registry.link_caller(&image).is_err());
+        assert!(registry.link_caller("main").is_err());
+        registry.mark_closed("float-1");
+        assert!(registry.link_caller("float-1").is_err());
     }
 
     // Catches a second Scratchpad window, which would edit the same pad as the first.

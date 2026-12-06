@@ -228,8 +228,8 @@ notes differ only in section and starting state.
   pinned, distinct from the panel's thumbtack), then the pencil when expanded, and the globe "Open
   page" for a note with an http(s) `url:`. `--space-1` gaps, `--size-control` targets, muted icons
   without border or background; hover changes only foreground contrast. They show on hover, selection
-  and keyboard focus, and always while editing, with the pencil in accent. On hover, focus or
-  selection the inset row box appears, the title slides right and metadata slides left, while actions
+  and keyboard focus, and always while editing, with the pencil filled and in accent. On hover,
+  focus or selection the inset row box appears, the title slides right and metadata slides left, while actions
   fade in, using only transform and opacity over `--duration`; ellipsis survives in both states.
   Hovering a date shows the full local date and time.
 - **Order:** a muted, borderless text button at the right of the Notes header shows Name, Date
@@ -326,6 +326,9 @@ notes differ only in section and starting state.
 - **Editing:** the pencil, Ctrl+E on the selected card or a double click on its text (which selects
   the clicked word, kept where it was on screen). One card edits at a time and shows its own save
   status, conflict and errors. If the search would hide it, it stays at the top until editing ends.
+  The header keeps a filled accent pencil (gaps set its eraser and tip apart), matching the post-it
+  editor, labeled "End editing (Esc / Ctrl+E)"; clicking it saves and returns to reading through the
+  same save guard.
   Closing the card, expanding another, typing in the search or hiding the panel first leave editing,
   which saves; on a conflict or error nothing else happens until it is resolved.
 - **Renaming:** while editing, the title is a borderless field; focused, the line under the header
@@ -484,7 +487,9 @@ notes differ only in section and starting state.
   text keeps the reading padding, so toggling does not move it. Reading is the default.
 - **Cursor room:** moving the cursor scrolls the list to keep it about three lines from the top and
   bottom of what shows, never under the card's stuck header.
-- **Live formatting:** syntax is visible on selection lines and hidden elsewhere. A cursor touching an
+- **Live formatting:** syntax is visible on selection lines and hidden elsewhere, in `--color-muted`
+  wherever it shows: heading, quote, list and task marks, emphasis and code delimiters, a link's
+  brackets and destination, and color span marks. A cursor touching an
   inline code span or fenced block shows both delimiters, including the info string. During a pointer
   gesture the reveal waits, so text does not move under a click.
 - **Images:** an image shows as itself until the cursor reaches its line, which shows its Markdown
@@ -777,7 +782,8 @@ writing history to disk.
   Space again on thumbnails, a click, scrolling, dragging, focus leaving, editing, Browser or
   Preferences, any menu or dialog, the shortcut and hiding the panel also hide it. Not shown with
   too little room beside the panel (120 logical px).
-- **Floating images:** a local image, single or a grid thumbnail (not one inside a link), has a
+- **Floating images:** in the panel and in a post-it's reading view, a local image, single or a
+  grid thumbnail (not one inside a link), has a
   `pictureInPicture` badge in its top right corner, `--space-1` from the edges, with
   `--color-surface`, a 1 px `--color-line` border and `--radius-sm`, scrolling with the image and
   never moving the note. Its icon is `--size-icon` minus `--space-1`, inside a `--size-control`
@@ -788,7 +794,10 @@ writing history to disk.
   toggle, and a middle click on the image opens it. Opening detaches the image into its own window
   where the preview would show it, each later window 24
   logical px lower and away from the panel (left of a panel on the right, right of one on the
-  left), staying in the room beside the panel; at most 8 at once ("Up to 8 floating windows can be
+  left), staying in the room beside the panel. From a post-it it opens beside that post-it,
+  on the side with more room, with the same cascade, kept within the monitor's work area; if
+  neither side has room, it opens near the monitor's center. At most 8 floating windows of all
+  kinds can be open at once ("Up to 8 floating windows can be
   open; close one first." in the danger color otherwise). Floating images are borderless and have
   no title bar. They are topmost and excluded from capture. Clicking or dragging them keeps focus
   in the app in use. The window keeps the image's proportions, so the image fills it, with a
@@ -874,11 +883,14 @@ writing history to disk.
   where it was double-clicked (the pencil starts at the top): the window takes focus and the editor
   (live formatting, without spelling or note statistics) replaces the rendered note; a note edited
   elsewhere moves here once saved there, and a refusal shows "This note can't be edited right
-  now." briefly. While editing, the controls stay visible with a quiet "Saving…" / "Saved" before
-  them, the pencil and "Let clicks through" hide, and only the title bar moves the window. A
+  now." briefly. While editing, a filled accent pencil and Close stay visible without hover, with a
+  quiet "Saving…" / "Saved" before them; the remaining controls appear on title-bar hover and
+  "Let clicks through" hides. The pencil matches the panel editor and is labeled "End editing
+  (Esc / Ctrl+E)". Only the title bar moves the window. A
   collapsed post-it expands to edit and stays expanded until reading again: the chevron is disabled
-  and a bar double-click does nothing meanwhile. Esc or Ctrl+E saves and returns to reading, giving
-  focus back to the previous app; losing focus only saves. Close, and a close from outside, save
+  and a bar double-click does nothing meanwhile. Clicking the active pencil, or pressing Esc or
+  Ctrl+E, saves and returns to reading, giving focus back to the previous app; losing focus only
+  saves. Close, and a close from outside, save
   first and stay open if that fails. "Open in panel" saves, leaves and opens the note expanded in
   the panel's editor. A save that finds the note changed shows "Changed elsewhere." with Reload and
   Keep mine above the editor, keeping the text and staying open until the choice succeeds; a
@@ -889,10 +901,14 @@ writing history to disk.
   Preferences. Away from 100% the size shows in the title bar (`--font-size-sm`, `--color-muted`,
   tabular figures, tooltip naming these keys) just left of the pencil, where the controls the bar
   adds never move it; clicking it, Ctrl+0 outside the editor (where it makes a paragraph), or
-  Ctrl+double-click while reading returns it to 100%. A note link opens its destination in the panel, and its right-click menu can open the note
-  or copy the link. Web links in the post-it are inactive. Clicking a task or choosing "Focus
+  Ctrl+double-click while reading returns it to 100%. Links work as in the panel (see Rendered
+  content): a note link expands its destination in the panel, and a web link opens in the preferred
+  browser. Clicking a task or choosing "Focus
   floating note" in the panel's card menu gives the post-it keyboard focus for reading controls.
-  Escape gives keyboard focus back. A right click elsewhere outside the editor opens the note's card
+  Escape gives keyboard focus back. Local images in the reading view share the panel's floating
+  image badges, image menu and middle click (see "Floating images"); an image's right click opens
+  that menu instead of the note's. Images inside links and images in the editor have no floating
+  image actions. A right click elsewhere outside the editor opens the note's card
   menu at the pointer, with the same items and rules but no shortcuts, and "Copy" first, above a
   separator, while text in the note is selected. A collapsed post-it first
   expands to make room, as for opacity, and
@@ -936,15 +952,23 @@ writing history to disk.
 - Task checkboxes toggle with a click or Space in expanded notes and post-its. They stay read-only
   in the side preview and compact cards. If the displayed version changed outside the view, a
   quiet "Changed elsewhere." notice appears and the note reloads.
-- Links in reading: a click opens a web link in the panel or expands a linked note, saving any open
-  editor first. A missing note shows a quiet notice. Shift+click, middle click and Ctrl+click open
-  web links in the system browser and leave note links alone. Email links open the mail handler.
-  Right click, or Shift+F10 / Menu on a focused link, offers Open note and Copy link for note links.
-  Web and email links offer Open in browser and Copy link, with Open here for web links. Tab reaches
-  links in the expanded note.
-- Links in editing: a click places the cursor. Shift+click and middle click open web or email links
-  externally, and their menu is available at the caret. In the panel editor, type `[[` to find a note
-  by title and insert a relative Markdown link.
+- Links work in the expanded card, post-its and the Scratchpad (panel and floating), reading and
+  editing; the side preview, compact cards and diagrams keep them inert. A web link opens in the
+  destination chosen in Preferences → Browser: the system browser (default) or the built-in one,
+  which from a post-it or the floating Scratchpad summons the panel on Browser with the page. Email
+  links always open the mail handler.
+- Links in reading: a click opens a web link in the preferred destination, and Ctrl+click,
+  Shift+click and middle click in the other one. A click on a note link expands that note in the
+  panel (from a post-it too), saving any open editor first; a missing note shows a quiet notice, and
+  modified clicks leave note links alone. Tab reaches links in the expanded note.
+- Links in editing: a click places the cursor. Ctrl+click opens a web link in the preferred
+  destination or a note link as a click in reading does; Shift+click and middle click open a web
+  link in the other destination. Alt+click stays for adding cursors. In the panel editor, type `[[`
+  to find a note by title and insert a relative Markdown link.
+- Link menu: right click, Shift+F10 / Menu on a focused link, or the same keys at the caret in an
+  editor. Note links offer Open note and Copy link. Web links offer Open in browser (system) and Open
+  here (built-in; Open in panel from a post-it or the floating Scratchpad), the preferred one first,
+  then Copy link; email links, Open in browser and Copy link.
 - Copy and cut in the panel put plain text on the clipboard, kept out of clipboard history (Win+V) and
   cloud clipboard, never cleared later. The web page copies as any browser does.
 
@@ -1041,8 +1065,10 @@ tab label.
   under a color that reads below 4.5:1 on the page in either theme, a red one under a refused name,
   then "Add color" and "Restore default colors", and "Write colors as HTML, for Obsidian". Then the
   panel width, how to resize it and a reset.
-- **Browser:** the search provider (DuckDuckGo by default; Custom reveals a URL field and Save, and an
-  invalid URL shows a hint and searches in DuckDuckGo). Then Allowed sites with Remove, a hint on the
+- **Browser:** where web links in notes open, System browser (default) or Built-in browser, with a
+  hint that Ctrl+click, Shift+click or middle click opens the other one and that a click while
+  editing places the cursor. Then the search provider (DuckDuckGo by default; Custom reveals a URL
+  field and Save, and an invalid URL shows a hint and searches in DuckDuckGo). Then Allowed sites with Remove, a hint on the
   subdomain scope and, when empty, how to add one with the shield. Then site permissions in the same
   rows: the site and, muted below, "Location · Allowed", with Remove; the hint says answers cover
   subdomains and removing asks again, and the empty list says a bar above the page asks.
@@ -1079,7 +1105,13 @@ tab label.
   [candidate and reference rules](ARCHITECTURE.md#unused-attachments).
 - **About:** the installed version, live update status and last successful check. Check now starts a
   check; development builds say updates are disabled. A verified download shows Restart to update and
-  enables the tray action and tooltip. Nothing moves the panel or focus.
+  changes the tray tooltip to the restart action. Nothing moves the panel or focus.
+- **Tray updates:** a ready download, or one whose install failed, shows the enabled "Update
+  available — restart" action. Otherwise,
+  the item shows disabled "Up to date: version X.Y.Z" after a successful check or in development
+  builds, disabled "Checking for updates…" during a check or download, or enabled "Check for updates"
+  before the first check or after a check or download failure. Clicking the latter starts a
+  new check. Labels follow the app language.
 
 ## Tweak window
 

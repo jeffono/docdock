@@ -1132,6 +1132,17 @@ pub fn float_note_action(
 pub fn float_pinned(app: AppHandle, window: tauri::WebviewWindow) -> Result<bool, Error> {
     crate::floating::pinned(&app, window.label())
 }
+/// Opens or toggles an image beside the calling post-it.
+#[tauri::command(async)]
+pub fn float_note_image(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+    natural: (u32, u32),
+    toggle: bool,
+) -> Result<(), Error> {
+    crate::floating::note_image(&app, window.label(), path, natural, toggle)
+}
 #[tauri::command(async)]
 pub fn float_drag(window: tauri::WebviewWindow) -> Result<(), Error> {
     crate::floating::drag(&window)
@@ -1370,6 +1381,17 @@ pub fn panel_set_tab_wheel(app: AppHandle, mode: crate::notes::TabWheelMode) -> 
     crate::notes::set_tab_wheel(&app, mode)
 }
 #[tauri::command]
+pub fn links_destination(app: AppHandle) -> Result<crate::notes::LinkDestination, Error> {
+    crate::notes::link_destination(&app)
+}
+#[tauri::command]
+pub fn links_set_destination(
+    app: AppHandle,
+    destination: crate::notes::LinkDestination,
+) -> Result<(), Error> {
+    crate::notes::set_link_destination(&app, destination)
+}
+#[tauri::command]
 pub fn tasks_preferences(app: AppHandle) -> Result<crate::notes::TaskPreferences, Error> {
     crate::notes::task_preferences(&app)
 }
@@ -1524,15 +1546,34 @@ pub fn float_scratchpad_promote(
     crate::notes::too_large(content.len() as u64)?;
     crate::floating::promote_scratchpad(&app, window.label(), content)
 }
-/// Opens a link of the floating Scratchpad's text in the browser, as `open_external` does.
+/// Where web links open by default, for a post-it's or the floating Scratchpad's links.
 #[tauri::command(async)]
-pub fn float_scratchpad_open_external(
+pub fn float_link_destination(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<crate::notes::LinkDestination, Error> {
+    crate::floating::link_caller(window.label())?;
+    crate::notes::link_destination(&app)
+}
+/// Opens a link of a post-it's or the floating Scratchpad's text in the system browser or mail
+/// handler, as `open_external` does.
+#[tauri::command(async)]
+pub fn float_open_external(
     app: AppHandle,
     window: tauri::WebviewWindow,
     url: String,
 ) -> Result<(), Error> {
-    crate::floating::scratchpad_caller(window.label())?;
+    crate::floating::link_caller(window.label())?;
     open_external(app, url)
+}
+/// Opens a web link of a post-it's or the floating Scratchpad's text in the panel's Browser tab.
+#[tauri::command(async)]
+pub fn float_open_page(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    url: String,
+) -> Result<(), Error> {
+    crate::floating::open_page(&app, window.label(), &url)
 }
 /// Shows the panel's Scratchpad tab, where the primary space is unlocked or trusted.
 #[tauri::command(async)]

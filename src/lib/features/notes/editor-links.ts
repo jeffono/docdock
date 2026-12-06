@@ -3,10 +3,23 @@ import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { systemLink } from "./link-actions";
+import { notePath } from "./links";
+import { notePath as editorNote } from "./live-formatting";
 import { definitions, linkTarget, safeHref } from "./markdown";
 
-/** Find a Markdown link independently of whether its syntax is visible at the cursor. */
-export function editorLinkAt(state: EditorState, at: number, side: -1 | 1): URL | null {
+/** A link the editor can follow: a web or email URL, or another note by its relative destination. */
+export type EditorLink = { url: URL } | { note: string };
+
+const web = (href: string | null) => {
+  const url = systemLink(href ?? "");
+  return url ? { url } : null;
+};
+
+/**
+ * Find a Markdown link independently of whether its syntax is visible at the cursor. A relative
+ * destination is a note link, as in reading, only in an editor that names its note (`notePath`).
+ */
+export function editorLinkAt(state: EditorState, at: number, side: -1 | 1): EditorLink | null {
   const tree = syntaxTree(state);
   const slice = (from: number, to: number) => state.sliceDoc(from, to);
   let bare: string | undefined;
@@ -14,15 +27,18 @@ export function editorLinkAt(state: EditorState, at: number, side: -1 | 1): URL 
     if (node.name === "Image" || node.name === "LinkReference") return null;
     if (node.name === "Link") {
       const target = linkTarget(node, slice, definitions(tree.topNode, slice));
-      return target ? systemLink(safeHref(target.url) ?? "") : null;
+      if (!target) return null;
+      const source = state.facet(editorNote);
+      if (source !== null && notePath(target.url, source)) return { note: target.url };
+      return web(safeHref(target.url));
     }
     if (node.name === "Autolink") {
       const url = node.getChild("URL");
-      return url ? systemLink(safeHref(slice(url.from, url.to)) ?? "") : null;
+      return url ? web(safeHref(slice(url.from, url.to))) : null;
     }
     if (node.name === "URL") bare = slice(node.from, node.to);
   }
-  return bare ? systemLink(safeHref(bare) ?? "") : null;
+  return bare ? web(safeHref(bare)) : null;
 }
 
 export function editorLinkClick(view: EditorView, event: MouseEvent, bodyStart: number) {

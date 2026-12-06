@@ -5,6 +5,7 @@ import { on } from "svelte/events";
 import { errorText, type MessageKey, t } from "../../i18n";
 import {
   floatScratchpadToPanel,
+  type LinkDestination,
   type OpenNote,
   onPanelHidden,
   onScratchpadChanged,
@@ -20,8 +21,9 @@ import Button from "../../ui/Button.svelte";
 import Icon from "../../ui/Icon.svelte";
 import Menu from "../../ui/Menu.svelte";
 import { type Autosave, type AutosaveState } from "../notes/autosave";
+import type { EditorLink } from "../notes/editor-links";
 import { type FolderGone, folderNotice } from "../notes/folder-state";
-import { systemLink } from "../notes/link-actions";
+import { linkDestination, menuDestinations } from "../notes/link-actions";
 import MarkdownEditor from "../notes/MarkdownEditor.svelte";
 import { spaces } from "../notes/spaces-store";
 import UnlockVault from "../preferences/UnlockVault.svelte";
@@ -50,7 +52,7 @@ let {
   exclusive?: <T>(run: () => Promise<T>) => Promise<T | undefined>;
   onfoldertrusted?: () => Promise<void>;
   onpromote: (content: string, afterCreate: () => Promise<void>) => Promise<string | undefined>;
-  /** Opens a link in the panel's browser; the floating window has none. */
+  /** Opens a web link in the panel's Browser tab, from the floating window too. */
   onopenpage?: (url: string) => Promise<void>;
 } = $props();
 
@@ -118,20 +120,28 @@ function failure(cause: unknown): string {
 }
 
 let linkMenu: Menu;
-let menuLink = $state<{ href: string; url: URL }>();
+let menuLink = $state.raw<{ url: URL; destinations: LinkDestination[] }>();
+/** Counts link menu requests, so a closing or a newer request drops one still asking. */
+let linkMenuRequest = 0;
 function closeLinkMenu() {
+  linkMenuRequest++;
   if (!menuLink) return;
   menuLink = undefined;
   linkMenu?.close();
 }
+/** The destinations this Scratchpad has: the panel's browser only where it can reach it. */
+async function destinations(url: URL) {
+  const all = menuDestinations(url, await api.linkDestination());
+  return onopenpage ? all : all.filter((destination) => destination === "system");
+}
 async function openLinkMenu(
   event: MouseEvent | KeyboardEvent,
-  href: string,
+  link: EditorLink,
   from: HTMLElement,
   at?: { x: number; y: number },
 ) {
-  const url = systemLink(href);
-  if (!url) return;
+  if (!("url" in link)) return;
+  const { url } = link;
   event.preventDefault();
   event.stopPropagation();
   if (!at) {
@@ -141,14 +151,36 @@ async function openLinkMenu(
         ? { x: event.clientX, y: event.clientY }
         : { x: rect.left, y: rect.bottom };
   }
-  menuLink = { href, url };
+  const request = ++linkMenuRequest;
+  let target: typeof menuLink;
+  try {
+    target = { url, destinations: await destinations(url) };
+  } catch (e) {
+    if (request === linkMenuRequest) error = errorText(e);
+    return;
+  }
+  if (request !== linkMenuRequest) return;
+  menuLink = target;
   await tick();
-  if (menuLink?.url === url && from.isConnected) linkMenu.show({ at, from });
+  if (menuLink === target && from.isConnected) linkMenu.show({ at, from });
 }
-function openSystemLink(url: URL) {
-  void api.openExternal(url.href).catch((e) => {
+function openIn(destination: LinkDestination, url: URL) {
+  const opening =
+    destination === "builtIn" && onopenpage ? onopenpage(url.href) : api.openExternal(url.href);
+  void opening.catch((e) => {
     error = errorText(e);
   });
+}
+/** A link the editor opened with Ctrl, Shift or a middle click. */
+function openLink(link: EditorLink, choice: "preferred" | "other") {
+  if (!("url" in link)) return;
+  const { url } = link;
+  void api
+    .linkDestination()
+    .then((preferred) => openIn(linkDestination(url, choice, preferred), url))
+    .catch((e) => {
+      error = errorText(e);
+    });
 }
 
 function clearState() {
@@ -756,11 +788,10 @@ onMount(() => {
 <Menu bind:this={linkMenu} label={t("link.menu")} ontoggle={(open) => { if (!open) menuLink = undefined; }}>
   {#if menuLink}
     {@const target = menuLink}
-    <button role="menuitem" tabindex="-1" onclick={() => openSystemLink(target.url)}>{t("link.openBrowser")}</button>
-    {#if target.url.protocol !== "mailto:" && onopenpage}
-      <button role="menuitem" tabindex="-1" onclick={() => void onopenpage(target.url.href).catch((e) => { error = errorText(e); })}>{t("link.openHere")}</button>
-    {/if}
-    <button role="menuitem" tabindex="-1" onclick={() => void api.copy(target.href).catch((e) => { error = errorText(e); })}>{t("link.copy")}</button>
+    {#each target.destinations as destination (destination)}
+      <button role="menuitem" tabindex="-1" onclick={() => openIn(destination, target.url)}>{t(destination === "system" ? "link.openBrowser" : floating ? "link.openPanel" : "link.openHere")}</button>
+    {/each}
+    <button role="menuitem" tabindex="-1" onclick={() => void api.copy(target.url.href).catch((e) => { error = errorText(e); })}>{t("link.copy")}</button>
   {/if}
 </Menu>
 
@@ -863,7 +894,7 @@ onMount(() => {
           revision++;
           saving?.edit(raw);
         }}
-        onlinkexternal={openSystemLink}
+        onlink={openLink}
         onlinkmenu={openLinkMenu}
         onspellerror={(e) => {
           error = errorText(e);
