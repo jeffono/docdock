@@ -96,7 +96,9 @@ flowchart LR
   everything else English); the tray uses it and the UI receives it before mounting.
 - **Theme:** `system`, `light` or `dark`, read before mounting and applied as the root `color-scheme`,
   which tokens and the editor's shadow root inherit. Native windows receive it too, and Tauri forwards
-  Windows theme changes to WebView2, including pages' `prefers-color-scheme`.
+  Windows theme changes to WebView2, including pages' `prefers-color-scheme`. A window's forced theme
+  does not reach its page's `light-dark()`, so Rust caches the choice and sends it in post-its' and
+  the preview's updates, whose pages set `color-scheme` as the panel does.
 
 ## Panel
 
