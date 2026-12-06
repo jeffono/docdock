@@ -768,6 +768,8 @@ export const onFloatingEditing = (handler: (paths: string[]) => void): Promise<U
  */
 export const isFloatWindow = () => /^float-[1-9]\d*$/.test(getCurrentWebviewWindow().label);
 export type FloatUpdate = {
+  /** Open image and note paths, shared with the panel and other post-its. */
+  floatingPaths: string[];
   /** Changes on Escape over a post-it, even while another window has focus. */
   escapeRevision: number;
   version: number;
@@ -900,6 +902,9 @@ export const floatNoteAction = (action: NoteAction, href?: string) =>
   invoke<void>("float_note_action", { action, href });
 /** Whether a post-it's note is pinned, for its card menu. */
 export const floatPinned = () => invoke<boolean>("float_pinned");
+/** Opens or toggles a local image beside the calling reading post-it. */
+export const floatNoteImage = (path: string, natural: [number, number], toggle: boolean) =>
+  invoke<void>("float_note_image", { path, natural, toggle });
 /** Moves the window with the pointer; call while the primary button is down. */
 export const floatDrag = () => invoke<void>("float_drag");
 /** Signals that a newly created post-it painted its first frame so its drag ghost can hide. */

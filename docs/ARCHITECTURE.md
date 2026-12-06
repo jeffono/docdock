@@ -225,7 +225,11 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   badge laid in each rendered image's corner (`features/floating/detach.ts`), which closes their
   windows (`floating_close_path`); paths compare as `attachments::normalize` does. Closing by
   path, from the tray ("Close all floating windows") or one window at a time all go through the
-  same user close.
+  same user close. Reading post-its reuse the same image helpers; their channel updates carry
+  `floatingPaths` from that report to keep badges synchronized. Their `float_note_image` command
+  derives the folder and epoch from the calling post-it, validates the image there, and uses
+  the same reservation and opening path. `floats::beside_note` supplies placement beside the
+  post-it's own native rectangle through the preview's sizing and the shared cascade rules.
   A post-it (`floating_open_note`, `floating_drag_start`/`floating_drag_end`, `PostIt.svelte`) opens the same way beside
   the note's card, or via pointer-capture drag (`floating_drag_start` preparing either
   `Kind::PostIt` via `preview::begin_post_it` or grabbing an open `Existing` post-it window, tracked

@@ -1,4 +1,4 @@
-// Floating windows from the panel's reading view: which element is a note image there, the badge
+// Floating windows from a note's reading view: which element is a note image there, the badge
 // laid in each image's corner to detach it or close its window, and how Rust learns where it sits.
 import { floatingOpen } from "../../ipc";
 import { PIP_FRAME, PIP_WINDOW } from "../../ui/Icon.svelte";
@@ -10,6 +10,7 @@ import "./badge.css";
  */
 export function imageTarget(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Element) || !target.closest(".reading .note-content")) return null;
+  if (target.closest("a[href]")) return null;
   if (target.closest(".float-badge")) return null;
   return (
     target.closest<HTMLElement>(".image-thumb[data-image]") ??
@@ -102,7 +103,16 @@ export function markFloating(
 }
 
 /** Opens `target`'s image as a floating window, where the side preview would show it. */
-export function openFloating(target: HTMLElement, chosen: number): Promise<void> {
+export function openFloating(
+  target: HTMLElement,
+  open:
+    | number
+    | ((
+        path: string,
+        rect: [number, number, number, number],
+        natural: [number, number],
+      ) => Promise<void>),
+): Promise<void> {
   const path = target.dataset.image;
   if (!path) return Promise.resolve();
   const image = target instanceof HTMLImageElement ? target : target.querySelector("img");
@@ -117,5 +127,7 @@ export function openFloating(target: HTMLElement, chosen: number): Promise<void>
   const natural: [number, number] = image?.complete
     ? [image.naturalWidth, image.naturalHeight]
     : [0, 0];
-  return floatingOpen(chosen, path, rect, natural);
+  return typeof open === "number"
+    ? floatingOpen(open, path, rect, natural)
+    : open(path, rect, natural);
 }

@@ -444,6 +444,39 @@ pub struct Placed {
     pub free: Rect,
 }
 
+/// Uses the preview's sizing beside a post-it, choosing the side with more room. A post-it
+/// can sit anywhere, so when neither side fits the image falls back to the monitor's center.
+pub fn beside_note(work: Rect, note: Rect, natural: (u32, u32), dpi: u32) -> Placed {
+    let side = if note.left - work.left >= work.right - note.right {
+        Side::Right
+    } else {
+        Side::Left
+    };
+    let placement = crate::preview::place(work, note, side, note, natural, dpi, 0);
+    let (image, free) = match placement {
+        Some(placement) => {
+            let free = match side {
+                Side::Right => Rect {
+                    right: note.left,
+                    ..work
+                },
+                Side::Left => Rect {
+                    left: note.right,
+                    ..work
+                },
+            };
+            (crate::preview::image_rect(&placement, dpi), free)
+        }
+        None => (centered(work, natural, dpi), work),
+    };
+    Placed {
+        image,
+        dpi,
+        side,
+        free,
+    }
+}
+
 /// `rect` moved down and away from the panel on `side` for the `index`th window opened beside the
 /// same place, so a new window never hides one already there; kept within `free`, the room beside
 /// the panel, as far as it fits.
@@ -1270,6 +1303,32 @@ mod tests {
     }
 
     const PAD: i32 = 8;
+
+    // Catches using the panel's side for a post-it near the opposite edge, including on a
+    // monitor left of the primary screen, or letting the cascade cover the originating note.
+    #[test]
+    fn post_it_images_choose_the_roomier_side_and_cascade_within_it() {
+        let work = rect(-1920, 0, 1920, 1040);
+        for (note, side) in [
+            (rect(-1900, 50, 316, 336), Side::Left),
+            (rect(-340, 50, 316, 336), Side::Right),
+        ] {
+            let placed = beside_note(work, note, (800, 600), 144);
+            assert_eq!(placed.side, side);
+            let window = cascade(outset(placed.image, 12), 7, 144, side, placed.free);
+            assert!(window.left >= placed.free.left && window.right <= placed.free.right);
+            assert!(window.top >= work.top && window.bottom <= work.bottom);
+        }
+    }
+
+    // Catches an invalid free rectangle when a post-it leaves too little room on both sides.
+    #[test]
+    fn post_it_images_fall_back_on_screen_when_neither_side_fits() {
+        let work = rect(0, 0, 400, 600);
+        let placed = beside_note(work, rect(40, 50, 320, 336), (800, 600), 96);
+        assert_eq!(placed.free, work);
+        assert_eq!(placed.image, centered(work, (800, 600), 96));
+    }
     const WORK: Rect = Rect {
         left: 0,
         top: 0,
