@@ -17,7 +17,7 @@ const panel = $derived(
         description: t("shortcut.global"),
       },
       ...panelShortcuts.map(([key, description]) => ({ key, description: t(description) })),
-      { key: t("link.gestures"), description: t("link.openBrowser") },
+      { key: t("link.gestures"), description: t("link.openOther") },
     ],
     query,
   ),

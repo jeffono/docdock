@@ -82,6 +82,9 @@ struct Settings {
     /// Top-bar mouse-wheel tab switching: off, modifier (Shift+wheel, default) or on.
     #[serde(default, deserialize_with = "lenient")]
     tab_wheel: TabWheelMode,
+    /// Where a plain click opens a web link in notes: the system browser (default) or the panel's.
+    #[serde(default, deserialize_with = "lenient")]
+    link_destination: LinkDestination,
     /// How the Tasks tab writes task fields, groups and sorts (decision 0020).
     #[serde(default, deserialize_with = "lenient")]
     task_format: TaskFormat,
@@ -222,6 +225,7 @@ impl Default for Settings {
             escape_clears_search: false,
             note_preview: Default::default(),
             tab_wheel: Default::default(),
+            link_destination: Default::default(),
             task_format: Default::default(),
             task_grouping: Default::default(),
             task_order: Default::default(),
@@ -553,6 +557,21 @@ pub fn tab_wheel(app: &AppHandle) -> Result<TabWheelMode, Error> {
 }
 pub fn set_tab_wheel(app: &AppHandle, mode: TabWheelMode) -> Result<(), Error> {
     update(app, |settings| settings.tab_wheel = mode)
+}
+/// Where a plain click opens a web link in notes; the other destination takes Ctrl, Shift or a
+/// middle click. Email links always open the mail handler.
+#[derive(Default, Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkDestination {
+    #[default]
+    System,
+    BuiltIn,
+}
+pub fn link_destination(app: &AppHandle) -> Result<LinkDestination, Error> {
+    Ok(load(&config(app)?).link_destination)
+}
+pub fn set_link_destination(app: &AppHandle, destination: LinkDestination) -> Result<(), Error> {
+    update(app, |settings| settings.link_destination = destination)
 }
 /// The format task fields are written in; both are always read (decision 0020).
 #[derive(Default, Debug, PartialEq, Clone, Copy, Serialize, Deserialize)]
@@ -5232,6 +5251,10 @@ mod tests {
             ("note_search_suggestions", flags),
             ("escape_clears_search", flags),
             (
+                "link_destination",
+                &["null", "42", "{}", "true", r#""future-browser""#],
+            ),
+            (
                 "note_preview",
                 &["null", "42", "{}", "true", r#""future-preview""#],
             ),
@@ -8874,6 +8897,16 @@ otes",
         assert_eq!(on.tab_wheel, TabWheelMode::On);
         let off: Settings = serde_json::from_str(r#"{"tab_wheel":"off"}"#).unwrap();
         assert_eq!(off.tab_wheel, TabWheelMode::Off);
+    }
+
+    #[test]
+    fn link_destination_defaults_to_the_system_browser() {
+        assert_eq!(
+            Settings::default().link_destination,
+            LinkDestination::System
+        );
+        let built_in: Settings = serde_json::from_str(r#"{"link_destination":"builtIn"}"#).unwrap();
+        assert_eq!(built_in.link_destination, LinkDestination::BuiltIn);
     }
 
     #[test]

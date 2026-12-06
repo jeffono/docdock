@@ -889,8 +889,9 @@ writing history to disk.
   Preferences. Away from 100% the size shows in the title bar (`--font-size-sm`, `--color-muted`,
   tabular figures, tooltip naming these keys) just left of the pencil, where the controls the bar
   adds never move it; clicking it, Ctrl+0 outside the editor (where it makes a paragraph), or
-  Ctrl+double-click while reading returns it to 100%. A note link opens its destination in the panel, and its right-click menu can open the note
-  or copy the link. Web links in the post-it are inactive. Clicking a task or choosing "Focus
+  Ctrl+double-click while reading returns it to 100%. Links work as in the panel (see Rendered
+  content): a note link expands its destination in the panel, and a web link opens in the preferred
+  browser. Clicking a task or choosing "Focus
   floating note" in the panel's card menu gives the post-it keyboard focus for reading controls.
   Escape gives keyboard focus back. A right click elsewhere outside the editor opens the note's card
   menu at the pointer, with the same items and rules but no shortcuts, and "Copy" first, above a
@@ -936,15 +937,23 @@ writing history to disk.
 - Task checkboxes toggle with a click or Space in expanded notes and post-its. They stay read-only
   in the side preview and compact cards. If the displayed version changed outside the view, a
   quiet "Changed elsewhere." notice appears and the note reloads.
-- Links in reading: a click opens a web link in the panel or expands a linked note, saving any open
-  editor first. A missing note shows a quiet notice. Shift+click, middle click and Ctrl+click open
-  web links in the system browser and leave note links alone. Email links open the mail handler.
-  Right click, or Shift+F10 / Menu on a focused link, offers Open note and Copy link for note links.
-  Web and email links offer Open in browser and Copy link, with Open here for web links. Tab reaches
-  links in the expanded note.
-- Links in editing: a click places the cursor. Shift+click and middle click open web or email links
-  externally, and their menu is available at the caret. In the panel editor, type `[[` to find a note
-  by title and insert a relative Markdown link.
+- Links work in the expanded card, post-its and the Scratchpad (panel and floating), reading and
+  editing; the side preview, compact cards and diagrams keep them inert. A web link opens in the
+  destination chosen in Preferences → Browser: the system browser (default) or the built-in one,
+  which from a post-it or the floating Scratchpad summons the panel on Browser with the page. Email
+  links always open the mail handler.
+- Links in reading: a click opens a web link in the preferred destination, and Ctrl+click,
+  Shift+click and middle click in the other one. A click on a note link expands that note in the
+  panel (from a post-it too), saving any open editor first; a missing note shows a quiet notice, and
+  modified clicks leave note links alone. Tab reaches links in the expanded note.
+- Links in editing: a click places the cursor. Ctrl+click opens a web link in the preferred
+  destination or a note link as a click in reading does; Shift+click and middle click open a web
+  link in the other destination. Alt+click stays for adding cursors. In the panel editor, type `[[`
+  to find a note by title and insert a relative Markdown link.
+- Link menu: right click, Shift+F10 / Menu on a focused link, or the same keys at the caret in an
+  editor. Note links offer Open note and Copy link. Web links offer Open in browser (system) and Open
+  here (built-in; Open in panel from a post-it or the floating Scratchpad), the preferred one first,
+  then Copy link; email links, Open in browser and Copy link.
 - Copy and cut in the panel put plain text on the clipboard, kept out of clipboard history (Win+V) and
   cloud clipboard, never cleared later. The web page copies as any browser does.
 
@@ -1041,8 +1050,10 @@ tab label.
   under a color that reads below 4.5:1 on the page in either theme, a red one under a refused name,
   then "Add color" and "Restore default colors", and "Write colors as HTML, for Obsidian". Then the
   panel width, how to resize it and a reset.
-- **Browser:** the search provider (DuckDuckGo by default; Custom reveals a URL field and Save, and an
-  invalid URL shows a hint and searches in DuckDuckGo). Then Allowed sites with Remove, a hint on the
+- **Browser:** where web links in notes open, System browser (default) or Built-in browser, with a
+  hint that Ctrl+click, Shift+click or middle click opens the other one and that a click while
+  editing places the cursor. Then the search provider (DuckDuckGo by default; Custom reveals a URL
+  field and Save, and an invalid URL shows a hint and searches in DuckDuckGo). Then Allowed sites with Remove, a hint on the
   subdomain scope and, when empty, how to add one with the shield. Then site permissions in the same
   rows: the site and, muted below, "Location · Allowed", with Remove; the hint says answers cover
   subdomains and removing asks again, and the empty list says a bar above the page asks.

@@ -1028,6 +1028,13 @@ export type TabWheelMode = (typeof tabWheelModes)[number];
 export const panelTabWheel = () => invoke<TabWheelMode>("panel_tab_wheel");
 export const panelSetTabWheel = (mode: TabWheelMode) =>
   invoke<void>("panel_set_tab_wheel", { mode });
+
+/** Where a plain click opens a web link in notes; Ctrl, Shift or a middle click opens the other. */
+export const linkDestinations = ["system", "builtIn"] as const;
+export type LinkDestination = (typeof linkDestinations)[number];
+export const linksDestination = () => invoke<LinkDestination>("links_destination");
+export const linksSetDestination = (destination: LinkDestination) =>
+  invoke<void>("links_set_destination", { destination });
 /** The primary space's folder, which holds the Scratchpad; `active` when it is the active space. */
 export type ScratchpadFolder = NotesFolder & { space: string; active: boolean };
 export const scratchpadFolder = () => invoke<ScratchpadFolder | null>("scratchpad_folder");
@@ -1078,6 +1085,16 @@ export const onScratchpadPromote = (
 /** The floating Scratchpad sends the user to the panel's tab, to unlock or trust its folder. */
 export const onScratchpadToPanel = (handler: () => void): Promise<UnlistenFn> =>
   listen("scratchpad-to-panel", () => handler());
+/** A post-it or the floating Scratchpad asks the panel to show a web link in its Browser tab. */
+export const onPanelOpenPage = (handler: (url: string) => void): Promise<UnlistenFn> =>
+  listen<string>("panel-open-page", (event) => handler(event.payload));
+
+// Link commands of post-its and the floating Scratchpad: Rust refuses image windows.
+export const floatLinkDestination = () => invoke<LinkDestination>("float_link_destination");
+/** Opens a web or email link in the system browser or mail handler. */
+export const floatOpenExternal = (url: string) => invoke<void>("float_open_external", { url });
+/** Shows a web link in the panel's Browser tab, summoning the panel. */
+export const floatOpenPage = (url: string) => invoke<void>("float_open_page", { url });
 
 // The floating Scratchpad window's own commands: Rust runs them only for that window.
 export const floatScratchpadFolder = () =>
@@ -1096,8 +1113,6 @@ export const floatScratchpadInbox = () => invoke<string[]>("float_scratchpad_inb
 /** Asks the panel to create a note with `content`; answers once it did, or why not. */
 export const floatScratchpadPromote = (content: string) =>
   invoke<ScratchpadPromoted>("float_scratchpad_promote", { content });
-export const floatScratchpadOpenExternal = (url: string) =>
-  invoke<void>("float_scratchpad_open_external", { url });
 /** Shows the panel's Scratchpad tab, where its folder is unlocked or trusted. */
 export const floatScratchpadToPanel = () => invoke<void>("float_scratchpad_to_panel");
 

@@ -23,8 +23,11 @@ import {
   floatFocusTask,
   floatFolds,
   floatForgetSection,
+  floatLinkDestination,
   floatNote,
   floatNoteAction,
+  floatOpenExternal,
+  floatOpenPage,
   floatPinned,
   floatReady,
   floatSaveNote,
@@ -33,6 +36,7 @@ import {
   floatSetFolds,
   floatSetOpacity,
   floatSetTextScale,
+  type LinkDestination,
 } from "../../ipc";
 import { applyColorScheme } from "../../theme.svelte";
 import Button from "../../ui/Button.svelte";
@@ -40,10 +44,11 @@ import Menu from "../../ui/Menu.svelte";
 import Notice from "../../ui/Notice.svelte";
 import { isArchived } from "../notes/archive";
 import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
+import type { EditorLink } from "../notes/editor-links";
 import { focusOn, openTo, reveal, toggle } from "../notes/folds";
 import { DateSession } from "../notes/frontmatter-dates";
 import { holdPlace } from "../notes/hold-place";
-import { linkAction } from "../notes/link-actions";
+import { linkAction, linkDestination, menuDestinations, systemLink } from "../notes/link-actions";
 import type MarkdownEditor from "../notes/MarkdownEditor.svelte";
 import { repairTags, taskMarkerOffset } from "../notes/markdown";
 import NoteMenu, { type NoteMenuAction } from "../notes/NoteMenu.svelte";
@@ -115,6 +120,8 @@ const labels = $derived.by(() => {
     discard: t("postIt.discard"),
     linkMenu: t("link.menu"),
     openNote: t("link.openNote"),
+    openBrowser: t("link.openBrowser"),
+    openPanel: t("link.openPanel"),
     copyLink: t("link.copy"),
     copy: t("postIt.copy"),
   };
@@ -873,7 +880,7 @@ function doubleClick(event: MouseEvent) {
   if (edit.mode !== "read" || theirs(event) || altGr(event)) return;
   event.preventDefault();
   if (event.ctrlKey) setTextScale(1);
-  else if (!gone && !(event.target as Element).closest("a[data-note-link], .fold-toggle")) {
+  else if (!gone && !(event.target as Element).closest("a[href], .fold-toggle")) {
     asked = shown ? editStart(body, shown.text, event) : undefined;
     dispatch({ type: "begin" });
   }
@@ -883,15 +890,84 @@ const noDrag = (event: DragEvent) => event.preventDefault();
 
 let menu: Menu;
 let linkMenu: Menu;
-let menuHref = $state<string>();
+/** The link the link menu acts on: a note by its relative destination, or a web or email URL. */
+let menuLink = $state.raw<{ note: string } | { url: URL; destinations: LinkDestination[] }>();
+
+/** Opens a web or email link in the system browser, or in the panel's Browser tab. */
+function openIn(destination: LinkDestination, url: URL) {
+  call(() => (destination === "system" ? floatOpenExternal(url.href) : floatOpenPage(url.href)));
+}
+
+/** A link opened by a gesture's `choice`: a note in the panel, a web link where the choice says. */
+function openLink(link: EditorLink, choice: "preferred" | "other") {
+  if ("note" in link) {
+    if (choice === "preferred") call(() => floatNoteAction("followLink", link.note));
+    return;
+  }
+  const { url } = link;
+  call(async () => openIn(linkDestination(url, choice, await floatLinkDestination()), url));
+}
+
+/** A rendered link: a note link by its data, a web or email one by its address. */
+function readingTarget(link: HTMLAnchorElement): EditorLink | null {
+  if (link.dataset.noteLink) return { note: link.dataset.noteLink };
+  const url = systemLink(link.getAttribute("href") ?? "");
+  return url && { url };
+}
 
 function readingLink(event: MouseEvent) {
+  if (event.type === "auxclick" && event.button !== 1) return;
   const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
   if (!link) return;
   event.preventDefault();
-  if (dragged) return;
-  if (link.dataset.noteLink && !gone && edit.mode === "read" && linkAction(event, true) === "here")
-    call(() => floatNoteAction("followLink", link.dataset.noteLink));
+  if (dragged || gone || edit.mode !== "read") return;
+  const target = readingTarget(link);
+  const choice = linkAction(event, true);
+  if (target && choice) openLink(target, choice);
+}
+
+/** Shows the link menu for `link` at `at`; focus goes to it only while editing. */
+async function showLinkMenu(
+  link: EditorLink,
+  at: { x: number; y: number },
+  current: () => boolean,
+) {
+  menu.close();
+  let target: NonNullable<typeof menuLink>;
+  if ("note" in link) target = link;
+  else {
+    try {
+      target = {
+        url: link.url,
+        destinations: menuDestinations(link.url, await floatLinkDestination()),
+      };
+    } catch {
+      return;
+    }
+  }
+  if (!current()) return;
+  menuLink = target;
+  await tick();
+  if (menuLink === target && current()) linkMenu.show({ at, focus: editing });
+}
+
+/** The editor's link menu, from a right click or the caret. */
+function editorLinkMenu(
+  event: MouseEvent | KeyboardEvent,
+  link: EditorLink,
+  from: HTMLElement,
+  at?: { x: number; y: number },
+) {
+  event.preventDefault();
+  event.stopPropagation();
+  const request = ++menuRequests;
+  const rect = from.getBoundingClientRect();
+  const point =
+    at ??
+    (event instanceof MouseEvent
+      ? { x: event.clientX, y: event.clientY }
+      : { x: rect.left, y: rect.bottom });
+  void showLinkMenu(link, point, () => request === menuRequests && editing);
 }
 
 /** What the open card menu shows, read when it opened. */
@@ -919,13 +995,14 @@ async function contextMenu(event: MouseEvent) {
   const request = ++menuRequests;
   opacityOpen = false;
   const selected = selectedText();
-  const link = (event.target as Element).closest<HTMLAnchorElement>("a[data-note-link]");
-  if (link?.dataset.noteLink && edit.mode === "read") {
-    menu.close();
-    menuHref = link.dataset.noteLink;
-    await tick();
-    if (request === menuRequests && at === path && !menuless())
-      linkMenu.show({ at: { x: event.clientX, y: event.clientY }, focus: false });
+  const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+  const link = anchor && edit.mode === "read" ? readingTarget(anchor) : null;
+  if (link) {
+    await showLinkMenu(
+      link,
+      { x: event.clientX, y: event.clientY },
+      () => request === menuRequests && at === path && !menuless(),
+    );
     return;
   }
   linkMenu.close();
@@ -979,10 +1056,13 @@ function closeMenu() {
 }
 
 /** A menu opened while editing gives the focus back to the editor, if the window still has it. */
+function refocusEditor() {
+  if (editing && document.hasFocus() && !editorCore?.hasFocus()) editorCore?.focus();
+}
 function menuToggled(open: boolean) {
   if (open) return;
   menuState = null;
-  if (editing && document.hasFocus() && !editorCore?.hasFocus()) editorCore?.focus();
+  refocusEditor();
 }
 
 /** Ctrl+C or Ctrl+Insert, the keys that copy. */
@@ -1142,6 +1222,8 @@ onMount(() => {
               accordion: () => accordion,
             }}
             copy={floatClipboardWrite}
+            onlink={openLink}
+            onlinkmenu={editorLinkMenu}
             onleave={() => dispatch({ type: "leave", after: "read" })}
             onblur={() => queueMicrotask(() => dispatch({ type: "blur" }))}
             onchange={(next) => {
@@ -1204,11 +1286,17 @@ onMount(() => {
       />
     {/if}
   </Menu>
-  <Menu bind:this={linkMenu} label={labels.linkMenu} ontoggle={(open) => { if (!open) menuHref = undefined; }}>
-    {#if menuHref}
-      {@const href = menuHref}
+  <Menu bind:this={linkMenu} label={labels.linkMenu} ontoggle={(open) => { if (!open) { menuLink = undefined; refocusEditor(); } }}>
+    {#if menuLink && "note" in menuLink}
+      {@const href = menuLink.note}
       <button role="menuitem" tabindex="-1" onclick={() => call(() => floatNoteAction("followLink", href))}>{labels.openNote}</button>
       <button role="menuitem" tabindex="-1" onclick={() => call(() => floatNoteAction("copyLink", href))}>{labels.copyLink}</button>
+    {:else if menuLink}
+      {@const url = menuLink.url}
+      {#each menuLink.destinations as destination (destination)}
+        <button role="menuitem" tabindex="-1" onclick={() => openIn(destination, url)}>{destination === "system" ? labels.openBrowser : labels.openPanel}</button>
+      {/each}
+      <button role="menuitem" tabindex="-1" onclick={() => call(() => floatClipboardWrite(url.href))}>{labels.copyLink}</button>
     {/if}
   </Menu>
 </div>
@@ -1319,10 +1407,6 @@ onMount(() => {
 
   .body :global(.note-header) {
     padding-bottom: var(--space-2);
-  }
-
-  .body :global(a) {
-    cursor: default;
   }
 
   /* Alone in the sheet, in its middle, clear of the controls. */
