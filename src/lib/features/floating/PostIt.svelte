@@ -150,7 +150,10 @@ let closeSeen = 0;
 function apply(update: FloatUpdate) {
   if (update.version <= latest) return;
   latest = update.version;
-  floatingPaths = new Set(update.floatingPaths.map(normalizePath));
+  const paths = update.floatingPaths.map(normalizePath);
+  // Every update carries the set: only a changed one marks the images again.
+  if (paths.length !== floatingPaths.size || paths.some((path) => !floatingPaths.has(path)))
+    floatingPaths = new Set(paths);
   applyColorScheme(update.theme);
   const style = JSON.stringify(update.noteText);
   if (style !== noteStyle) {
@@ -901,6 +904,13 @@ function doubleClick(event: MouseEvent) {
 
 const noDrag = (event: DragEvent) => event.preventDefault();
 
+/** No autoscroll over what a middle click opens, as in the panel. */
+function noAutoscroll(event: MouseEvent) {
+  const target = event.target as Element;
+  if (event.button === 1 && (target.closest("a[href]") || imageTarget(target)))
+    event.preventDefault();
+}
+
 let menu: Menu;
 let linkMenu: Menu;
 let menuHref = $state<string>();
@@ -1153,6 +1163,7 @@ onMount(() => {
   body.addEventListener("auxclick", readingLink);
   // Images, links and selected text never drag out: they could carry note addresses elsewhere.
   body.addEventListener("dragstart", noDrag);
+  body.addEventListener("mousedown", noAutoscroll);
   // Not passive: Ctrl+wheel would otherwise zoom the page itself.
   sheet.parentElement?.addEventListener("wheel", wheel, { passive: false });
   return () => {
@@ -1164,6 +1175,7 @@ onMount(() => {
     body.removeEventListener("click", foldToggle);
     body.removeEventListener("auxclick", readingLink);
     body.removeEventListener("dragstart", noDrag);
+    body.removeEventListener("mousedown", noAutoscroll);
     sheet.parentElement?.removeEventListener("wheel", wheel);
   };
 });
