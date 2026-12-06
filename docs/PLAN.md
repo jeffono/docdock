@@ -4,21 +4,9 @@ Each stage shows its model level (see `AGENTS.md`) and cost: S (up to a day), M 
 weeks), XL (several weeks, high risk). Detail a stage before starting it. Completed stages are in the
 git history (`git log --merges`) and releases in the tags.
 
-## In progress
-
-- Stage 1 (base16 themes) is on branch `base16-themes`.
-
 ## Next
 
-Appearance, then reordering sections, in this order.
-
-1. **base16 themes** (standard, M): import base16 schemes and pick a light and a dark one, mapped
-   onto the color tokens (base00 bg, base01 surface, base02 selected, base03 muted, base05 fg,
-   base08–0F accent, danger, warning, success and code colors), recoloring the default text-color
-   palette ([0021](decisions/0021-colored-text.md)) by hue; user-added colors keep their values.
-   "Restore default" returns to the identity. Importing VS Code themes (code colors first) only if
-   still missing afterwards (M–L).
-2. **Reorder sections** (standard, S–M): press and hold a rail line (~300 ms) until it lifts, then
+1. **Reorder sections** (standard, S–M): press and hold a rail line (~300 ms) until it lifts, then
    drag; no modifier, since Alt+drag moves post-its. Alt+Shift+↑/↓ with the caret in a heading moves
    its section. Each move is one undoable edit.
 
