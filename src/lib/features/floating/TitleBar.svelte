@@ -115,7 +115,7 @@ function pointerdown(event: PointerEvent) {
 
 {#snippet lead()}
   {@render textSize()}
-  {#if !gone || editing}
+  {#if !gone}
     <IconButton icon="pencil" quiet accent={editing} pressed={editing} label={labels.edit} tabindex={-1} onclick={onedit} />
   {/if}
 {/snippet}
