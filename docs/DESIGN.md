@@ -1095,7 +1095,13 @@ tab label.
   [candidate and reference rules](ARCHITECTURE.md#unused-attachments).
 - **About:** the installed version, live update status and last successful check. Check now starts a
   check; development builds say updates are disabled. A verified download shows Restart to update and
-  enables the tray action and tooltip. Nothing moves the panel or focus.
+  changes the tray tooltip to the restart action. Nothing moves the panel or focus.
+- **Tray updates:** a ready download, or one whose install failed, shows the enabled "Update
+  available — restart" action. Otherwise,
+  the item shows disabled "Up to date: version X.Y.Z" after a successful check or in development
+  builds, disabled "Checking for updates…" during a check or download, or enabled "Check for updates"
+  before the first check or after a check or download failure. Clicking the latter starts a
+  new check. Labels follow the app language.
 
 ## Tweak window
 
