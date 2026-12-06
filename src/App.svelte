@@ -43,6 +43,7 @@ import {
   panelSetPinned,
   panelTabShape,
   type ScratchpadPromoted,
+  scratchpadFinishFloat,
   scratchpadPromoted,
   scratchpadSendFloat,
   type TabShape,
@@ -509,6 +510,16 @@ async function togglePreferences() {
 
 /** A primary space change (0017): the Scratchpad saves first and reads the new primary's file after. */
 async function switchScratchpad(change: () => Promise<void>): Promise<boolean> {
+  // Floating, its window saves and holds its edits; it reads the new primary once released.
+  if (scratchpad.isFloated()) {
+    try {
+      if (!(await scratchpadFinishFloat())) return false;
+      await change();
+    } finally {
+      await floatingReleaseEdits(false);
+    }
+    return true;
+  }
   if (!(await scratchpad.prepareFolderSwitch())) return false;
   try {
     await change();

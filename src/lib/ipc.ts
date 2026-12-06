@@ -815,6 +815,11 @@ export type FloatUpdate = {
   theme: Theme;
   /** Rises when Clipboard sent text to the floating Scratchpad: take it with `floatScratchpadInbox`. */
   inbox: number;
+  /**
+   * The exit or a folder or primary space change holds edits: the floating Scratchpad, once it
+   * saved for it (`finish`), takes no edit until this is false again.
+   */
+  held: boolean;
 };
 export function floatState(onUpdate: (update: FloatUpdate) => void) {
   const channel = new Channel<FloatUpdate>();
@@ -1049,6 +1054,11 @@ export const scratchpadFloat = () => invoke<void>("scratchpad_float");
 export const scratchpadFloating = () => invoke<boolean>("scratchpad_floating");
 export const onScratchpadFloating = (handler: (floats: boolean) => void): Promise<UnlistenFn> =>
   listen<boolean>("scratchpad-floating", (event) => handler(event.payload));
+/**
+ * Before a primary space change: the floating Scratchpad saves and takes no edit until
+ * `floatingReleaseEdits(false)`. False when it could not save.
+ */
+export const scratchpadFinishFloat = () => invoke<boolean>("scratchpad_finish_float");
 /** Asks the floating Scratchpad to save and close; the panel edits it again once it did. */
 export const scratchpadBringBack = () => invoke<void>("scratchpad_bring_back");
 /** Sends Clipboard text to the floating Scratchpad; false when it does not float. */

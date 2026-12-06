@@ -898,6 +898,13 @@ pub fn floating_finish_edits(exit: bool) -> bool {
     crate::floating::finish_edits(hold(exit))
 }
 
+/// Before a primary space change: the floating Scratchpad saves and holds its edits until
+/// `floating_release_edits(false)`. False when it could not save.
+#[tauri::command(async)]
+pub fn scratchpad_finish_float() -> bool {
+    crate::floating::finish_scratchpad()
+}
+
 /// Edits may begin again: the exit or folder choice did not happen.
 #[tauri::command(async)]
 pub fn floating_release_edits(exit: bool) {

@@ -624,6 +624,8 @@ const en = {
   "scratchpad.floating": "The Scratchpad is floating in its own window.",
   "scratchpad.show": "Show",
   "scratchpad.bringBack": "Bring back",
+  "scratchpad.inboxWaiting":
+    "Text sent from Clipboard is waiting for the Scratchpad; it closes once the text is added.",
   "scratchpad.conflict": "The scratchpad changed outside the app. Your edits are kept here.",
   "scratchpad.exitBusy": "Wait for the scratchpad operation to finish, then try quitting again.",
   "clipboard.label": "Clipboard",
@@ -1414,6 +1416,8 @@ const ptBR: Record<MessageKey, string> = {
   "scratchpad.floating": "O Scratchpad está flutuando em uma janela própria.",
   "scratchpad.show": "Mostrar",
   "scratchpad.bringBack": "Trazer de volta",
+  "scratchpad.inboxWaiting":
+    "Há texto enviado pelo Clipboard aguardando o Scratchpad; ele fecha quando o texto for adicionado.",
   "scratchpad.conflict": "O Scratchpad mudou fora do app. Suas edições estão mantidas aqui.",
   "scratchpad.exitBusy": "Aguarde a operação no Scratchpad terminar e tente sair novamente.",
   "clipboard.label": "Clipboard",

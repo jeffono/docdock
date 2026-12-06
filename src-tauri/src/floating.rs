@@ -81,6 +81,9 @@ pub struct Update {
     /// Rises when text waits for the Scratchpad window (`scratchpad_send`): it takes it with
     /// `float_scratchpad_inbox`.
     inbox: u64,
+    /// The exit or a folder or primary space change holds edits: the Scratchpad, once it saved
+    /// for it (`finish`), takes no edit until this is false again.
+    held: bool,
 }
 
 #[derive(Serialize)]
@@ -151,6 +154,8 @@ struct Live {
     channel: Option<Channel<Update>>,
     /// See `Update::inbox`.
     inbox: u64,
+    /// See `Update::held`.
+    held: bool,
 }
 
 impl Live {
@@ -175,6 +180,7 @@ impl Live {
             note_text: crate::note_text::cached(),
             theme: crate::notes::cached_theme(),
             inbox: self.inbox,
+            held: self.held,
         }
     }
 
@@ -419,12 +425,27 @@ impl Registry {
             Hold::Exit => self.exit_held = true,
             Hold::Choice => self.choices_held += 1,
         }
+        self.tell_held();
     }
 
     fn release(&mut self, hold: Hold) {
         match hold {
             Hold::Exit => self.exit_held = false,
             Hold::Choice => self.choices_held = self.choices_held.saturating_sub(1),
+        }
+        self.tell_held();
+    }
+
+    /// Tells the Scratchpad whether edits are held: it edits on otherwise, after saving.
+    fn tell_held(&mut self) {
+        let held = self.exit_held || self.choices_held > 0;
+        for live in self
+            .live
+            .iter_mut()
+            .filter(|live| live.kind == Kind::Scratchpad && live.held != held)
+        {
+            live.held = held;
+            live.changed();
         }
     }
 
@@ -789,6 +810,7 @@ impl Registry {
             version: 1,
             channel: None,
             inbox: 0,
+            held: self.exit_held || self.choices_held > 0,
         });
         Ok((label, open))
     }
@@ -3191,6 +3213,13 @@ pub fn finish_edits(hold: Hold) -> bool {
     finish_where(Some(hold), |_| true)
 }
 
+/// Before a primary space change: no edit begins until `release_edits(Hold::Choice)`, and the
+/// floating Scratchpad saves and takes no edit meanwhile. Answers whether it saved. Waits, so
+/// never on the main thread.
+pub fn finish_scratchpad() -> bool {
+    finish_where(Some(Hold::Choice), |live| live.kind == Kind::Scratchpad)
+}
+
 /// Edits may begin again as far as `hold` goes: the exit or folder choice `finish_edits` held them
 /// for ended. Another hold under way stays.
 pub fn release_edits(hold: Hold) {
@@ -4465,6 +4494,20 @@ mod tests {
         let (registry, label) = with_scratchpad();
         assert_eq!(standing(&registry, &label), Standing::Editing);
         assert_eq!(standing(&registry, "float-1"), Standing::Done);
+    }
+
+    // Catches the Scratchpad taking edits after it saved for the exit or a folder change, which
+    // the exit would then lose.
+    #[test]
+    fn the_scratchpad_hears_while_edits_are_held() {
+        let (mut registry, _) = with_scratchpad();
+        registry.hold(Hold::Exit);
+        assert!(registry.scratchpad().unwrap().held);
+        registry.hold(Hold::Choice);
+        registry.release(Hold::Exit);
+        assert!(registry.scratchpad().unwrap().held);
+        registry.release(Hold::Choice);
+        assert!(!registry.scratchpad().unwrap().held);
     }
 
     // Catches the Scratchpad taking a note's edit lease or showing as one of the notes floating.

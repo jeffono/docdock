@@ -214,6 +214,7 @@ pub fn run() {
         commands::scratchpad_select,
         commands::scratchpad_save,
         commands::scratchpad_float,
+        commands::scratchpad_finish_float,
         commands::scratchpad_floating,
         commands::scratchpad_bring_back,
         commands::scratchpad_send_float,

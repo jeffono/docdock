@@ -17,6 +17,8 @@ import {
   floatSetTextScale,
 } from "../../ipc";
 import { applyColorScheme } from "../../theme.svelte";
+import Button from "../../ui/Button.svelte";
+import Notice from "../../ui/Notice.svelte";
 import FloatEdges from "../floating/FloatEdges.svelte";
 import { latestSender, stepOpacity } from "../floating/opacity";
 import type { FloatSession } from "../floating/session";
@@ -88,11 +90,16 @@ function apply(update: FloatUpdate) {
     inboxSeen = update.inbox;
     call(takeInbox);
   }
-  // The exit, or a folder choice, waits for the pad to be saved.
+  // The exit, or a folder or primary change, waits for the pad to be saved, and no edit follows
+  // until it releases the hold.
   if (update.finish !== finishSeen) {
     finishSeen = update.finish;
     const request = update.finish;
-    call(async () => floatFinished(request, (await scratchpad?.prepareExit()) ?? true));
+    call(async () => floatFinished(request, await hold()));
+  }
+  if (!update.held && holding) {
+    holding = false;
+    call(release);
   }
   if (update.closeRequested !== closeSeen) {
     closeSeen = update.closeRequested;
@@ -109,12 +116,38 @@ function call(run: () => Promise<unknown>) {
   );
 }
 
+/** The window saved for a hold and takes no edit until it ends. */
+let holding = false;
+async function hold(): Promise<boolean> {
+  if (!scratchpad || !settled()) return false;
+  if (holding) return (await scratchpad.flush()) === "saved";
+  holding = await scratchpad.prepareFolderSwitch();
+  return holding;
+}
+/** The hold ended: the pad reads its folder again, which may be another primary's, then edits. */
+async function release() {
+  try {
+    await scratchpad?.reloadFolder();
+  } finally {
+    scratchpad?.finishFolderSwitch();
+    append();
+  }
+}
+
 /** Closes once the pad is saved; the panel's tab edits it again. A failed save keeps it open. */
 function leave() {
   call(async () => {
-    if ((await scratchpad?.prepareExit()) ?? true) await floatClose();
+    if (settled() && ((await scratchpad?.prepareExit()) ?? true)) await floatClose();
   });
 }
+
+/** Nothing Clipboard sent is still waiting to be added: the window may close or let the app exit. */
+function settled() {
+  append();
+  waiting = pending.length > 0;
+  return !waiting;
+}
+let waiting = $state(false);
 
 /** Text Clipboard sent, appended once the pad takes it: never dropped while the window lives. */
 const pending: string[] = [];
@@ -133,6 +166,7 @@ function append() {
       return;
     }
     pending.shift();
+    waiting = pending.length > 0;
   }
 }
 
@@ -245,6 +279,16 @@ onMount(() => {
 >
   <div class="sheet" class:collapsed>
     <div class="content" hidden={collapsed}>
+      {#if waiting}
+        <div class="waiting">
+          <Notice icon="alert">
+            {t("scratchpad.inboxWaiting")}
+            {#snippet actions()}
+              <Button variant="neutral" onclick={() => { pending.length = 0; waiting = false; }}>{t("postIt.discard")}</Button>
+            {/snippet}
+          </Notice>
+        </div>
+      {/if}
       <Scratchpad
         bind:this={scratchpad}
         active={!collapsed}
@@ -326,6 +370,10 @@ onMount(() => {
     flex: 1;
     flex-direction: column;
     min-height: 0;
+  }
+
+  .waiting :global(.notice) {
+    flex-wrap: wrap;
   }
 
   .content[hidden] {
