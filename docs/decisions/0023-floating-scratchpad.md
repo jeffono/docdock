@@ -4,7 +4,7 @@
 already float notes in hardened secondary windows ([0014](0014-app-windows.md)), but they belong to
 the active notes folder, save their places in its `.docdock/floating.json` and are revoked when the
 folder changes. The Scratchpad belongs to the primary space whichever space is active
-([0017](0017-spaces.md)), and its five pads are written only through `scratchpad_save`, which takes
+([0017](0017-named-spaces.md)), and its five pads are written only through `scratchpad_save`, which takes
 a pad number, never a path.
 
 **Decision:**
