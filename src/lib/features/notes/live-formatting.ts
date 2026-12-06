@@ -387,6 +387,9 @@ function gridAt(state: EditorState, from: number): boolean {
   });
   return found;
 }
+/** Markup marks, dimmed wherever the editor shows them. */
+const SYNTAX =
+  /^(HeaderMark|QuoteMark|EmphasisMark|StrikethroughMark|HighlightMark|CodeMark|CodeInfo|LinkMark|LinkTitle|ListMark|TaskMarker|ColorMark|HtmlColorMark|FootnoteMark)$/;
 function formatting(view: EditorView, note: string | null): DecorationSet {
   const ranges: ReturnType<Decoration["range"]>[] = [],
     lines = new Map<number, Set<string>>();
@@ -438,6 +441,12 @@ function formatting(view: EditorView, note: string | null): DecorationSet {
         };
         const replace = (widget?: WidgetType) =>
           ranges.push(Decoration.replace({ widget }).range(node.from, node.to));
+        // Markup the editor shows reads quieter than the text it formats.
+        if (
+          SYNTAX.test(name) ||
+          (/^(URL|LinkLabel)$/.test(name) && /^(Link|Image)$/.test(node.node.parent?.name ?? ""))
+        )
+          mark("syntax");
         if (name === "Table") {
           lineClass(node.from, node.to, "table-raw");
           return false;

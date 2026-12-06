@@ -368,6 +368,10 @@
 .note-content .strike {
   text-decoration: line-through;
 }
+/* Markup the editor shows: quieter than the text it formats, links and colors included. */
+.note-content .syntax {
+  color: var(--color-muted);
+}
 
 .note-content :is(mark, .highlight) {
   background: var(--color-selected);

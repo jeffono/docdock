@@ -326,8 +326,9 @@ notes differ only in section and starting state.
 - **Editing:** the pencil, Ctrl+E on the selected card or a double click on its text (which selects
   the clicked word, kept where it was on screen). One card edits at a time and shows its own save
   status, conflict and errors. If the search would hide it, it stays at the top until editing ends.
-  The header keeps a filled accent pencil, matching the post-it editor, labeled "End editing
-  (Esc / Ctrl+E)"; clicking it saves and returns to reading through the same save guard.
+  The header keeps a filled accent pencil (gaps set its eraser and tip apart), matching the post-it
+  editor, labeled "End editing (Esc / Ctrl+E)"; clicking it saves and returns to reading through the
+  same save guard.
   Closing the card, expanding another, typing in the search or hiding the panel first leave editing,
   which saves; on a conflict or error nothing else happens until it is resolved.
 - **Renaming:** while editing, the title is a borderless field; focused, the line under the header
@@ -486,7 +487,9 @@ notes differ only in section and starting state.
   text keeps the reading padding, so toggling does not move it. Reading is the default.
 - **Cursor room:** moving the cursor scrolls the list to keep it about three lines from the top and
   bottom of what shows, never under the card's stuck header.
-- **Live formatting:** syntax is visible on selection lines and hidden elsewhere. A cursor touching an
+- **Live formatting:** syntax is visible on selection lines and hidden elsewhere, in `--color-muted`
+  wherever it shows: heading, quote, list and task marks, emphasis and code delimiters, a link's
+  brackets and destination, and color span marks. A cursor touching an
   inline code span or fenced block shows both delimiters, including the info string. During a pointer
   gesture the reveal waits, so text does not move under a click.
 - **Images:** an image shows as itself until the cursor reaches its line, which shows its Markdown

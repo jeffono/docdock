@@ -4,6 +4,15 @@
 export const PIP_FRAME = "M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4";
 export const PIP_WINDOW =
   "M14 13h6a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z";
+/**
+ * Lucide pencil's body, and the gaps its filled form cuts where the outline's eraser line is and
+ * across the tip, each a stroke's width, run past the edges so the outline breaks too.
+ */
+const PENCIL_BODY =
+  "M21.174 6.812a1 1 0 0 0-3.986-3.986L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.623l4.353-1.32a2 2 0 0 0 .83-.5z";
+const PENCIL_GAPS = "M13.9 3.9l6.2 6.2 M2.8 15.1l6.1 6.1";
+/** Each filled pencil's mask needs an id of its own in the page. */
+let pencilMasks = 0;
 export const FILE_PATH =
   "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4";
 const paths = {
@@ -21,8 +30,7 @@ const paths = {
   arrowRight: "m12 5 7 7-7 7 M5 12h14",
   arrowUp: "m5 12 7-7 7 7 M12 19V5",
   arrowDown: "M12 5v14 M19 12l-7 7-7-7",
-  pencil:
-    "M21.174 6.812a1 1 0 0 0-3.986-3.986L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.623l4.353-1.32a2 2 0 0 0 .83-.5z M15 5l4 4",
+  pencil: `${PENCIL_BODY} M15 5l4 4`,
   restore: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5",
   pin: "M12 17v5 M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z",
   bookmark: "m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z",
@@ -79,11 +87,21 @@ export type IconName = keyof typeof paths;
 
 <script lang="ts">
 let { name, filled = false }: { name: IconName; filled?: boolean } = $props();
+const mask = `pencil-gaps-${++pencilMasks}`;
 </script>
 
 {#if filled && name === "pictureInPicture"}
   <!-- Filled, only the small window fills: an open frame cannot. -->
   <svg class="filled" viewBox="0 0 24 24" aria-hidden="true"><path class="outline" d={PIP_FRAME} /><path d={PIP_WINDOW} /></svg>
+{:else if filled && name === "pencil"}
+  <!-- Filled, a solid pencil reads as a bar: gaps keep its eraser and tip apart. -->
+  <svg class="filled" viewBox="0 0 24 24" aria-hidden="true">
+    <mask id={mask} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect width="24" height="24" fill="white" />
+      <path class="gaps" d={PENCIL_GAPS} />
+    </mask>
+    <path d={PENCIL_BODY} mask="url(#{mask})" />
+  </svg>
 {:else}
   <svg class:pin={name === "pin"} class:filled viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name]} /></svg>
 {/if}
@@ -110,5 +128,11 @@ let { name, filled = false }: { name: IconName; filled?: boolean } = $props();
 
   svg.filled .outline {
     fill: none;
+  }
+
+  .gaps {
+    fill: none;
+    stroke: black;
+    stroke-linecap: butt;
   }
 </style>
