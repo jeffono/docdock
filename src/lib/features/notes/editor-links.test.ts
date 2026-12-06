@@ -2,14 +2,20 @@ import { markdown } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { expect, it } from "vitest";
 import { editorLinkAt } from "./editor-links";
+import { notePath } from "./live-formatting";
 import { markdownExtensions } from "./markdown";
 
-function at(text: string, cursor: string) {
+function link(text: string, cursor: string, note: string | null = null) {
   const state = EditorState.create({
     doc: text,
-    extensions: markdown({ extensions: markdownExtensions }),
+    extensions: [markdown({ extensions: markdownExtensions }), notePath.of(note)],
   });
-  return editorLinkAt(state, text.indexOf(cursor), 1)?.href ?? null;
+  return editorLinkAt(state, text.indexOf(cursor), 1);
+}
+
+function at(text: string, cursor: string, note: string | null = null) {
+  const found = link(text, cursor, note);
+  return found && "url" in found ? found.url.href : null;
 }
 
 it("finds an inline link inside a formatted label", () => {
@@ -34,4 +40,15 @@ it.each([
   "[label](javascript:alert%281%29)",
   "![label](https://example.com/image.png)",
   "`[label](https://example.com)`",
-])("does not activate %s", (text) => expect(at(text, "label")).toBeNull());
+])("does not activate %s", (text) => expect(link(text, "label")).toBeNull());
+
+it("finds a note link in an editor that names its note", () => {
+  expect(link("[label](../other%20note.md)", "label", "folder/note.md")).toEqual({
+    note: "../other%20note.md",
+  });
+});
+
+it.each(["[label](../../outside.md)", "[label](file:///C:/notes/other.md)", "[label](other.txt)"])(
+  "does not follow %s as a note link",
+  (text) => expect(link(text, "label", "folder/note.md")).toBeNull(),
+);

@@ -11,6 +11,7 @@ import {
   appSetNoteText,
   blockingSetAllowed,
   blockingSites,
+  linkDestinations,
   type NoteTextStyle,
   notePreviewModes,
   notesBackfillDates,
@@ -92,6 +93,7 @@ import {
 import { blockingRevision } from "../web/blocking-store";
 import ActivationShortcut from "./ActivationShortcut.svelte";
 import FontChoice from "./FontChoice.svelte";
+import { linkDestination, loadLinkDestination, setLinkDestination } from "./link-destination-store";
 import PaletteEditor from "./PaletteEditor.svelte";
 import SearchProvider from "./SearchProvider.svelte";
 import {
@@ -343,6 +345,10 @@ function resetTaskFormat() {
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="task-format"]'))
     input.checked = input.value === $taskPreferences?.format;
 }
+function resetLinkDestination() {
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="link-destination"]'))
+    input.checked = input.value === $linkDestination;
+}
 function resetTabWheel() {
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="tab-wheel"]'))
     input.checked = input.value === $tabWheelMode;
@@ -453,6 +459,9 @@ onMount(() => {
     error = errorText(e);
   });
   void loadTabWheelMode().catch((e) => {
+    error = errorText(e);
+  });
+  void loadLinkDestination().catch((e) => {
     error = errorText(e);
   });
   void action(async () => {
@@ -662,6 +671,13 @@ onMount(() => {
         <Button variant="neutral" disabled={busy} onclick={() => action(() => panelResize(null, true))}>{t("preferences.widthReset")}</Button>
       </div>
     {:else if section === "browser"}
+      <fieldset disabled={busy || $linkDestination === null}>
+        <legend>{t("preferences.linkDestination")}</legend>
+        {#each linkDestinations as destination}
+          <label><input type="radio" name="link-destination" value={destination} checked={$linkDestination === destination} onchange={() => action(() => setLinkDestination(destination).catch((e) => { resetLinkDestination(); throw e; }))} />{t(`preferences.linkDestination.${destination}`)}</label>
+        {/each}
+        <p class="hint">{t("preferences.linkDestinationHint")}</p>
+      </fieldset>
       <div class="setting"><SearchProvider /></div>
       <div class="setting">
         <h3>{t("blocking.sites")}</h3>

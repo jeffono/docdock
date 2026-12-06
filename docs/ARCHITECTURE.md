@@ -249,8 +249,12 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   It summons the panel as the shortcut does, except for Pin, Unpin and Copy link, and emits
   `panel-note` to `main` with the post-it's epoch. The panel drops the request when
   `floating_edit_current` detects a folder change. Card actions use the card's own handlers,
-  which check again that no post-it edits the note. Link actions carry the destination relative to
-  the post-it's note and use the panel's listing and clipboard. The menu reads whether the
+  which check again that no post-it edits the note. Note link actions carry the destination relative
+  to the post-it's note and use the panel's listing and clipboard, reading or editing. Web links
+  follow the preference read through `float_link_destination`: `float_open_external` opens the system
+  browser, and `float_open_page` emits `panel-open-page` to `main`, which summons the panel and opens
+  the page as its own links do; both refuse image windows (`floating::link_caller`), and the
+  floating Scratchpad uses them too. The menu reads whether the
   note is pinned through `float_pinned`; Close stays in the post-it. Commands of one kind refuse
   windows of the other.
   Click-through is `WS_EX_LAYERED | WS_EX_TRANSPARENT`; while any window has it, one worker thread
@@ -795,7 +799,10 @@ resize. Vite builds it as a second page (`vite.config.js`); the UI's own page ne
 **Note links** carry their relative Markdown destination as data on an inert reading anchor.
 `notePath` in `features/notes/links.ts` resolves it inside the notes folder and ignores its fragment.
 The panel matches the result against the current listing, ignoring case, and expands that card
-through the editor's save guard. CodeMirror's `[[` completion in the panel uses the listing and
+through the editor's save guard. In editors, `editorLinkAt` (`features/notes/editor-links.ts`) finds
+the same links in the syntax tree; `link-actions.ts` maps a gesture to the preferred or the other
+destination and accepts only `http`, `https` and `mailto` URLs (`systemLink`), which Rust checks
+again before opening. CodeMirror's `[[` completion in the panel uses the listing and
 indexed titles to insert a relative Markdown link with percent-encoded path segments.
 
 **Spelling** uses the Windows Spell Checking API (`spelling.rs`), not WebView2's checker, which drops

@@ -3,13 +3,15 @@
 import {
   clipboardWrite,
   floatClipboardWrite,
+  floatLinkDestination,
+  floatOpenExternal,
   floatScratchpadContents,
   floatScratchpadFolder,
   floatScratchpadOpen,
-  floatScratchpadOpenExternal,
   floatScratchpadSave,
   floatScratchpadSelect,
   floatScratchpadSelected,
+  type LinkDestination,
   openExternal,
   scratchpadContents,
   scratchpadFolder,
@@ -18,6 +20,7 @@ import {
   scratchpadSelect,
   scratchpadSelected,
 } from "../../ipc";
+import { preferredDestination } from "../preferences/link-destination-store";
 
 export type ScratchpadApi = {
   folder: typeof scratchpadFolder;
@@ -28,6 +31,8 @@ export type ScratchpadApi = {
   save: typeof scratchpadSave;
   copy: (text: string) => Promise<void>;
   openExternal: (url: string) => Promise<void>;
+  /** Where a plain click opens a web link (Preferences → Browser). */
+  linkDestination: () => Promise<LinkDestination>;
 };
 
 export const panelApi: ScratchpadApi = {
@@ -39,6 +44,7 @@ export const panelApi: ScratchpadApi = {
   save: scratchpadSave,
   copy: clipboardWrite,
   openExternal,
+  linkDestination: preferredDestination,
 };
 
 export const floatApi: ScratchpadApi = {
@@ -49,5 +55,6 @@ export const floatApi: ScratchpadApi = {
   select: floatScratchpadSelect,
   save: floatScratchpadSave,
   copy: floatClipboardWrite,
-  openExternal: floatScratchpadOpenExternal,
+  openExternal: floatOpenExternal,
+  linkDestination: floatLinkDestination,
 };

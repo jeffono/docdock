@@ -10,6 +10,7 @@ import {
   floatClose,
   floatDrag,
   floatFinished,
+  floatOpenPage,
   floatScratchpadInbox,
   floatScratchpadPromote,
   floatSetCollapsed,
@@ -305,6 +306,7 @@ onMount(() => {
         api={floatApi}
         floating
         onpromote={promote}
+        onopenpage={floatOpenPage}
       />
     </div>
   </div>

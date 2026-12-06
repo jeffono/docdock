@@ -1013,6 +1013,18 @@ impl Registry {
             None => Err(Error::unexpected("command restricted to floating windows")),
         }
     }
+
+    /// Refuses every caller but a post-it or the Scratchpad window, while it is not closing: the
+    /// windows whose text has links to open.
+    fn link_caller(&self, label: &str) -> Result<(), Error> {
+        match self.live.iter().find(|live| live.label == label) {
+            Some(live) if live.kind != Kind::Image && !live.closing => Ok(()),
+            Some(_) => Err(Error::unexpected(
+                "command restricted to post-its and the Scratchpad window",
+            )),
+            None => Err(Error::unexpected("command restricted to floating windows")),
+        }
+    }
 }
 
 /// The floating windows of this run. Never taken on the main thread: its holders call Win32
@@ -2231,6 +2243,8 @@ const SCRATCHPAD_FLOATING: &str = "scratchpad-floating";
 const SCRATCHPAD_PROMOTE: &str = "scratchpad-promote";
 /// Asks `main` to show the Scratchpad tab, where the primary space is unlocked or trusted.
 const SCRATCHPAD_TO_PANEL: &str = "scratchpad-to-panel";
+/// Asks `main` to show a web page from a post-it's or the floating Scratchpad's link in its Browser.
+const OPEN_PAGE: &str = "panel-open-page";
 /// The Scratchpad's id in the registry; it has no entry in `floating.json`.
 const SCRATCHPAD_ID: &str = "scratchpad";
 /// How long the floating Scratchpad waits for the panel to create its note, a dialog included.
@@ -2265,6 +2279,19 @@ pub fn scratchpad_floats() -> bool {
 /// Refuses every caller but the live Scratchpad window.
 pub fn scratchpad_caller(label: &str) -> Result<(), Error> {
     registry().scratchpad_caller(label)
+}
+
+pub fn link_caller(label: &str) -> Result<(), Error> {
+    registry().link_caller(label)
+}
+
+/// Asks `main` to show the web page `url`, from a link of the post-it's or the Scratchpad's text,
+/// in its Browser tab. Only web addresses: the panel opens nothing else as a page.
+pub fn open_page(app: &AppHandle, label: &str, url: &str) -> Result<(), Error> {
+    link_caller(label)?;
+    let url = crate::web::parse_url(url)?;
+    app.emit_to("main", OPEN_PAGE, url.as_str())
+        .map_err(Error::unexpected)
 }
 
 /// Floats the Scratchpad, or shows it if it floats already: where it was, as far as the monitors
@@ -2699,18 +2726,12 @@ pub fn note_action(
     href: Option<String>,
     requests: &Sender<Request>,
 ) -> Result<(), Error> {
-    let (kind, path, epoch, editing) = with_live(label, |live| {
-        (live.kind, live.path.clone(), live.epoch, live.editing)
-    })?;
+    let (kind, path, epoch) = with_live(label, |live| (live.kind, live.path.clone(), live.epoch))?;
     if kind != Kind::Note {
         return Err(Error::unexpected("command restricted to post-its"));
     }
-    if matches!(action, NoteAction::FollowLink | NoteAction::CopyLink)
-        && (editing || href.is_none())
-    {
-        return Err(Error::unexpected(
-            "link action requires a reading post-it and a destination",
-        ));
+    if matches!(action, NoteAction::FollowLink | NoteAction::CopyLink) && href.is_none() {
+        return Err(Error::unexpected("link action requires a destination"));
     }
     requests
         .send(Request::Note(NoteRequest {
@@ -4442,6 +4463,19 @@ mod tests {
         assert!(registry.scratchpad_caller("float-424242").is_err());
         registry.mark_closed(&label);
         assert!(registry.scratchpad_caller(&label).is_err());
+    }
+
+    // Catches an image window, or a window on its way out, opening links in the browser or panel.
+    #[test]
+    fn only_post_its_and_the_scratchpad_open_links() {
+        let (mut registry, scratchpad) = with_scratchpad();
+        let image = registry.reserve(0, &image("b.png"), &folder()).unwrap().0;
+        assert!(registry.link_caller("float-1").is_ok());
+        assert!(registry.link_caller(&scratchpad).is_ok());
+        assert!(registry.link_caller(&image).is_err());
+        assert!(registry.link_caller("main").is_err());
+        registry.mark_closed("float-1");
+        assert!(registry.link_caller("float-1").is_err());
     }
 
     // Catches a second Scratchpad window, which would edit the same pad as the first.

@@ -12,6 +12,7 @@ import { taskPreferences } from "../tasks/preferences-store";
 import TaskDialog from "../tasks/TaskDialog.svelte";
 import { updateTask } from "../tasks/tasks";
 import { type AutosaveState, createAutosave } from "./autosave";
+import type { EditorLink } from "./editor-links";
 import { cachedFolds, loadFolds, saveFolds } from "./fold-store";
 import type { FolderGone } from "./folder-state";
 import { DateSession } from "./frontmatter-dates";
@@ -29,7 +30,7 @@ let {
   chosen,
   ondiscard,
   onstatus,
-  onlinkexternal,
+  onlink,
   onlinkmenu,
   tags,
   linkChoices,
@@ -48,10 +49,10 @@ let {
   /** Leaves without saving, after the user chose to drop edits that cannot be saved. */
   ondiscard: () => void;
   onstatus: (state: AutosaveState) => void;
-  onlinkexternal: (url: URL) => void;
+  onlink: (link: EditorLink, choice: "preferred" | "other") => void;
   onlinkmenu: (
     event: MouseEvent | KeyboardEvent,
-    href: string,
+    link: EditorLink,
     from: HTMLElement,
     at?: { x: number; y: number },
   ) => void;
@@ -486,7 +487,7 @@ async function editTask(view: EditorView) {
       revision++;
       saving.edit(raw);
     }}
-    {onlinkexternal}
+    {onlink}
     {onlinkmenu}
     onpaste={paste}
     ondragover={dragOver}

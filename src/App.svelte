@@ -29,6 +29,7 @@ import {
   onPanelFocus,
   onPanelHidden,
   onPanelNote,
+  onPanelOpenPage,
   onPanelPinned,
   onPanelSearch,
   onPanelTabShape,
@@ -305,6 +306,16 @@ onMount(() => {
       })(),
     );
   });
+  // A post-it's or the floating Scratchpad's web link, to show in Browser: the page's arrival
+  // switches the tab (`onWebVisible`).
+  const openPage = onPanelOpenPage((url) => {
+    void action(
+      (async () => {
+        await panelActivate();
+        await notes.openUrl(url);
+      })(),
+    );
+  });
   const unpinned = onPanelPinned((value) => {
     pinned = value;
   });
@@ -457,6 +468,7 @@ onMount(() => {
       stop,
       promoteFloat,
       toScratchpad,
+      openPage,
       unpinned,
       state,
       visible,

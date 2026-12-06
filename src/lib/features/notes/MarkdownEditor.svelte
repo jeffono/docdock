@@ -13,7 +13,7 @@ import { type Counts, countSelection, countText, noteBodyStart } from "./count";
 import { editorExtensions, editorState, restoreEditorState } from "./editor";
 import cssUrl from "./editor.css?url";
 import { applyFolds, docSections, foldedKeys, sectionFolding } from "./editor-folds";
-import { editorLinkAt, editorLinkClick } from "./editor-links";
+import { type EditorLink, editorLinkAt, editorLinkClick } from "./editor-links";
 import { moveSectionTo } from "./editor-section-move";
 import { openTo, sectionAt } from "./folds";
 import { keepInPlace } from "./keep-in-place";
@@ -48,7 +48,7 @@ let {
   onleave = () => {},
   onblur,
   onchange,
-  onlinkexternal,
+  onlink,
   onlinkmenu,
   onpaste,
   ondragover,
@@ -79,10 +79,11 @@ let {
   onleave?: () => void;
   onblur?: () => void;
   onchange?: (raw: string) => void;
-  onlinkexternal?: (url: URL) => void;
+  /** Ctrl+click opens a link in the preferred destination; Shift+click and middle click in the other. */
+  onlink?: (link: EditorLink, choice: "preferred" | "other") => void;
   onlinkmenu?: (
     event: MouseEvent | KeyboardEvent,
-    href: string,
+    link: EditorLink,
     from: HTMLElement,
     at?: { x: number; y: number },
   ) => void;
@@ -136,11 +137,13 @@ let disposed = false;
 let replacing = false;
 
 function followLink(event: MouseEvent, editorView: EditorView) {
-  if (linkAction(event, false) !== "external") return false;
-  const url = editorLinkClick(editorView, event, bodyStart);
-  if (!url) return false;
+  const choice = linkAction(event, false);
+  if (!choice) return false;
+  const link = editorLinkClick(editorView, event, bodyStart);
+  // A note has one destination: only the gesture for the preferred one follows it.
+  if (!link || ("note" in link && choice !== "preferred")) return false;
   // Keep mouse-down from selecting text or starting middle-button autoscroll.
-  if (event.type !== "mousedown") onlinkexternal?.(url);
+  if (event.type !== "mousedown") onlink?.(link, choice);
   return true;
 }
 
@@ -151,20 +154,20 @@ const linkHandlers = Prec.high(
     auxclick: followLink,
     contextmenu(event, editorView) {
       if (!onlinkmenu) return false;
-      const url = editorLinkClick(editorView, event, bodyStart);
-      if (!url) return false;
-      onlinkmenu(event, url.href, editorView.contentDOM);
+      const link = editorLinkClick(editorView, event, bodyStart);
+      if (!link) return false;
+      onlinkmenu(event, link, editorView.contentDOM);
       return true;
     },
     keydown(event, editorView) {
       if (!onlinkmenu || event.isComposing || !linkMenuKey(event)) return false;
       const { head } = editorView.state.selection.main;
       if (head < bodyStart) return false;
-      const url =
+      const link =
         editorLinkAt(editorView.state, head, 1) ?? editorLinkAt(editorView.state, head, -1);
-      const rect = url && editorView.coordsAtPos(head);
-      if (!url || !rect) return false;
-      onlinkmenu(event, url.href, editorView.contentDOM, { x: rect.left, y: rect.bottom });
+      const rect = link && editorView.coordsAtPos(head);
+      if (!link || !rect) return false;
+      onlinkmenu(event, link, editorView.contentDOM, { x: rect.left, y: rect.bottom });
       return true;
     },
   }),
@@ -278,7 +281,7 @@ function extensions() {
     editable.of(EditorState.readOnly.of(isReadOnly)),
     location.of(notePath.of(initialPath)),
     checker.of([]),
-    ...(onlinkexternal || onlinkmenu ? [linkHandlers] : []),
+    ...(onlink || onlinkmenu ? [linkHandlers] : []),
     ...(onpaste
       ? [EditorView.domEventHandlers({ paste: (event, editorView) => onpaste(event, editorView) })]
       : []),

@@ -20,6 +20,7 @@ import {
   floatingPanelReleased,
   floatingReleaseEdits,
   type Leftover,
+  type LinkDestination,
   type Listing,
   type Note,
   type NoteRequest,
@@ -111,6 +112,7 @@ import {
 import TextField from "../../ui/TextField.svelte";
 import { normalizePath, openFloating } from "../floating/detach";
 import { imagePreview } from "../image-preview/preview";
+import { preferredDestination } from "../preferences/link-destination-store";
 import { escapeClearsSearch, loadEscapeClearsSearch } from "../preferences/search-clear-store";
 import UnlockVault from "../preferences/UnlockVault.svelte";
 import { loadVault } from "../preferences/vault-store";
@@ -160,6 +162,7 @@ import {
   imagesBlock,
 } from "./drop";
 import Editor from "./Editor.svelte";
+import type { EditorLink } from "./editor-links";
 import { foldChoice } from "./fold-store";
 import { folderAction, folderNotice, staleNotice } from "./folder-state";
 import { seedDates } from "./frontmatter-dates";
@@ -173,7 +176,13 @@ import {
 } from "./grouping";
 import Highlight from "./Highlight.svelte";
 import { type InboundRewrite, inboundChanges, movedName, revertedInbound } from "./inbound";
-import { linkAction, linkMenuKey, systemLink } from "./link-actions";
+import {
+  linkAction,
+  linkDestination,
+  linkMenuKey,
+  menuDestinations,
+  systemLink,
+} from "./link-actions";
 import { type LinkMove, type LinkRewrite, movedLinks, notePath, revertedLinks } from "./links";
 import {
   arrowScroll,
@@ -3784,6 +3793,19 @@ function openSystemLink(url: URL) {
   void openExternal(url.href).catch(linkError);
 }
 
+/** Opens a web or email link in the destination the gesture's `choice` names (`linkDestination`). */
+async function openWebLink(url: URL, choice: "preferred" | "other") {
+  if (linkDestination(url, choice, await preferredDestination()) === "system")
+    await openExternal(url.href);
+  else await openPage(url.href);
+}
+
+/** A link the note editor opened with Ctrl, Shift or a middle click. */
+function editorLink(link: EditorLink, choice: "preferred" | "other") {
+  if ("note" in link) void followNoteLink(selected, link.note).catch(linkError);
+  else void openWebLink(link.url, choice).catch(linkError);
+}
+
 /** A click on a link in reading content; true if it was one. */
 function linkClick(event: MouseEvent, note?: string): boolean {
   if (event.type === "auxclick" && event.button !== 1) return false;
@@ -3791,7 +3813,7 @@ function linkClick(event: MouseEvent, note?: string): boolean {
   if (!link) return false;
   event.preventDefault();
   if (link.dataset.noteLink !== undefined) {
-    if (note && linkAction(event, true) === "here")
+    if (note && linkAction(event, true) === "preferred")
       void followNoteLink(note, link.dataset.noteLink).catch(linkError);
     return true;
   }
@@ -3805,17 +3827,20 @@ function linkClick(event: MouseEvent, note?: string): boolean {
     target?.scrollIntoView();
   } else {
     const url = systemLink(href);
-    if (url) {
-      const external = note ? linkAction(event, true) === "external" : event.ctrlKey;
-      if (external || url.protocol === "mailto:") openSystemLink(url);
+    const choice = note ? linkAction(event, true) : null;
+    // The reader view is a page of the Browser: its links stay there unless Ctrl asks otherwise.
+    if (url && !note) {
+      if (event.ctrlKey || url.protocol === "mailto:") openSystemLink(url);
       else void openPage(url.href).catch(linkError);
-    }
+    } else if (url && choice) void openWebLink(url, choice).catch(linkError);
   }
   return true;
 }
 
 let linkMenu: Menu;
-let menuLink = $state.raw<{ href: string; url: URL } | { href: string; note: string }>();
+let menuLink = $state.raw<
+  { href: string; url: URL; destinations: LinkDestination[] } | { href: string; note: string }
+>();
 
 async function followNoteLink(source: string, href: string, epoch?: number) {
   const since = generation;
@@ -3848,7 +3873,10 @@ async function followNoteLink(source: string, href: string, epoch?: number) {
   }
 }
 
+/** Counts link menu requests, so a closing or a newer request drops one still asking. */
+let linkMenuRequest = 0;
 function closeLinkMenu() {
+  linkMenuRequest++;
   if (!menuLink) return;
   menuLink = undefined;
   linkMenu?.close();
@@ -3862,10 +3890,21 @@ async function openLinkMenu(
   note?: string,
 ) {
   const url = systemLink(href);
-  const target = note ? { href, note } : url ? { href, url } : undefined;
-  if (!target) return;
+  if (!note && !url) return;
   event.preventDefault();
   event.stopPropagation();
+  const request = ++linkMenuRequest;
+  let target: typeof menuLink;
+  if (note) target = { href, note };
+  else if (url) {
+    try {
+      target = { href, url, destinations: menuDestinations(url, await preferredDestination()) };
+    } catch (e) {
+      if (request === linkMenuRequest) linkError(e);
+      return;
+    }
+  }
+  if (request !== linkMenuRequest) return;
   if (!at) {
     const rect = from.getBoundingClientRect();
     at =
@@ -4723,10 +4762,13 @@ onMount(() => {
       <button role="menuitem" tabindex="-1" onclick={() => void followNoteLink(target.note, target.href).catch(linkError)}>{t("link.openNote")}</button>
     {:else}
       {@const url = target.url}
-      <button role="menuitem" tabindex="-1" onclick={() => openSystemLink(url)}>{t("link.openBrowser")}</button>
-      {#if url.protocol !== "mailto:"}
-        <button role="menuitem" tabindex="-1" onclick={() => void openPage(url.href).catch(linkError)}>{t("link.openHere")}</button>
-      {/if}
+      {#each target.destinations as destination (destination)}
+        {#if destination === "system"}
+          <button role="menuitem" tabindex="-1" onclick={() => openSystemLink(url)}>{t("link.openBrowser")}</button>
+        {:else}
+          <button role="menuitem" tabindex="-1" onclick={() => void openPage(url.href).catch(linkError)}>{t("link.openHere")}</button>
+        {/if}
+      {/each}
     {/if}
     <button role="menuitem" tabindex="-1" onclick={() => void clipboardWrite(target.href).catch(linkError)}>{t("link.copy")}</button>
   {/if}
@@ -4815,8 +4857,11 @@ onMount(() => {
       onleave={() => void leaveByKeyboard()}
       ontrust={trustForEditor}
       {chosen}
-      onlinkexternal={openSystemLink}
-      onlinkmenu={openLinkMenu}
+      onlink={editorLink}
+      onlinkmenu={(event, link, from, at) =>
+        "note" in link
+          ? openLinkMenu(event, link.note, from, at, selected)
+          : openLinkMenu(event, link.url.href, from, at)}
       tags={() => [...folderIndex.index.values()].flatMap((entry) => entry.tags)}
       linkChoices={() => notes.map(({ path, name }) => ({ path, title: folderIndex.index.get(path)?.title ?? name }))}
       ondiscard={() => {

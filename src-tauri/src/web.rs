@@ -38,7 +38,7 @@ fn frame_allowed(raw: &str) -> bool {
     Url::parse(raw).is_ok_and(|url| !is_internal(&url))
 }
 
-fn parse_url(raw: &str) -> Result<Url, Error> {
+pub(crate) fn parse_url(raw: &str) -> Result<Url, Error> {
     let url = Url::parse(raw).map_err(|error| Error::InvalidUrl {
         detail: error.to_string(),
     })?;

@@ -62,4 +62,5 @@ export const editorShortcuts: { key: string; description: MessageKey; level?: nu
   { key: "Ctrl+Shift+[ / Ctrl+Shift+]", description: "shortcut.foldSection" },
   { key: "Alt+Shift+↑ / Alt+Shift+↓", description: "shortcut.moveSection" },
   { key: "Alt+click", description: "shortcut.cursor" },
+  { key: "Ctrl+click", description: "shortcut.openLink" },
 ];
