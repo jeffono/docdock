@@ -4,15 +4,9 @@ Each stage shows its model level (see `AGENTS.md`) and cost: S (up to a day), M 
 weeks), XL (several weeks, high risk). Detail a stage before starting it. Completed stages are in the
 git history (`git log --merges`) and releases in the tags.
 
-## In progress
-
-- Stage 1 (reorder sections) is on branch `reorder-sections`.
-
 ## Next
 
-1. **Reorder sections** (standard, S–M): press and hold a rail line (~300 ms) until it lifts, then
-   drag; no modifier, since Alt+drag moves post-its. Alt+Shift+↑/↓ with the caret in a heading moves
-   its section. Each move is one undoable edit.
+No stage is planned; choose one from Later or a new need.
 
 ## Later
 
