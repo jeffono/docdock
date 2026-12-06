@@ -114,12 +114,14 @@ function pointerdown(event: PointerEvent) {
 {/snippet}
 
 {#snippet lead()}
+  {@render textSize()}
   {#if !gone && !editing}
     <IconButton icon="pencil" quiet label={labels.edit} tabindex={-1} onclick={onedit} />
   {/if}
 {/snippet}
 
-{#snippet before()}
+<!-- Beside the pencil, right of the controls the bar adds, so it never moves under the pointer. -->
+{#snippet textSize()}
   {#if Math.round(textScale * 100) !== 100}
     <button class="text-size" type="button" title={labels.textSize} aria-label={`${labels.textSize}: ${Math.round(textScale * 100)}%`} tabindex="-1" onclick={onresettext}>{Math.round(textScale * 100)}%</button>
   {/if}
@@ -154,7 +156,6 @@ function pointerdown(event: PointerEvent) {
     {clickThrough}
     {locale}
     {onopacity}
-    {before}
     {actions}
     {lead}
     expand={full}

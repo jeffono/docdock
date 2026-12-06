@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import Clipboard from "./lib/features/clipboard/Clipboard.svelte";
-import { type ZoomKey, zoomKey } from "./lib/features/floating/text-scale";
+import { fromEditor, type ZoomKey, zoomKey } from "./lib/features/floating/text-scale";
 import Notes from "./lib/features/notes/Notes.svelte";
 import ShortcutSheet from "./lib/features/notes/ShortcutSheet.svelte";
 import {
@@ -395,7 +395,7 @@ onMount(() => {
       void action(togglePreferences());
       return;
     }
-    const zoom = zoomKey(event);
+    const zoom = zoomKey(event, fromEditor(event));
     if (zoom) {
       event.preventDefault();
       event.stopImmediatePropagation();

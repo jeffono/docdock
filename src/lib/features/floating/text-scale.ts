@@ -14,16 +14,23 @@ export function stepTextScale(current: number, up: boolean): number {
 
 export type ZoomKey = "in" | "out" | "reset";
 
-type Keys = Pick<KeyboardEvent, "ctrlKey" | "altKey" | "metaKey" | "isComposing" | "key" | "code">;
+type Keys = Pick<KeyboardEvent, "ctrlKey" | "altKey" | "metaKey" | "isComposing" | "key">;
 
 /**
  * The browsers' text size keys: Ctrl with = or + (Shift included, as + takes it on many layouts,
- * ABNT2 among them), −, 0, or the keypad's. Ctrl and Alt together are AltGr: never a zoom.
+ * ABNT2 among them), − or 0, the keypad's included. Ctrl and Alt together are AltGr: never a zoom.
+ * In an editor Ctrl+0 stays its own (paragraph); the size indicator's click resets there.
  */
-export function zoomKey(event: Keys): ZoomKey | undefined {
+export function zoomKey(event: Keys, inEditor: boolean): ZoomKey | undefined {
   if (!event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return undefined;
   if (event.key === "=" || event.key === "+") return "in";
   if (event.key === "-") return "out";
-  if (event.key === "0" || event.code === "Numpad0") return "reset";
+  if (event.key === "0" && !inEditor) return "reset";
   return undefined;
 }
+
+/** The event comes from a CodeMirror editor, its shadow root included. */
+export const fromEditor = (event: Event) =>
+  event
+    .composedPath()
+    .some((node) => node instanceof Element && node.classList.contains("cm-editor"));

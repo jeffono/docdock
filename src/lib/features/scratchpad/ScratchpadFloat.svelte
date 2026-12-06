@@ -23,7 +23,7 @@ import FloatEdges from "../floating/FloatEdges.svelte";
 import { latestSender, stepOpacity } from "../floating/opacity";
 import type { FloatSession } from "../floating/session";
 import TitleBar from "../floating/TitleBar.svelte";
-import { stepTextScale, zoomKey } from "../floating/text-scale";
+import { fromEditor, stepTextScale, zoomKey } from "../floating/text-scale";
 import { floatApi } from "./api";
 import Scratchpad from "./Scratchpad.svelte";
 
@@ -241,7 +241,7 @@ function altPress(event: PointerEvent) {
 
 /** Ctrl+= / Ctrl+− / Ctrl+0 size the text, ahead of the editor, which always has focus here. */
 function zoomKeys(event: KeyboardEvent) {
-  const zoom = zoomKey(event);
+  const zoom = zoomKey(event, fromEditor(event));
   if (!zoom) return;
   event.preventDefault();
   event.stopPropagation();

@@ -887,8 +887,9 @@ writing history to disk.
   unsaved the window just goes, as others do. Ctrl+wheel, Ctrl+= and Ctrl+− (also while editing)
   size the text in 10% steps from 50% to 300%, kept with the window, over the text size in
   Preferences. Away from 100% the size shows in the title bar (`--font-size-sm`, `--color-muted`,
-  tabular figures, tooltip naming these keys); clicking it, Ctrl+0, or Ctrl+double-click while
-  reading returns it to 100%. A note link opens its destination in the panel, and its right-click menu can open the note
+  tabular figures, tooltip naming these keys) just left of the pencil, where the controls the bar
+  adds never move it; clicking it, Ctrl+0 outside the editor (where it makes a paragraph), or
+  Ctrl+double-click while reading returns it to 100%. A note link opens its destination in the panel, and its right-click menu can open the note
   or copy the link. Web links in the post-it are inactive. Clicking a task or choosing "Focus
   floating note" in the panel's card menu gives the post-it keyboard focus for reading controls.
   Escape gives keyboard focus back. A right click elsewhere outside the editor opens the note's card
@@ -1031,7 +1032,7 @@ tab label.
   listing the default, the suggested families and the installed ones, each in its own font and
   filtered as typed, then "Text size" radio buttons (Small, Default, Large, Larger: 12, 13, 15 and
   17 px of body text, its spacing scaled along; in the panel Ctrl+= and Ctrl+− step through them and
-  Ctrl+0 returns to Default) and "Restore default text"; all applied at once, a
+  Ctrl+0 outside the editor returns to Default) and "Restore default text"; all applied at once, a
   post-it's own zoom on top. "Text colors": a hint with the syntax, "Adjust the other theme
   automatically" (checked; choosing one theme's value sets the other's to the same hue at the mirrored
   CIELAB tone, 120 − L*, as Material pairs text roles 40 ↔ 80), then a borderless table headed Name,
