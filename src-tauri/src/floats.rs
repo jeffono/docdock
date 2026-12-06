@@ -31,6 +31,8 @@ pub const TITLE_HEIGHT: u32 = 28;
 const LABEL_PREFIX: &str = "float-";
 /// The size a post-it opens at, in logical pixels, without its gutter.
 pub const NOTE_SIZE: (u32, u32) = (300, 320);
+/// The size the Scratchpad first floats at: room for its tools on one row.
+pub const SCRATCHPAD_SIZE: (u32, u32) = (400, 440);
 /// How small or large a post-it's text gets against the panel's, in whole percents.
 pub const MIN_TEXT_SCALE: f64 = 0.5;
 pub const MAX_TEXT_SCALE: f64 = 3.0;
@@ -91,7 +93,7 @@ impl Kind {
 
 /// The floating Scratchpad's place in the settings, as an `Entry`'s, and whether it was open.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 pub struct ScratchpadPlace {
     pub x: i32,
     pub y: i32,

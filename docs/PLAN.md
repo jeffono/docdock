@@ -6,7 +6,8 @@ git history (`git log --merges`) and releases in the tags.
 
 ## In progress
 
-- Stage 1 (floating Scratchpad) is on branch `float-scratchpad`, detailed below.
+- Stage 1 (floating Scratchpad) is on branch `float-scratchpad`, detailed below: implemented and
+  tested; awaiting approval of screenshots and a manual check with the real mouse.
 
 ## Next
 

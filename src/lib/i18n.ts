@@ -620,6 +620,10 @@ const en = {
   "scratchpad.copied": "Copied",
   "scratchpad.clear": "Clear",
   "scratchpad.promote": "Promote to note",
+  "scratchpad.float": "Float",
+  "scratchpad.floating": "The Scratchpad is floating in its own window.",
+  "scratchpad.show": "Show",
+  "scratchpad.bringBack": "Bring back",
   "scratchpad.conflict": "The scratchpad changed outside the app. Your edits are kept here.",
   "scratchpad.exitBusy": "Wait for the scratchpad operation to finish, then try quitting again.",
   "clipboard.label": "Clipboard",
@@ -760,6 +764,7 @@ const en = {
     "The note was restored, but the pinned list could not follow; pin it again.",
   "error.folderEditing": "A note in this folder is being edited; finish editing and try again.",
   "error.noteEditing": "The note is being edited; finish there first.",
+  "error.scratchpadFloating": "The Scratchpad is floating in its own window; edit it there.",
   "error.folderUndoPending":
     "Undo can still bring back an item deleted from this folder, and needs the folder where it is. Close the notice and hide the panel, then move it.",
   "error.movedSince":
@@ -1405,6 +1410,10 @@ const ptBR: Record<MessageKey, string> = {
   "scratchpad.copied": "Copiado",
   "scratchpad.clear": "Limpar",
   "scratchpad.promote": "Promover para nota",
+  "scratchpad.float": "Flutuar",
+  "scratchpad.floating": "O Scratchpad está flutuando em uma janela própria.",
+  "scratchpad.show": "Mostrar",
+  "scratchpad.bringBack": "Trazer de volta",
   "scratchpad.conflict": "O Scratchpad mudou fora do app. Suas edições estão mantidas aqui.",
   "scratchpad.exitBusy": "Aguarde a operação no Scratchpad terminar e tente sair novamente.",
   "clipboard.label": "Clipboard",
@@ -1552,6 +1561,7 @@ const ptBR: Record<MessageKey, string> = {
     "A nota foi restaurada, mas a lista de fixados não acompanhou; fixe-a de novo.",
   "error.folderEditing": "Uma nota desta pasta está em edição; termine a edição e tente de novo.",
   "error.noteEditing": "A nota está em edição; termine lá primeiro.",
+  "error.scratchpadFloating": "O Scratchpad está flutuando em uma janela própria; edite-o lá.",
   "error.folderUndoPending":
     "Desfazer ainda pode trazer de volta um item excluído desta pasta e precisa dela onde está. Feche o aviso e oculte o painel, depois mova a pasta.",
   "error.movedSince":

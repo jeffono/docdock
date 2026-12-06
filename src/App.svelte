@@ -28,6 +28,8 @@ import {
   onPanelPinned,
   onPanelSearch,
   onPanelTabShape,
+  onScratchpadPromote,
+  onScratchpadToPanel,
   onSelectTab,
   onToggleMode,
   onWebState,
@@ -40,6 +42,9 @@ import {
   panelResize,
   panelSetPinned,
   panelTabShape,
+  type ScratchpadPromoted,
+  scratchpadPromoted,
+  scratchpadSendFloat,
   type TabShape,
   type TabSize,
   webHistory,
@@ -268,6 +273,18 @@ onMount(() => {
   const stop = onPanelFocus((value) => {
     focus = value;
   });
+  const promoteFloat = onScratchpadPromote((request, content) => {
+    void promoteFromFloat(request, content);
+  });
+  // The floating Scratchpad's folder is unlocked or trusted here.
+  const toScratchpad = onScratchpadToPanel(() => {
+    void action(
+      (async () => {
+        await panelActivate();
+        await switchTab("scratchpad", { shouldFocus: true });
+      })(),
+    );
+  });
   const unpinned = onPanelPinned((value) => {
     pinned = value;
   });
@@ -411,6 +428,8 @@ onMount(() => {
     window.removeEventListener("keydown", shortcut, true);
     for (const listener of [
       stop,
+      promoteFloat,
+      toScratchpad,
       unpinned,
       state,
       visible,
@@ -501,6 +520,25 @@ async function switchScratchpad(change: () => Promise<void>): Promise<boolean> {
   return true;
 }
 
+/** The floating Scratchpad's promotion: the panel creates and opens the note, then answers it. */
+async function promoteFromFloat(request: number, content: string) {
+  let answered = false;
+  const answer = async (promoted: ScratchpadPromoted) => {
+    if (answered) return;
+    answered = true;
+    await scratchpadPromoted(request, promoted);
+  };
+  try {
+    await panelActivate();
+    const problem = await promoteFromScratchpad(content, () =>
+      answer({ created: true, problem: null }),
+    );
+    await answer({ created: false, problem: problem ?? null });
+  } catch (e) {
+    await answer({ created: false, problem: errorText(e) });
+  }
+}
+
 async function promoteFromScratchpad(
   content: string,
   afterCreate: () => Promise<void>,
@@ -517,6 +555,8 @@ async function promoteFromScratchpad(
 }
 
 async function sendToScratchpad(text: string): Promise<string | undefined> {
+  // Floating, the Scratchpad takes it in its window (decision 0023).
+  if (scratchpad.isFloated() && (await scratchpadSendFloat(text))) return;
   const problem = scratchpad.appendText(text);
   if (problem) return problem;
   await switchTab("scratchpad", { shouldFocus: true });

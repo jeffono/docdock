@@ -2332,7 +2332,7 @@ pub fn open_scratchpad(app: &AppHandle, focus: bool) -> Result<(), Error> {
     shown
 }
 
-/// Where the Scratchpad first floats: a post-it's size, in the middle of the cursor's monitor.
+/// Where the Scratchpad first floats: `SCRATCHPAD_SIZE`, in the middle of the cursor's monitor.
 fn scratchpad_rect(monitors: &[platform::Monitor]) -> Rect {
     let cursor = platform::cursor_pos();
     let monitor = monitors
@@ -2351,8 +2351,8 @@ fn scratchpad_rect(monitors: &[platform::Monitor]) -> Rect {
         ),
         |monitor| (monitor.dpi, monitor.work),
     );
-    let width = scale_dpi(dpi, floats::NOTE_SIZE.0 + 2 * floats::SHADOW_PAD);
-    let height = scale_dpi(dpi, floats::NOTE_SIZE.1 + 2 * floats::SHADOW_PAD);
+    let width = scale_dpi(dpi, floats::SCRATCHPAD_SIZE.0 + 2 * floats::SHADOW_PAD);
+    let height = scale_dpi(dpi, floats::SCRATCHPAD_SIZE.1 + 2 * floats::SHADOW_PAD);
     let left = (work.left + work.right - width) / 2;
     let top = (work.top + work.bottom - height) / 2;
     floats::fit_to_monitors(

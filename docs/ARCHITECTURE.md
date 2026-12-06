@@ -290,6 +290,20 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   (`floats::fit_to_monitors`, or `fit_collapsed` for collapsed post-its). The restore drops
   entries for missing images and notes and keeps entries it cannot check. Closing a window
   forgets its entry; a window destroyed otherwise keeps it.
+- **Floating Scratchpad** ([0023](decisions/0023-floating-scratchpad.md)): `floats::Kind::Scratchpad`,
+  at most one, in the same registry (`floating::open_scratchpad`, `ScratchpadFloat.svelte` around
+  the same `Scratchpad.svelte` with the window's commands, `scratchpad/api.ts`). It belongs to no
+  notes folder: revocations and folder switches keep it, it is never parked, and its place and
+  whether it floats are in `settings.json` (`scratchpad_window`), reopened at startup
+  (`restore_scratchpad`). It is activatable from the start and always counts as editing
+  (`Live::edits`): a close only raises `close_requested` until the window saved and calls
+  `float_close`, and the exit or a folder choice waits for its `float_finished`. While it is
+  registered, even closing, the panel's `scratchpad_save` fails with `scratchpadFloating`; `report`
+  tells `main` through `scratchpad-floating`. `float_scratchpad_*` check that the caller is the live
+  Scratchpad window and run the panel's functions, which validate the pad and the primary space.
+  Clipboard's text waits in Rust (`scratchpad_send`, `Update::inbox`) until the window takes it;
+  promotion emits `scratchpad-promote` to `main` and waits for `scratchpad_promoted`; watch events,
+  trust, a primary change and the end of a folder choice raise its `revision`.
 - **Tweak window** (development builds only, `dev.rs`): a `tweak` window on the same UI page with
   event permissions only; app commands still reject it. It sends its state to the panel as
   `tweak-state`, and `dock.rs` reads the live tuning, or the constants in release builds, once per

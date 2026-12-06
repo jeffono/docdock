@@ -679,6 +679,16 @@ is an empty pad.
   the edge tab), with live Markdown formatting, slash commands, find and replace, spelling,
   `NoteStats` and text transforms, without frontmatter folding or metadata commands. Esc flushes
   and closes/unfocuses the panel once saved.
+- **Floating window:** `Float` (picture-in-picture icon) in the action bar saves the pad and opens
+  it in a floating window with a post-it's frame and controls (title "Scratchpad", collapse,
+  opacity, click-through, Alt+drag, resize, Ctrl+wheel text size), first `SCRATCHPAD_SIZE` in the
+  middle of the cursor's monitor, then where the user left it, reopened at startup. It keeps the
+  tab's content, without `Float`: dots, actions, notices and editor, always editing, taking focus
+  when clicked; Esc only saves. "Open in panel" and close both bring it back. Meanwhile the tab
+  shows "The Scratchpad is floating in its own window." with `Show` (expands and focuses it) and
+  `Bring back`, plus Unlock and "Use this folder" while the primary space is away; the window's own
+  notice offers "Open in panel" instead. Send to Scratchpad appends in the window and expands it;
+  Promote to note opens the new note in the panel.
 
 ## Clipboard
 

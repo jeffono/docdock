@@ -15,6 +15,7 @@ let {
   editing,
   status,
   canCollapse,
+  canClickThrough = !editing,
   onopacity,
   opacityOpen,
   ontoggleopacity,
@@ -37,6 +38,8 @@ let {
   status: string;
   /** Only while reading: an edit keeps the post-it expanded. */
   canCollapse: boolean;
+  /** A post-it editing takes clicks; the Scratchpad, always editing, may let them through. */
+  canClickThrough?: boolean;
   onopacity: (value: number) => void;
   opacityOpen: boolean;
   ontoggleopacity: () => void;
@@ -126,7 +129,7 @@ function pointerdown(event: PointerEvent) {
     {actions}
     {opacityOpen}
     {ontoggleopacity}
-    canClickThrough={!editing}
+    {canClickThrough}
     {onclose}
   />
 </div>
