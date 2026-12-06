@@ -121,7 +121,10 @@ function failure(cause: unknown): string {
 
 let linkMenu: Menu;
 let menuLink = $state.raw<{ url: URL; destinations: LinkDestination[] }>();
+/** Counts link menu requests, so a closing or a newer request drops one still asking. */
+let linkMenuRequest = 0;
 function closeLinkMenu() {
+  linkMenuRequest++;
   if (!menuLink) return;
   menuLink = undefined;
   linkMenu?.close();
@@ -148,13 +151,15 @@ async function openLinkMenu(
         ? { x: event.clientX, y: event.clientY }
         : { x: rect.left, y: rect.bottom };
   }
+  const request = ++linkMenuRequest;
   let target: typeof menuLink;
   try {
     target = { url, destinations: await destinations(url) };
   } catch (e) {
-    error = errorText(e);
+    if (request === linkMenuRequest) error = errorText(e);
     return;
   }
+  if (request !== linkMenuRequest) return;
   menuLink = target;
   await tick();
   if (menuLink === target && from.isConnected) linkMenu.show({ at, from });

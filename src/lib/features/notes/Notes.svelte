@@ -3873,7 +3873,10 @@ async function followNoteLink(source: string, href: string, epoch?: number) {
   }
 }
 
+/** Counts link menu requests, so a closing or a newer request drops one still asking. */
+let linkMenuRequest = 0;
 function closeLinkMenu() {
+  linkMenuRequest++;
   if (!menuLink) return;
   menuLink = undefined;
   linkMenu?.close();
@@ -3890,16 +3893,18 @@ async function openLinkMenu(
   if (!note && !url) return;
   event.preventDefault();
   event.stopPropagation();
+  const request = ++linkMenuRequest;
   let target: typeof menuLink;
   if (note) target = { href, note };
   else if (url) {
     try {
       target = { href, url, destinations: menuDestinations(url, await preferredDestination()) };
     } catch (e) {
-      linkError(e);
+      if (request === linkMenuRequest) linkError(e);
       return;
     }
   }
+  if (request !== linkMenuRequest) return;
   if (!at) {
     const rect = from.getBoundingClientRect();
     at =

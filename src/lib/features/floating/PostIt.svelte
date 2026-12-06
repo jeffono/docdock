@@ -898,10 +898,22 @@ function openIn(destination: LinkDestination, url: URL) {
   call(() => (destination === "system" ? floatOpenExternal(url.href) : floatOpenPage(url.href)));
 }
 
+/**
+ * Opens note `path` in the panel, once the editor's text is saved: a failed or conflicting save, or
+ * an editor gone meanwhile, keeps the post-it where it is.
+ */
+function followNote(path: string) {
+  call(async () => {
+    const current = saving;
+    if (current && ((await current.flush()) !== "saved" || current !== saving)) return;
+    if (!gone) await floatNoteAction("followLink", path);
+  });
+}
+
 /** A link opened by a gesture's `choice`: a note in the panel, a web link where the choice says. */
 function openLink(link: EditorLink, choice: "preferred" | "other") {
   if ("note" in link) {
-    if (choice === "preferred") call(() => floatNoteAction("followLink", link.note));
+    if (choice === "preferred") followNote(link.note);
     return;
   }
   const { url } = link;
@@ -1289,7 +1301,7 @@ onMount(() => {
   <Menu bind:this={linkMenu} label={labels.linkMenu} ontoggle={(open) => { if (!open) { menuLink = undefined; refocusEditor(); } }}>
     {#if menuLink && "note" in menuLink}
       {@const href = menuLink.note}
-      <button role="menuitem" tabindex="-1" onclick={() => call(() => floatNoteAction("followLink", href))}>{labels.openNote}</button>
+      <button role="menuitem" tabindex="-1" onclick={() => followNote(href)}>{labels.openNote}</button>
       <button role="menuitem" tabindex="-1" onclick={() => call(() => floatNoteAction("copyLink", href))}>{labels.copyLink}</button>
     {:else if menuLink}
       {@const url = menuLink.url}
