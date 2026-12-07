@@ -1505,9 +1505,13 @@ onMount(() => {
     padding-right: calc(var(--space-4) + var(--space-3));
   }
 
+  /* As the selected card's counts: their own height, close to the bottom edge. */
   .status-bar {
-    flex: 0 0 var(--size-bar);
-    overflow: auto;
+    flex: none;
+  }
+
+  .sheet:has(> .status-bar) {
+    padding-bottom: 0;
   }
 
   .status-content {
