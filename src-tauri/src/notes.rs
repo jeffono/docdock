@@ -809,6 +809,15 @@ fn folder_availability(path: &Path) -> Availability {
 /// Derived data lives in this hidden folder of the notes folder, which listing, search and the
 /// watcher skip.
 const DERIVED: &str = ".docdock";
+/// The Scratchpad's drafts, user content, at the root of a notes folder (decision 0024). Not hidden,
+/// so listing, search, moves and the watcher's notes notices skip it by name, at the root only.
+const SCRATCHPAD_DIR: &str = "_scratchpad";
+/// Whether the relative `path` is `_scratchpad` at the root or lies below it, ignoring case.
+fn in_scratchpad(path: &Path) -> bool {
+    path.components()
+        .next()
+        .is_some_and(|first| first.as_os_str().eq_ignore_ascii_case(SCRATCHPAD_DIR))
+}
 /// The notes folder's identity marker in `DERIVED`: a random id, created when the folder is chosen and
 /// recorded in `settings.json`. It syncs with the folder, so every computer sees the same one. A
 /// folder behind the same path without it, such as the empty local folder a locked vault can leave at
@@ -1596,7 +1605,7 @@ fn remove_space_in(settings: &mut Settings, id: &str) -> Result<(), Error> {
     Ok(())
 }
 /// Makes the space `id` the one whose folder holds the Scratchpad. Each space keeps its own
-/// `.docdock/scratchpad.md`; none is moved or overwritten.
+/// `_scratchpad/`; none is moved or overwritten.
 pub fn set_primary_space(app: &AppHandle, id: &str) -> Result<Spaces, Error> {
     // As a choice for the Scratchpad: never between a trust's check and its marker write.
     let _issued = ISSUED.write().unwrap_or_else(|e| e.into_inner());
@@ -1612,10 +1621,14 @@ fn set_primary_in(settings: &mut Settings, id: &str) -> Result<(), Error> {
 /// Whether the space `id` holds a Scratchpad file, for the question before it becomes primary;
 /// `None` when its folder cannot be read or is not the one chosen, so it may.
 pub fn space_has_scratchpad(app: &AppHandle, id: &str) -> Result<Option<bool>, Error> {
+    // The folder is only read here: drafts an earlier version left in `DERIVED` count as well.
     Ok(space_root(&config(app)?, Which::Id(id)).ok().map(|root| {
         SCRATCHPAD_FILES
             .iter()
-            .any(|file| exists(&root.join(DERIVED).join(file)))
+            .any(|file| exists(&root.join(SCRATCHPAD_DIR).join(file)))
+            || LEGACY_SCRATCHPAD_FILES
+                .iter()
+                .any(|file| exists(&root.join(DERIVED).join(file)))
     }))
 }
 /// A note of a space other than the active one, for one cross-space search (decision 0017).
@@ -1732,50 +1745,58 @@ pub(crate) fn markdown(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("md"))
 }
-/// Whether a change at `path` can alter what the UI shows: not inside a hidden folder, which listing
-/// skips, and not a temporary or backup file a write creates next to its target.
+/// Whether a change at `path` can alter what the UI shows: not inside a hidden folder or
+/// `_scratchpad`, which listing skips, and not a temporary or backup file a write creates next to its
+/// target.
 pub fn shown_change(root: &Path, path: &Path) -> bool {
     // Only folders below `root`, as listing does: the root may sit inside a hidden folder, and a file
     // such as `.ideas.md` is listed.
     let hidden = path.strip_prefix(root).is_ok_and(|relative| {
-        relative.parent().is_some_and(|folders| {
-            folders
-                .components()
-                .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        })
+        in_scratchpad(relative)
+            || relative.parent().is_some_and(|folders| {
+                folders
+                    .components()
+                    .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+            })
     });
     let working = path
         .extension()
         .is_some_and(|e| e == TEMP_SUFFIX || e == BACKUP_SUFFIX);
     !hidden && !working
 }
-/// Visits every file and folder below `dir`, each folder before what it holds, skipping hidden
-/// folders; `visit` hears whether the entry is a folder. `is_dir` and `is_file` are false for symlinks
-/// and junctions, so they are never followed. A subfolder that cannot be read, such as one without
-/// permission or `System Volume Information` at a drive root, hides only what it holds: it is
-/// answered instead of failing the walk. `dir` itself failing is an error.
+/// Visits every file and folder below `dir`, a notes folder, each folder before what it holds,
+/// skipping hidden folders and `_scratchpad`; `visit` hears whether the entry is a folder. `is_dir`
+/// and `is_file` are false for symlinks and junctions, so they are never followed. A subfolder that
+/// cannot be read, such as one without permission or `System Volume Information` at a drive root,
+/// hides only what it holds: it is answered instead of failing the walk. `dir` itself failing is an error.
 fn walk(dir: &Path, visit: &mut impl FnMut(&fs::DirEntry, bool)) -> Result<Vec<PathBuf>, Error> {
     let _reading = reading(dir);
     let mut skipped = Vec::new();
-    walk_entries(fs::read_dir(dir)?, visit, &mut skipped)?;
+    walk_entries(fs::read_dir(dir)?, true, visit, &mut skipped)?;
     Ok(skipped)
 }
+/// `top`: the entries are those of the notes folder itself.
 fn walk_entries(
     entries: fs::ReadDir,
+    top: bool,
     visit: &mut impl FnMut(&fs::DirEntry, bool),
     skipped: &mut Vec<PathBuf>,
 ) -> io::Result<()> {
     for entry in entries {
         let entry = entry?;
         let ty = entry.file_type()?;
+        let name = entry.file_name();
         if ty.is_file() {
             visit(&entry, false);
-        } else if ty.is_dir() && !entry.file_name().to_string_lossy().starts_with('.') {
+        } else if ty.is_dir()
+            && !name.to_string_lossy().starts_with('.')
+            && !(top && name.eq_ignore_ascii_case(SCRATCHPAD_DIR))
+        {
             let path = entry.path();
             match fs::read_dir(&path) {
                 Ok(inner) => {
                     visit(&entry, true);
-                    if walk_entries(inner, visit, skipped).is_err() {
+                    if walk_entries(inner, false, visit, skipped).is_err() {
                         skipped.push(path);
                     }
                 }
@@ -1851,13 +1872,27 @@ pub fn list_for(app: &AppHandle) -> Result<Listing, Error> {
     }
     list(&root)
 }
+/// `DERIVED` anywhere, or the Scratchpad's folder: no note command reaches either.
 fn internal_path(path: &Path) -> bool {
-    path.components().any(|component| {
-        component
-            .as_os_str()
-            .to_str()
-            .is_some_and(|name| name.eq_ignore_ascii_case(DERIVED))
-    })
+    in_scratchpad(path)
+        || path.components().any(|component| {
+            component
+                .as_os_str()
+                .to_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(DERIVED))
+        })
+}
+/// Refuses an existing folder `dir` below `root` that really is internal, as an 8.3 short name such
+/// as `_SCRAT~1` reaches `_scratchpad` past `checked`'s look at the names alone.
+fn refuse_internal(root: &Path, dir: &Path) -> Result<(), Error> {
+    let real = dir.canonicalize()?;
+    let relative = real
+        .strip_prefix(root.canonicalize()?)
+        .map_err(|_| Error::OutsideFolder)?;
+    if internal_path(relative) {
+        return Err(Error::InvalidPath);
+    }
+    Ok(())
 }
 /// A path the UI sent, before it touches the disk: relative, with `/`, only plain names and `allowed`.
 fn checked(relative: &str, allowed: fn(&Path) -> bool) -> Result<&Path, Error> {
@@ -2235,6 +2270,7 @@ fn recreate_note(root: &Path, relative: &str, content: &[u8]) -> Result<Saved, E
     if !parent.canonicalize()?.starts_with(&root) {
         return Err(Error::OutsideFolder);
     }
+    refuse_internal(&root, parent)?;
     if exists(&target) {
         return Ok(Saved::Conflict);
     }
@@ -2541,6 +2577,7 @@ fn relocate_file(
 fn hold_folder(root: &Path, relative: &Path) -> Result<(PathBuf, Vec<fs::File>), Error> {
     let folder = root.canonicalize()?.join(relative);
     let held = hold_ancestry(&folder).map_err(|_| Error::OutsideFolder)?;
+    refuse_internal(root, &folder)?;
     Ok((folder, held))
 }
 /// Windows compares names ignoring case.
@@ -2647,8 +2684,10 @@ fn windows_name(name: &str) -> bool {
 /// above it; one that exists is kept. Each level must be a real folder inside `root`, never a link.
 fn create_folder_in(root: &Path, relative: &str) -> Result<(), Error> {
     let names: Vec<&str> = relative.split('/').collect();
-    // A folder in the place of the pinned list would hide it.
-    if !names.iter().all(|name| folder_name_allowed(name)) || names[0].eq_ignore_ascii_case(PINNED)
+    // A folder in the place of the pinned list would hide it; the Scratchpad's is never listed.
+    if !names.iter().all(|name| folder_name_allowed(name))
+        || names[0].eq_ignore_ascii_case(PINNED)
+        || names[0].eq_ignore_ascii_case(SCRATCHPAD_DIR)
     {
         return Err(Error::InvalidFolderName);
     }
@@ -2665,6 +2704,7 @@ fn create_folder_in(root: &Path, relative: &str) -> Result<(), Error> {
                         name: name.to_owned(),
                     });
                 }
+                refuse_internal(root, &dir)?;
             }
             Err(error) => return Err(error.into()),
         }
@@ -3389,6 +3429,7 @@ fn ensure_folders(root: &Path, relative: &Path) -> Result<Vec<fs::File>, Error> 
             Ok(metadata) if metadata.is_symlink() => return Err(Error::OutsideFolder),
             Ok(metadata) if metadata.is_dir() => {
                 held.push(platform::hold_directory(&dir).map_err(|_| Error::OutsideFolder)?);
+                refuse_internal(root, &dir)?;
                 continue;
             }
             Ok(_) => {
@@ -3594,8 +3635,12 @@ struct PinnedCopy {
 /// follows a link. It is created while `root` is held, and held with every folder above it until the
 /// handles drop: callers keep them until their writes end, so nothing lands elsewhere.
 fn held_derived_dir(root: &Path) -> Result<(PathBuf, Vec<fs::File>), Error> {
+    held_dir(root, DERIVED)
+}
+/// The folder `name` of `root`, created if missing, held with its ancestry.
+fn held_dir(root: &Path, name: &str) -> Result<(PathBuf, Vec<fs::File>), Error> {
     let mut held = hold_ancestry(root)?;
-    let dir = root.join(DERIVED);
+    let dir = root.join(name);
     match fs::create_dir(&dir) {
         Ok(()) => (),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
@@ -3703,11 +3748,18 @@ fn remap_collapsed_folders(keys: &mut BTreeSet<String>, from: &str, to: Option<&
         .collect();
 }
 
-/// In `DERIVED`: five fixed drafts inside the notes folder, kept out of the note
-/// listing while sharing vault encryption, atomic saves and conflict checks (`0009`).
-const SCRATCHPAD_FILE: &str = "scratchpad.md";
+/// In `SCRATCHPAD_DIR`: five fixed drafts inside the notes folder, kept out of the note listing
+/// while sharing vault encryption, atomic saves and conflict checks (`0009`, `0024`).
 const SCRATCHPAD_FILES: [&str; 5] = [
-    SCRATCHPAD_FILE,
+    "scratchpad_01.md",
+    "scratchpad_02.md",
+    "scratchpad_03.md",
+    "scratchpad_04.md",
+    "scratchpad_05.md",
+];
+/// Where versions before decision 0024 kept the same drafts, in `DERIVED`.
+const LEGACY_SCRATCHPAD_FILES: [&str; 5] = [
+    "scratchpad.md",
     "scratchpad-2.md",
     "scratchpad-3.md",
     "scratchpad-4.md",
@@ -3741,32 +3793,84 @@ pub fn scratchpad_select(app: &AppHandle, pad: u8) -> Result<(), Error> {
     update(app, |settings| settings.selected_scratchpad = pad)
 }
 
-/// Where `root` keeps what it derives, for the watch of a primary space's Scratchpad.
-pub fn derived_dir(root: &Path) -> PathBuf {
-    root.join(DERIVED)
-}
-/// Whether `path` inside `root` is one of the five Scratchpad files, ignoring case.
+/// Whether `path` inside `root` is `_scratchpad` itself, one of the five Scratchpad files, or one an
+/// earlier version kept in `DERIVED`, which the next read moves (`migrate_scratchpad`); ignoring case.
 pub fn scratchpad_change(root: &Path, path: &Path) -> bool {
     let Ok(relative) = path.strip_prefix(root) else {
         return false;
     };
     let mut components = relative.components();
-    let (Some(Component::Normal(dir)), Some(Component::Normal(file)), None) =
-        (components.next(), components.next(), components.next())
-    else {
-        return false;
-    };
-    dir.eq_ignore_ascii_case(DERIVED)
-        && SCRATCHPAD_FILES
-            .iter()
-            .any(|name| file.eq_ignore_ascii_case(name))
+    match (components.next(), components.next(), components.next()) {
+        (Some(Component::Normal(dir)), None, None) => dir.eq_ignore_ascii_case(SCRATCHPAD_DIR),
+        (Some(Component::Normal(dir)), Some(Component::Normal(file)), None) => {
+            let any = |names: &[&str]| names.iter().any(|name| file.eq_ignore_ascii_case(name));
+            (dir.eq_ignore_ascii_case(SCRATCHPAD_DIR) && any(&SCRATCHPAD_FILES))
+                || (dir.eq_ignore_ascii_case(DERIVED) && any(&LEGACY_SCRATCHPAD_FILES))
+        }
+        _ => false,
+    }
+}
+
+/// Moves the drafts an earlier version kept in `DERIVED` of `root`, the primary space's folder
+/// canonical and checked against its marker, to `_scratchpad/` (decision 0024). Never over a draft
+/// already there, as one another computer moved and synced: that old file stays in `DERIVED`, the
+/// one in `_scratchpad/` is the draft. Run as the Scratchpad opens the folder, so an interrupted move
+/// finishes the next time; with nothing left to move, it costs one look per draft.
+/// What is at `path`, `None` only when nothing is: an error other than its absence is not an answer.
+fn present(path: &Path) -> io::Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+fn migrate_scratchpad(root: &Path) -> Result<(), Error> {
+    let root = &root.canonicalize()?;
+    let derived = root.join(DERIVED);
+    match fs::symlink_metadata(&derived) {
+        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
+        // No `DERIVED`, or a link that is not this folder's: nothing of this folder to move.
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        // Unreadable is not absent: a draft may be there, and an empty pad saved over it would hide it.
+        Err(error) => return Err(error.into()),
+    }
+    let mut moves = Vec::new();
+    for (old, new) in LEGACY_SCRATCHPAD_FILES.iter().zip(SCRATCHPAD_FILES) {
+        let draft = present(&derived.join(old))?.is_some_and(|meta| meta.is_file());
+        if draft && present(&root.join(SCRATCHPAD_DIR).join(new))?.is_none() {
+            moves.push((old, new));
+        }
+    }
+    if moves.is_empty() {
+        return Ok(());
+    }
+    let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    // Both folders held, so neither can turn into a link while the drafts move.
+    let (dir, _held) = held_dir(root, SCRATCHPAD_DIR)?;
+    let _held_derived = platform::hold_directory(&derived)?;
+    let (real_dir, real_derived) = (dir.canonicalize()?, derived.canonicalize()?);
+    if !real_dir.starts_with(root) || !real_derived.starts_with(root) {
+        return Err(Error::OutsideFolder);
+    }
+    for (old, new) in moves {
+        let (from, to) = (real_derived.join(old), real_dir.join(new));
+        if let Err(error) = platform::move_new(&from, &to) {
+            // Taken meanwhile, or already moved: both files stay as they are. Anything else, an
+            // unreadable target included, is reported so the pad never opens empty over the draft.
+            if present(&to)?.is_none() {
+                return Err(error.into());
+            }
+        }
+    }
+    Ok(())
 }
 
 fn scratchpad_open_at(root: &Path, pad: u8) -> Result<OpenNote, Error> {
     let name = scratchpad_file(pad)?;
     let real = root.canonicalize()?;
-    let derived = real.join(DERIVED);
-    match fs::symlink_metadata(&derived) {
+    let dir = real.join(SCRATCHPAD_DIR);
+    match fs::symlink_metadata(&dir) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(OpenNote {
                 created: 0,
@@ -3780,12 +3884,12 @@ fn scratchpad_open_at(root: &Path, pad: u8) -> Result<OpenNote, Error> {
         }
         Ok(_) => {}
     }
-    let _held_derived = platform::hold_directory(&derived).map_err(|_| Error::OutsideFolder)?;
-    let derived_real = derived.canonicalize()?;
-    if !derived_real.starts_with(&real) {
+    let _held_dir = platform::hold_directory(&dir).map_err(|_| Error::OutsideFolder)?;
+    let dir_real = dir.canonicalize()?;
+    if !dir_real.starts_with(&real) {
         return Err(Error::OutsideFolder);
     }
-    let candidate = derived_real.join(name);
+    let candidate = dir_real.join(name);
     match fs::symlink_metadata(&candidate) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(OpenNote {
@@ -3801,7 +3905,7 @@ fn scratchpad_open_at(root: &Path, pad: u8) -> Result<OpenNote, Error> {
         Ok(_) => {}
     }
     let target = candidate.canonicalize()?;
-    if !target.starts_with(&derived_real) || !target.is_file() {
+    if !target.starts_with(&dir_real) || !target.is_file() {
         return Err(Error::OutsideFolder);
     }
     let mut file = platform::open_plain_file(&target)?;
@@ -3873,11 +3977,13 @@ fn accept_in(config: &Path, space: &str) -> Result<(), Error> {
     }
     trust_in(config, Which::Id(space))
 }
-/// The primary space's folder, never created; while another space is active, its Scratchpad gets a
-/// watch of its own.
+/// The primary space's folder, never created, with the drafts of an earlier version moved in; while
+/// another space is active, its Scratchpad gets a watch of its own. A move that fails is an error, so
+/// an empty pad is never shown, and then saved, in place of a draft that did not move.
 fn scratchpad_root(app: &AppHandle, expected: Option<&Path>) -> Result<Root, Error> {
     let config = config(app)?;
     let root = primary_root_in(&config, expected)?;
+    migrate_scratchpad(&root.real()?)?;
     let settings = load(&config);
     let elsewhere = settings.primary_space_id != settings.active_space_id;
     crate::watch::scratchpad(app, elsewhere.then_some(root.path.as_path()));
@@ -3940,12 +4046,13 @@ fn scratchpad_save_in(root: &Path, pad: u8, content: &str, base: &str) -> Result
     too_large(content.len() as u64)?;
     let _guard = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let real_root = root.canonicalize()?;
-    if content.is_empty() && base.is_empty() && !exists(&real_root.join(DERIVED).join(name)) {
+    if content.is_empty() && base.is_empty() && !exists(&real_root.join(SCRATCHPAD_DIR).join(name))
+    {
         return Ok(Saved::Saved {
             version: String::new(),
         });
     }
-    let (dir, _held) = held_derived_dir(&real_root)?;
+    let (dir, _held) = held_dir(&real_root, SCRATCHPAD_DIR)?;
     let real_dir = dir.canonicalize()?;
     if !real_dir.starts_with(&real_root) {
         return Err(Error::OutsideFolder);
@@ -6291,12 +6398,9 @@ mod tests {
         }
         assert!(t.0.is_dir());
     }
-    #[test]
-    fn deleting_a_folder_refuses_short_name_aliases() {
+    /// `target`'s 8.3 alias, `None` on a volume without short names.
+    fn short_alias(target: &Path) -> Option<String> {
         use std::os::windows::process::CommandExt;
-        let t = Temp::new();
-        let target = t.0.join("Long folder name for alias");
-        fs::create_dir(&target).unwrap();
         let output = std::process::Command::new("cmd")
             .args(["/D", "/C"])
             .raw_arg(format!(
@@ -6307,10 +6411,23 @@ mod tests {
             .unwrap();
         assert!(output.status.success());
         let alias = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if alias == "Long folder name for alias" {
+        if target
+            .file_name()
+            .is_some_and(|name| name == alias.as_str())
+        {
             eprintln!("8.3 alias unavailable on this volume; verify alias refusal manually");
-            return;
+            return None;
         }
+        Some(alias)
+    }
+    #[test]
+    fn deleting_a_folder_refuses_short_name_aliases() {
+        let t = Temp::new();
+        let target = t.0.join("Long folder name for alias");
+        fs::create_dir(&target).unwrap();
+        let Some(alias) = short_alias(&target) else {
+            return;
+        };
         assert!(
             t.0.join(&alias).is_dir(),
             "expected an existing short alias: {alias}"
@@ -8676,11 +8793,10 @@ otes",
 
     #[test]
     fn scratchpad_indices_map_to_only_the_five_fixed_files() {
-        assert_eq!(scratchpad_file(1).unwrap(), "scratchpad.md");
-        for pad in 2..=5 {
+        for pad in 1..=5 {
             assert_eq!(
                 scratchpad_file(pad).unwrap(),
-                format!("scratchpad-{pad}.md")
+                format!("scratchpad_0{pad}.md")
             );
         }
         for pad in [0, 6, u8::MAX] {
@@ -8720,14 +8836,14 @@ otes",
                 Err(Error::InvalidPath)
             );
         }
-        assert!(!t.0.join(DERIVED).exists());
+        assert!(!t.0.join(SCRATCHPAD_DIR).exists());
     }
 
     #[test]
     fn scratchpad_contents_distinguish_missing_whitespace_and_written_pads() {
         let t = Temp::new();
         assert_eq!(scratchpad_contents_at(&t.0), [false; 5]);
-        assert!(!t.0.join(DERIVED).exists());
+        assert!(!t.0.join(SCRATCHPAD_DIR).exists());
         scratchpad_save_in(&t.0, 2, " \n\t\u{2003}", "").unwrap();
         scratchpad_save_in(&t.0, 5, "draft", "").unwrap();
         assert_eq!(
@@ -8743,7 +8859,7 @@ otes",
     fn unreadable_scratchpad_counts_as_content_without_hiding_other_pads() {
         let t = Temp::new();
         scratchpad_save_in(&t.0, 1, "current draft", "").unwrap();
-        fs::write(t.0.join(DERIVED).join("scratchpad-2.md"), [0xff]).unwrap();
+        fs::write(t.0.join(SCRATCHPAD_DIR).join("scratchpad_02.md"), [0xff]).unwrap();
         assert_eq!(
             scratchpad_contents_at(&t.0),
             [true, true, false, false, false]
@@ -8757,14 +8873,14 @@ otes",
         let opened = scratchpad_open_at(&t.0, 1).unwrap();
         assert_eq!(opened.text, "");
         assert_eq!(opened.version, "");
-        assert!(!t.0.join(DERIVED).exists());
+        assert!(!t.0.join(SCRATCHPAD_DIR).exists());
         assert_eq!(
             scratchpad_save_in(&t.0, 1, "", "").unwrap(),
             Saved::Saved {
                 version: String::new()
             }
         );
-        assert!(!t.0.join(DERIVED).exists());
+        assert!(!t.0.join(SCRATCHPAD_DIR).exists());
     }
 
     #[test]
@@ -8775,7 +8891,7 @@ otes",
             panic!("expected initial scratchpad save");
         };
         assert_eq!(
-            fs::read_to_string(t.0.join(DERIVED).join(SCRATCHPAD_FILE)).unwrap(),
+            fs::read_to_string(t.0.join(SCRATCHPAD_DIR).join("scratchpad_01.md")).unwrap(),
             first
         );
         let opened = scratchpad_open_at(&t.0, 1).unwrap();
@@ -8796,7 +8912,7 @@ otes",
         };
         assert_ne!(v1, v2);
         assert_eq!(
-            fs::read_to_string(t.0.join(DERIVED).join(SCRATCHPAD_FILE)).unwrap(),
+            fs::read_to_string(t.0.join(SCRATCHPAD_DIR).join("scratchpad_01.md")).unwrap(),
             "updated\r\n"
         );
         // Clearing saves an empty file rather than deleting, keeping a valid non-empty version.
@@ -8815,7 +8931,7 @@ otes",
         let Saved::Saved { version: v1 } = scratchpad_save_in(&t.0, 1, "one", "").unwrap() else {
             panic!("expected initial save");
         };
-        let path = t.0.join(DERIVED).join(SCRATCHPAD_FILE);
+        let path = t.0.join(SCRATCHPAD_DIR).join("scratchpad_01.md");
         fs::write(&path, "external").unwrap();
         assert_eq!(
             scratchpad_save_in(&t.0, 1, "mine", &v1).unwrap(),
@@ -8831,7 +8947,7 @@ otes",
         let Saved::Saved { version } = scratchpad_save_in(&t.0, 2, "two", "").unwrap() else {
             panic!("expected initial save");
         };
-        let path = t.0.join(DERIVED).join("scratchpad-2.md");
+        let path = t.0.join(SCRATCHPAD_DIR).join("scratchpad_02.md");
         fs::write(&path, "external").unwrap();
         assert_eq!(
             scratchpad_save_in(&t.0, 2, "mine", &version).unwrap(),
@@ -8844,9 +8960,9 @@ otes",
     #[test]
     fn scratchpad_save_with_empty_base_conflicts_when_file_exists() {
         let t = Temp::new();
-        let dir = t.0.join(DERIVED);
+        let dir = t.0.join(SCRATCHPAD_DIR);
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(SCRATCHPAD_FILE);
+        let path = dir.join("scratchpad_01.md");
         fs::write(&path, "created outside").unwrap();
         assert_eq!(
             scratchpad_save_in(&t.0, 1, "mine", "").unwrap(),
@@ -8870,41 +8986,155 @@ otes",
         assert!(!notes.join(DERIVED).exists());
     }
 
+    // Catches drafts an earlier version kept in `.docdock` staying where deleting `.docdock` loses them.
     #[test]
-    fn scratchpad_change_only_matches_the_five_scratchpad_files() {
-        let root = Path::new(r"C:\notes");
-        assert!(scratchpad_change(
-            root,
-            &root.join(".docdock").join("scratchpad.md")
-        ));
-        assert!(scratchpad_change(
-            root,
-            &root.join(".DOCDOCK").join("Scratchpad.MD")
-        ));
-        for file in SCRATCHPAD_FILES {
-            assert!(scratchpad_change(root, &root.join(DERIVED).join(file)));
-        }
-        for file in [
-            "scratchpad-1.md",
-            "scratchpad-0.md",
-            "scratchpad-6.md",
-            "scratchpad-2.md.1-0.docdock-tmp",
+    fn migrating_moves_the_old_drafts_into_the_scratchpad_folder() {
+        let t = Temp::new();
+        fs::create_dir(t.0.join(DERIVED)).unwrap();
+        fs::write(t.0.join(DERIVED).join("scratchpad.md"), "one").unwrap();
+        fs::write(t.0.join(DERIVED).join("scratchpad-4.md"), "four").unwrap();
+        migrate_scratchpad(&t.0).unwrap();
+        assert!(!exists(&t.0.join(DERIVED).join("scratchpad.md")));
+        assert!(!exists(&t.0.join(DERIVED).join("scratchpad-4.md")));
+        assert_eq!(scratchpad_open_at(&t.0, 1).unwrap().text, "one");
+        assert_eq!(scratchpad_open_at(&t.0, 4).unwrap().text, "four");
+        assert_eq!(
+            scratchpad_contents_at(&t.0),
+            [true, false, false, true, false]
+        );
+    }
+    // Catches a migration creating `_scratchpad` with nothing to put in it.
+    #[test]
+    fn migrating_without_old_drafts_creates_nothing() {
+        let t = Temp::new();
+        migrate_scratchpad(&t.0).unwrap();
+        fs::create_dir(t.0.join(DERIVED)).unwrap();
+        fs::write(t.0.join(DERIVED).join("floating.json"), "{}").unwrap();
+        migrate_scratchpad(&t.0).unwrap();
+        assert!(!exists(&t.0.join(SCRATCHPAD_DIR)));
+    }
+    // Catches an old draft replacing one already moved, as another computer's move synced.
+    #[test]
+    fn migrating_never_overwrites_a_draft_already_there_and_keeps_both() {
+        let t = Temp::new();
+        fs::create_dir(t.0.join(DERIVED)).unwrap();
+        fs::create_dir(t.0.join(SCRATCHPAD_DIR)).unwrap();
+        fs::write(t.0.join(DERIVED).join("scratchpad.md"), "old").unwrap();
+        fs::write(t.0.join(SCRATCHPAD_DIR).join("scratchpad_01.md"), "new").unwrap();
+        migrate_scratchpad(&t.0).unwrap();
+        assert_eq!(scratchpad_open_at(&t.0, 1).unwrap().text, "new");
+        assert_eq!(
+            fs::read_to_string(t.0.join(DERIVED).join("scratchpad.md")).unwrap(),
+            "old"
+        );
+    }
+    // Catches a note or folder written into `_scratchpad` through its 8.3 alias, where the list never
+    // shows it.
+    #[test]
+    fn the_scratchpad_folder_is_not_reached_through_its_short_name() {
+        let t = Temp::new();
+        let dir = t.0.join(SCRATCHPAD_DIR);
+        fs::create_dir(&dir).unwrap();
+        let Some(alias) = short_alias(&dir) else {
+            return;
+        };
+        assert!(create_folder_in(&t.0, &format!("{alias}/x")).is_err());
+        assert!(recreate_note(&t.0, &format!("{alias}/a.md"), b"a").is_err());
+        assert!(hold_folder(&t.0, Path::new(&alias)).is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    }
+    // Catches a migration interrupted after some drafts never finishing.
+    #[test]
+    fn an_interrupted_migration_finishes_on_the_next_run() {
+        let t = Temp::new();
+        fs::create_dir(t.0.join(DERIVED)).unwrap();
+        fs::create_dir(t.0.join(SCRATCHPAD_DIR)).unwrap();
+        // Pad 1 already moved; pad 2 not yet.
+        fs::write(t.0.join(SCRATCHPAD_DIR).join("scratchpad_01.md"), "one").unwrap();
+        fs::write(t.0.join(DERIVED).join("scratchpad-2.md"), "two").unwrap();
+        migrate_scratchpad(&t.0).unwrap();
+        assert_eq!(scratchpad_open_at(&t.0, 1).unwrap().text, "one");
+        assert_eq!(scratchpad_open_at(&t.0, 2).unwrap().text, "two");
+        assert!(!exists(&t.0.join(DERIVED).join("scratchpad-2.md")));
+    }
+    // Catches the Scratchpad's drafts showing up as notes or folders, or reachable by note commands.
+    #[test]
+    fn the_scratchpad_folder_is_never_listed_nor_reached_as_notes() {
+        let t = Temp::new();
+        scratchpad_save_in(&t.0, 1, "draft", "").unwrap();
+        fs::create_dir_all(t.0.join("sub").join(SCRATCHPAD_DIR)).unwrap();
+        fs::write(
+            t.0.join("sub")
+                .join(SCRATCHPAD_DIR)
+                .join("scratchpad_01.md"),
+            "note",
+        )
+        .unwrap();
+        fs::write(t.0.join("a.md"), "").unwrap();
+        let paths: Vec<_> = list(&t.0)
+            .unwrap()
+            .notes
+            .into_iter()
+            .map(|n| n.path)
+            .collect();
+        assert_eq!(paths, ["a.md", "sub/_scratchpad/scratchpad_01.md"]);
+        assert_eq!(folders_in(&t.0).unwrap(), ["sub", "sub/_scratchpad"]);
+        for path in [
+            "_scratchpad/scratchpad_01.md",
+            "_Scratchpad/scratchpad_01.md",
+            "_scratchpad/new.md",
         ] {
-            assert!(!scratchpad_change(root, &root.join(DERIVED).join(file)));
+            assert_eq!(checked(path, markdown).err(), Some(Error::InvalidPath));
         }
-        assert!(!scratchpad_change(root, &root.join("scratchpad.md")));
-        assert!(!scratchpad_change(
-            root,
-            &root.join(".docdock").join("floating.json")
-        ));
-        assert!(!scratchpad_change(
-            root,
-            &root.join(".docdock").join("scratchpad.md.1-0.docdock-tmp")
-        ));
-        assert!(!scratchpad_change(
-            root,
-            &root.join(".docdock").join("sub").join("scratchpad.md")
-        ));
+        assert!(checked("sub/_scratchpad/scratchpad_01.md", markdown).is_ok());
+        assert_eq!(
+            create_folder_in(&t.0, "_SCRATCHPAD"),
+            Err(Error::InvalidFolderName)
+        );
+        let shown = |p: &str| shown_change(&t.0, &t.0.join(p));
+        assert!(!shown("_scratchpad") && !shown("_scratchpad/scratchpad_01.md"));
+        assert!(shown("sub/_scratchpad/scratchpad_01.md"));
+    }
+    // Catches an image only a Scratchpad draft shows being cleaned up as unused.
+    #[test]
+    fn an_image_only_a_scratchpad_draft_uses_stays_in_use() {
+        let t = Temp::new();
+        fs::create_dir_all(t.0.join("attachments")).unwrap();
+        fs::write(t.0.join("attachments/map.png"), b"fixture").unwrap();
+        scratchpad_save_in(&t.0, 1, "![Map](../attachments/map.png)", "").unwrap();
+        assert!(unused_images_in(&t.0, None, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn scratchpad_change_only_matches_the_scratchpad_folder_and_its_five_files() {
+        let root = Path::new(
+            r"C:
+otes",
+        );
+        let change = |path: &str| scratchpad_change(root, &root.join(path));
+        assert!(change("_scratchpad") && change("_SCRATCHPAD/SCRATCHPAD_01.MD"));
+        for file in SCRATCHPAD_FILES {
+            assert!(change(&format!("_scratchpad/{file}")), "{file}");
+        }
+        // Drafts an earlier version kept in `DERIVED`, which the next read moves out.
+        for file in LEGACY_SCRATCHPAD_FILES {
+            assert!(change(&format!(".docdock/{file}")), "{file}");
+        }
+        for path in [
+            "_scratchpad/scratchpad_00.md",
+            "_scratchpad/scratchpad_06.md",
+            "_scratchpad/scratchpad_02.md.1-0.docdock-tmp",
+            "_scratchpad/sub/scratchpad_01.md",
+            "sub/_scratchpad/scratchpad_01.md",
+            ".docdock/scratchpad_01.md",
+            ".docdock/scratchpad-1.md",
+            ".docdock/floating.json",
+            ".docdock",
+            "scratchpad_01.md",
+            "scratchpad.md",
+        ] {
+            assert!(!change(path), "{path}");
+        }
     }
 
     #[test]
@@ -8991,12 +9221,12 @@ otes",
         let outside = t.0.join("outside");
         fs::create_dir_all(&notes).unwrap();
         fs::create_dir_all(&outside).unwrap();
-        fs::write(outside.join(SCRATCHPAD_FILE), "secret").unwrap();
-        assert!(mklink(&["/J"], &notes.join(DERIVED), &outside));
+        fs::write(outside.join("scratchpad_01.md"), "secret").unwrap();
+        assert!(mklink(&["/J"], &notes.join(SCRATCHPAD_DIR), &outside));
         assert!(scratchpad_open_at(&notes, 1).is_err());
         assert!(scratchpad_save_in(&notes, 1, "mine", "").is_err());
         assert_eq!(
-            fs::read_to_string(outside.join(SCRATCHPAD_FILE)).unwrap(),
+            fs::read_to_string(outside.join("scratchpad_01.md")).unwrap(),
             "secret"
         );
     }
@@ -9105,8 +9335,8 @@ otes",
         let primary = space_root(&settings, Which::Primary).unwrap();
         assert_eq!(primary.path, a);
         scratchpad_save_in(&primary.real().unwrap(), 1, "draft", "").unwrap();
-        assert!(exists(&a.join(DERIVED).join(SCRATCHPAD_FILE)));
-        assert!(!exists(&b.join(DERIVED).join(SCRATCHPAD_FILE)));
+        assert!(exists(&a.join(SCRATCHPAD_DIR).join("scratchpad_01.md")));
+        assert!(!exists(&b.join(SCRATCHPAD_DIR).join("scratchpad_01.md")));
     }
     // Catches a save of the text read from the primary space before a change landing in the new
     // primary's file, which it could create with the old space's text.

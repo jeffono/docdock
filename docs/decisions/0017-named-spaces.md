@@ -26,7 +26,8 @@ every command into a multi-root architecture.
   epoch, switch `active_space_id` and reopen the target space's floating windows. Preferences,
   Clipboard, Browser, theme, side, width and shortcuts remain global.
 - **Unified Scratchpad in the primary space:** the Scratchpad remains a single global tab backed by
-  `.docdock/scratchpad.md` inside the **primary space's** folder — never in AppData — preserving
+  `.docdock/scratchpad.md` (now `_scratchpad/`, [0024](0024-scratchpad-folder.md)) inside the
+  **primary space's** folder — never in AppData — preserving
   [0009](0009-note-privacy.md).
   - Preferences clearly indicate which space is Primary and allow designating another space as
     Primary (confirming what happens if the new primary already has a `.docdock/scratchpad.md`, or

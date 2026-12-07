@@ -453,15 +453,17 @@ at the first or the active space.
   Recycle Bin answer is remembered only if no choice came while it was asked, and a delete only
   reads it, asked before (`warm_bin`), never under `ISSUED`.
 - The Scratchpad lives in the primary space (`scratchpad_root`), opened and checked by its marker
-  as `root` does and never created. While another space is active, `watch::scratchpad` watches only
-  the primary's `.docdock`, not recursively, and `watch::monitor` polls its availability; both emit
+  as `root` does and never created; each read first moves any draft an earlier version left in
+  `.docdock/` (`migrate_scratchpad`, [0024](decisions/0024-scratchpad-folder.md)). While another
+  space is active, `watch::scratchpad` watches the primary's folder but reports only Scratchpad
+  changes (`scratchpad_change`), and `watch::monitor` polls its availability; both emit
   `scratchpad-changed`. The UI reads `scratchpad_folder` rather than `notes_folder`, trusts with
   `scratchpad_trust` and unlocks the primary's vault file. `scratchpad_open` answers the folder it
   read with the text, and every save names that folder: a save refused once the primary is elsewhere.
   The editor takes edits only once the latest load completed, and a load never clears unsaved
   text: it saves it first to the folder it was read from, or keeps it with its notice.
 - A primary change sets `primary_space_id` and moves the space first in the order: each folder
-  keeps its own five Scratchpad files, none moved or overwritten. The UI saves the current Scratchpad
+  keeps its own `_scratchpad/`, none moved or overwritten. The UI saves the current Scratchpad
   first and asks when either space may hold any of them (`spaces_has_scratchpad`, null when it cannot tell,
   which the question names as unavailable).
 - Removing a space only forgets it; the active and primary spaces are refused (`spaceInUse`), as is
@@ -537,8 +539,12 @@ actions use a fresh dry-run count before confirmation, then display the write re
   for both editors. A floating edit receives the preference in its lease grant, without extending
   its IPC permissions. A blur flush cannot complete a later guarded leave.
 - **Scratchpad** (`features/scratchpad/Scratchpad.svelte`): five fixed pads inside the primary
-  space's folder. Pad 1 keeps `.docdock/scratchpad.md`; pads 2–5 use `scratchpad-2.md` through
-  `scratchpad-5.md` in the same directory. `scratchpad_open` and `scratchpad_save` validate the
+  space's folder, `_scratchpad/scratchpad_01.md`…`scratchpad_05.md`
+  ([0024](decisions/0024-scratchpad-folder.md)).
+  `SCRATCHPAD_DIR` at the root is left out by name wherever hidden folders are: `walk` (listing,
+  folders, leftovers, so search and cross-space search), `internal_path` (every note command),
+  `create_folder_in` and `shown_change`; the attachment scan (`scan_notes`) reads the pads.
+  `scratchpad_open` and `scratchpad_save` validate the
   numeric pad index (1–5) in Rust; no draft filename comes from the UI (see "Spaces"). All share `ReplaceFileW` conflict
   handling, vault protection (`0009`: missing files create nothing until non-empty content is
   written) and the exit gate. `watch.rs` emits `scratchpad-changed` without triggering a note

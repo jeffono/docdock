@@ -653,9 +653,8 @@ tasks in quotes and code blocks are not gathered.
 ## Scratchpad
 
 A dedicated tab with five fixed pads for drafting prompts and messages before pasting elsewhere.
-Pad 1 stays in `.docdock/scratchpad.md`; pads 2–5 use `.docdock/scratchpad-2.md` through
-`scratchpad-5.md` inside the primary space's folder, whichever space is active. All are excluded from
-the note list, with atomic saves, conflict handling, exit gate and vault protection. A missing file
+The pads are `_scratchpad/scratchpad_01.md` through `scratchpad_05.md` inside the primary space's folder, whichever space
+is active ([0024](decisions/0024-scratchpad-folder.md)). All are excluded from the note list, with atomic saves, conflict handling, exit gate and vault protection. A missing file
 is an empty pad.
 
 - **Navigation:** five small dots (`--space-2`), close together, centered below the editor card. An

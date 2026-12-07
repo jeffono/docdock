@@ -347,14 +347,12 @@ fn transition(
     })
 }
 
-/// Only `.docdock` of `root`, not recursively: the notes there are not the active space's.
+/// All of `root`, since `_scratchpad` may not exist yet or be replaced, but only its Scratchpad
+/// changes count: the notes there are not the active space's.
 fn start_scratchpad(app: AppHandle, root: &Path) -> notify::Result<RecommendedWatcher> {
     let (sender, events) = mpsc::channel();
     let mut watcher = notify::recommended_watcher(sender)?;
-    watcher.watch(
-        &crate::notes::derived_dir(root),
-        RecursiveMode::NonRecursive,
-    )?;
+    watcher.watch(root, RecursiveMode::Recursive)?;
     let root = root.to_owned();
     thread::spawn(move || {
         while let Ok(first) = events.recv() {
@@ -594,11 +592,22 @@ mod tests {
             }
             Ok(event)
         };
-        let scratch = make(&[".docdock/scratchpad.md"]);
-        assert!(scratchpad_matters(root, &scratch));
-        assert!(!matters(root, &scratch));
+        for pad in [
+            "_scratchpad/scratchpad_01.md",
+            "_Scratchpad/scratchpad_05.MD",
+            "_scratchpad",
+        ] {
+            let scratch = make(&[pad]);
+            assert!(scratchpad_matters(root, &scratch), "{pad}");
+            assert!(!matters(root, &scratch), "{pad}");
+        }
 
-        let temp = make(&[".docdock/scratchpad.md.1-0.docdock-tmp"]);
+        // A draft of an earlier version, which the Scratchpad moves out as it rereads.
+        let legacy = make(&[".docdock/scratchpad.md"]);
+        assert!(scratchpad_matters(root, &legacy));
+        assert!(!matters(root, &legacy));
+
+        let temp = make(&["_scratchpad/scratchpad_01.md.1-0.docdock-tmp"]);
         assert!(!scratchpad_matters(root, &temp));
         assert!(!matters(root, &temp));
 
@@ -612,7 +621,7 @@ mod tests {
         let root = Path::new(r"C:\notes");
         let access = Ok(
             notify::Event::new(EventKind::Access(notify::event::AccessKind::Read))
-                .add_path(root.join(".docdock/scratchpad.md"))
+                .add_path(root.join("_scratchpad/scratchpad_01.md"))
                 .add_path(root.join("note.md")),
         );
         assert!(!matters(root, &access));
