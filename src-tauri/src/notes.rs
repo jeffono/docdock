@@ -5160,10 +5160,16 @@ fn reveal_target(root: &Path, path: &str, folder: bool) -> Result<(PathBuf, Vec<
     }
 }
 
+/// The item checked by `reveal_target`, named below the folder's path as chosen, such as a drive
+/// letter: the shell refuses the canonical path of a vault mounted by WinFsp (Cryptomator).
+fn reveal_path(root: &Path, path: &str) -> PathBuf {
+    root.join(path.replace('/', "\\"))
+}
+
 pub fn reveal(app: &AppHandle, path: &str, folder: bool) -> Result<(), Error> {
     let root = root(app)?;
-    let (target, _held) = reveal_target(&root, path, folder)?;
-    platform::reveal(&target)
+    let _held = reveal_target(&root, path, folder)?;
+    platform::reveal(&reveal_path(&root, path))
 }
 
 pub fn floating_reveal(
@@ -5172,8 +5178,8 @@ pub fn floating_reveal(
     path: &str,
 ) -> Result<(), Error> {
     let root = root_matching(&config(app)?, identity)?;
-    let (target, _held) = reveal_target(&root, path, false)?;
-    platform::reveal(&target)
+    let _held = reveal_target(&root, path, false)?;
+    platform::reveal(&reveal_path(&root, path))
 }
 
 /// `path`, relative to the recognized notes folder, is an image `note-asset` would serve. Returns

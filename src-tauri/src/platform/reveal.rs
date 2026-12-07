@@ -25,6 +25,21 @@ fn parse(path: &Path) -> io::Result<Pidl> {
 /// borrowing the runtime worker's apartment. PIDLs keep commas and Unicode as path characters.
 pub fn reveal(path: &Path) -> Result<(), Error> {
     reject_shell_namespace(path)?;
+    if select_in_folder(path).is_ok() {
+        return Ok(());
+    }
+    // Some file systems, such as a Cryptomator vault on WinFsp, give the shell's parser a file it
+    // refuses ("Parameter is incorrect") while Explorer itself still opens it. Quoted, the path's
+    // commas stay part of it. Explorer answers 1 even when it succeeds, so only the start counts.
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("/select,\"{}\"", shell_path(path)))
+        .spawn()
+        .map(drop)
+        .map_err(Error::from)
+}
+
+fn select_in_folder(path: &Path) -> io::Result<()> {
     std::thread::scope(|scope| {
         scope
             .spawn(|| {
@@ -41,8 +56,7 @@ pub fn reveal(path: &Path) -> Result<(), Error> {
             })
             .join()
     })
-    .map_err(|_| Error::unexpected("revealing in File Explorer panicked"))?
-    .map_err(Error::from)
+    .unwrap_or_else(|_| Err(io::Error::other("revealing in File Explorer panicked")))
 }
 
 #[cfg(test)]
