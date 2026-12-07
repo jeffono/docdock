@@ -48,6 +48,7 @@ import {
   notesReferrers,
   notesRename,
   notesRestore,
+  notesReveal,
   notesRewrite,
   notesRewriteLinks,
   notesRewriteUnedited,
@@ -4006,6 +4007,10 @@ function openNoteFloating(path: string, section: string | null) {
       error = errorText(e);
     });
 }
+function revealInExplorer(path: string, folder = false) {
+  error = "";
+  void work.run(() => notesReveal(chosen(), path, folder)).catch(linkError);
+}
 /** Runs a card menu item on `card`, from its menu or its post-it's. */
 function cardAction(card: Card, action: NoteMenuAction) {
   switch (action) {
@@ -4022,6 +4027,8 @@ function cardAction(card: Card, action: NoteMenuAction) {
       return toggleNoteFloating(card);
     case "addDates":
       return void addDates(card.hit.path);
+    case "reveal":
+      return revealInExplorer(card.hit.path);
     case "delete":
       return void deleteNote(card);
   }
@@ -4752,6 +4759,9 @@ onMount(() => {
   <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => addDates(undefined, prefix)}>{t("dates.add")}</button>
   {@const blocked = folderHasFloatingEdit(menuFolder)}
   <button role="menuitem" tabindex="-1" disabled={blocked} title={blocked ? t("floating.editing") : undefined} onclick={() => moveFolder(prefix)}>{t("moveFolder.menu")}<kbd>Ctrl+M</kbd></button>
+  <hr />
+  <button role="menuitem" tabindex="-1" onclick={() => revealInExplorer(prefix, true)}>{t("menu.reveal")}</button>
+  <hr />
   <button role="menuitem" tabindex="-1" disabled={blocked} title={blocked ? t("floating.editing") : undefined} onclick={deleteFolder}>{t("deleteFolder.menu")}</button>
 </Menu>
 <!-- Closing forgets the card: it holds the note's title, tags and snippet. -->

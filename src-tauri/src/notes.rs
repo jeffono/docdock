@@ -5138,6 +5138,50 @@ fn present_in(root: &Path, path: &str, allowed: fn(&Path) -> bool) -> Result<boo
         Err(error) => Err(error),
     }
 }
+/// Resolves only visible notes or plain folders inside the trusted root; holds their ancestors
+/// while the shell parses the path, so a folder cannot be replaced by a junction meanwhile.
+fn reveal_target(root: &Path, path: &str, folder: bool) -> Result<(PathBuf, Vec<fs::File>), Error> {
+    if folder {
+        let relative = checked(path, |_| true)?;
+        if !path
+            .split('/')
+            .all(|name| !name.starts_with('.') && windows_name(name))
+        {
+            return Err(Error::InvalidPath);
+        }
+        hold_folder(root, relative)
+    } else {
+        let target = resolve(root, path, markdown)?;
+        let held = hold_ancestry(target.parent().ok_or(Error::InvalidPath)?)?;
+        if resolve(root, path, markdown)? != target {
+            return Err(Error::OutsideFolder);
+        }
+        Ok((target, held))
+    }
+}
+
+/// The item checked by `reveal_target`, named below the folder's path as chosen, such as a drive
+/// letter: the shell refuses the canonical path of a vault mounted by WinFsp (Cryptomator).
+fn reveal_path(root: &Path, path: &str) -> PathBuf {
+    root.join(path.replace('/', "\\"))
+}
+
+pub fn reveal(app: &AppHandle, path: &str, folder: bool) -> Result<(), Error> {
+    let root = root(app)?;
+    let _held = reveal_target(&root, path, folder)?;
+    platform::reveal(&reveal_path(&root, path))
+}
+
+pub fn floating_reveal(
+    app: &AppHandle,
+    identity: &FolderIdentity,
+    path: &str,
+) -> Result<(), Error> {
+    let root = root_matching(&config(app)?, identity)?;
+    let _held = reveal_target(&root, path, false)?;
+    platform::reveal(&reveal_path(&root, path))
+}
+
 /// `path`, relative to the recognized notes folder, is an image `note-asset` would serve. Returns
 /// the folder choices counted before the check, so the caller can tell if another folder was chosen
 /// since.
@@ -5442,6 +5486,37 @@ mod tests {
         fs::write(t.0.join("outside.md"), "secret").unwrap();
         let ask = ["../outside.md", "C:/outside.md"].map(String::from);
         assert!(read_many(&notes, &ask).is_empty());
+    }
+    #[test]
+    fn revealing_a_folder_refuses_paths_outside_the_root() {
+        let t = Temp::new();
+        let root = t.0.join("notes");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(t.0.join("outside")).unwrap();
+        for path in ["../outside", "C:/outside", "/outside", "", ".", ".docdock"] {
+            assert!(reveal_target(&root, path, true).is_err(), "{path}");
+        }
+    }
+    #[test]
+    fn revealing_a_folder_refuses_a_junction_outside_the_root() {
+        let t = Temp::new();
+        let root = t.0.join("notes");
+        let outside = t.0.join("outside");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&outside).unwrap();
+        assert!(mklink(&["/J"], &root.join("alias"), &outside));
+        assert!(reveal_target(&root, "alias", true).is_err());
+    }
+    #[test]
+    fn revealing_keeps_commas_and_unicode_in_the_item_path() {
+        let t = Temp::new();
+        fs::create_dir(t.0.join("ação, work")).unwrap();
+        fs::write(t.0.join("ação, work/note, one.md"), "note").unwrap();
+        let (folder, held) = reveal_target(&t.0, "ação, work", true).unwrap();
+        assert_eq!(folder, t.0.canonicalize().unwrap().join("ação, work"));
+        drop(held);
+        let (note, _) = reveal_target(&t.0, "ação, work/note, one.md", false).unwrap();
+        assert_eq!(note, folder.join("note, one.md"));
     }
     #[test]
     fn rejects_unsafe_paths() {

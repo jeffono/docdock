@@ -1,8 +1,11 @@
 <script lang="ts" module>
 import type { NoteAction } from "../../ipc";
 
-/** A card menu item: a note action, or opening or closing the note's post-it (`float`). */
-export type NoteMenuAction = Exclude<NoteAction, "edit" | "followLink" | "copyLink"> | "float";
+/** A shared card menu item, including revealing the file and toggling its post-it (`float`). */
+export type NoteMenuAction =
+  | Exclude<NoteAction, "edit" | "followLink" | "copyLink">
+  | "float"
+  | "reveal";
 </script>
 
 <script lang="ts">
@@ -45,5 +48,7 @@ let {
 {#if missingDates}
   <button role="menuitem" tabindex="-1" disabled={datesBusy} onclick={() => onaction("addDates")}>{t("dates.add")}</button>
 {/if}
+<hr />
+<button role="menuitem" tabindex="-1" onclick={() => onaction("reveal")}>{t("menu.reveal")}</button>
 <hr />
 <button role="menuitem" tabindex="-1" disabled={blocked} onclick={() => onaction("delete")}>{t("menu.delete")}{@render key("Ctrl+Delete")}</button>

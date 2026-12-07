@@ -2812,6 +2812,12 @@ pub fn note_action(
         .map_err(Error::unexpected)
 }
 
+/// Reveals the calling post-it's note without summoning the panel.
+pub fn reveal_note(app: &AppHandle, label: &str) -> Result<(), Error> {
+    let (path, folder) = live_note(label)?;
+    crate::notes::floating_reveal(app, &folder, &path)
+}
+
 /// Whether `_pinned.md` of the folder the post-it opened on pins its note, for its card menu.
 pub fn pinned(app: &AppHandle, label: &str) -> Result<bool, Error> {
     let (kind, path, folder) = with_live(label, |live| {

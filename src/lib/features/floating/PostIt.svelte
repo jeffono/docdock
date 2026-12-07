@@ -32,6 +32,7 @@ import {
   floatOpenPage,
   floatPinned,
   floatReady,
+  floatReveal,
   floatSaveNote,
   floatSaveTask,
   floatSetCollapsed,
@@ -1164,9 +1165,10 @@ async function expand() {
   await resized;
 }
 
-/** Closing runs here, in the post-it; every other item runs in the panel, as for the card. */
+/** Closing and revealing run here; other items run in the panel, as for the card. */
 function menuAction(action: NoteMenuAction) {
   if (action === "float") dispatch({ type: "leave", after: "close" });
+  else if (action === "reveal") call(floatReveal);
   else call(() => floatNoteAction(action));
 }
 

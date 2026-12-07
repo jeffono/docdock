@@ -480,6 +480,10 @@ export const notesMoveFolder = (
  * nothing for them.
  */
 export type Removal = { undo: boolean; trash: string | null; images: number };
+/** Selects a note or folder in its parent folder in File Explorer. */
+export const notesReveal = (chosen: number, path: string, folder = false) =>
+  invoke<void>("notes_reveal", { chosen, path, folder });
+
 /**
  * Deletes a folder and everything in it at once. Its notes' pinned items are removed;
  * `pinnedNotRemoved` (with the `Removal` fields): the folder was deleted all the same.
@@ -897,6 +901,8 @@ export const floatSetCollapsed = (collapsed: boolean) =>
 /** Fits the expanded post-it to `width` by `height` CSS pixels, within its monitor. */
 export const floatFit = (width: number, height: number) =>
   invoke<void>("float_fit", { width, height });
+/** Reveals the calling post-it's note without opening the panel. */
+export const floatReveal = () => invoke<void>("float_reveal");
 /** Asks the panel to run `action` on a post-it's note, as for its card ("Open in panel": `edit`). */
 export const floatNoteAction = (action: NoteAction, href?: string) =>
   invoke<void>("float_note_action", { action, href });

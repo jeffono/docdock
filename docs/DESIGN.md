@@ -255,7 +255,9 @@ notes differ only in section and starting state.
   files, and never for `_archived` or its folders. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
   `--space-3` inset on hover, focus or selection, accent when selected. A label's menu (right click,
   Shift+F10, Menu key) has "Add dates", "Move folder" (Ctrl+M, see "Moving") and "Delete folder" (see
-  "Deleting").
+  "Deleting"). Note card menus (including post-its) and folder menus offer "Show in File Explorer"
+  near the end, separated before Delete: Explorer opens the parent with the item selected, including
+  for a folder. It remains available while a post-it edits the note.
 - **Collapsing groups:** click, Enter or Space toggles a selected folder or date label; Right expands
   and Left collapses. The triangle points right when collapsed and down when expanded, at the same
   size; collapsed labels keep it visible and show the total hidden note count muted at the right.

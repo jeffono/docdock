@@ -87,10 +87,10 @@ pub(crate) fn reject_shell_namespace(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// The shell parses ordinary paths: a canonical path's `\\?\` prefix is removed, and
-/// `\\?\UNC\server\share` becomes `\\server\share`.
+/// The shell parses ordinary paths: a canonical path's `\\?\` prefix is removed,
+/// `\\?\UNC\server\share` becomes `\\server\share`, and `/`, which it refuses, becomes `\`.
 pub(super) fn shell_path(path: &Path) -> String {
-    let path = path.to_string_lossy();
+    let path = path.to_string_lossy().replace('/', r"\");
     if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{share}")
     } else {
