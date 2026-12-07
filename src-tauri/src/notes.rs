@@ -1882,6 +1882,18 @@ fn internal_path(path: &Path) -> bool {
                 .is_some_and(|name| name.eq_ignore_ascii_case(DERIVED))
         })
 }
+/// Refuses an existing folder `dir` below `root` that really is internal, as an 8.3 short name such
+/// as `_SCRAT~1` reaches `_scratchpad` past `checked`'s look at the names alone.
+fn refuse_internal(root: &Path, dir: &Path) -> Result<(), Error> {
+    let real = dir.canonicalize()?;
+    let relative = real
+        .strip_prefix(root.canonicalize()?)
+        .map_err(|_| Error::OutsideFolder)?;
+    if internal_path(relative) {
+        return Err(Error::InvalidPath);
+    }
+    Ok(())
+}
 /// A path the UI sent, before it touches the disk: relative, with `/`, only plain names and `allowed`.
 fn checked(relative: &str, allowed: fn(&Path) -> bool) -> Result<&Path, Error> {
     let path = Path::new(relative);
@@ -2258,6 +2270,7 @@ fn recreate_note(root: &Path, relative: &str, content: &[u8]) -> Result<Saved, E
     if !parent.canonicalize()?.starts_with(&root) {
         return Err(Error::OutsideFolder);
     }
+    refuse_internal(&root, parent)?;
     if exists(&target) {
         return Ok(Saved::Conflict);
     }
@@ -2564,6 +2577,7 @@ fn relocate_file(
 fn hold_folder(root: &Path, relative: &Path) -> Result<(PathBuf, Vec<fs::File>), Error> {
     let folder = root.canonicalize()?.join(relative);
     let held = hold_ancestry(&folder).map_err(|_| Error::OutsideFolder)?;
+    refuse_internal(root, &folder)?;
     Ok((folder, held))
 }
 /// Windows compares names ignoring case.
@@ -2690,6 +2704,7 @@ fn create_folder_in(root: &Path, relative: &str) -> Result<(), Error> {
                         name: name.to_owned(),
                     });
                 }
+                refuse_internal(root, &dir)?;
             }
             Err(error) => return Err(error.into()),
         }
@@ -3414,6 +3429,7 @@ fn ensure_folders(root: &Path, relative: &Path) -> Result<Vec<fs::File>, Error> 
             Ok(metadata) if metadata.is_symlink() => return Err(Error::OutsideFolder),
             Ok(metadata) if metadata.is_dir() => {
                 held.push(platform::hold_directory(&dir).map_err(|_| Error::OutsideFolder)?);
+                refuse_internal(root, &dir)?;
                 continue;
             }
             Ok(_) => {
@@ -3794,22 +3810,32 @@ pub fn scratchpad_change(root: &Path, path: &Path) -> bool {
 /// already there, as one another computer moved and synced: that old file stays in `DERIVED`, the
 /// one in `_scratchpad/` is the draft. Run as the Scratchpad opens the folder, so an interrupted move
 /// finishes the next time; with nothing left to move, it costs one look per draft.
+/// What is at `path`, `None` only when nothing is: an error other than its absence is not an answer.
+fn present(path: &Path) -> io::Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
 fn migrate_scratchpad(root: &Path) -> Result<(), Error> {
     let root = &root.canonicalize()?;
     let derived = root.join(DERIVED);
     match fs::symlink_metadata(&derived) {
         Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
         // No `DERIVED`, or a link that is not this folder's: nothing of this folder to move.
-        _ => return Ok(()),
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        // Unreadable is not absent: a draft may be there, and an empty pad saved over it would hide it.
+        Err(error) => return Err(error.into()),
     }
-    let plain = |path: &Path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file());
-    let moves: Vec<_> = LEGACY_SCRATCHPAD_FILES
-        .iter()
-        .zip(SCRATCHPAD_FILES)
-        .filter(|(old, new)| {
-            plain(&derived.join(old)) && !exists(&root.join(SCRATCHPAD_DIR).join(new))
-        })
-        .collect();
+    let mut moves = Vec::new();
+    for (old, new) in LEGACY_SCRATCHPAD_FILES.iter().zip(SCRATCHPAD_FILES) {
+        let draft = present(&derived.join(old))?.is_some_and(|meta| meta.is_file());
+        if draft && present(&root.join(SCRATCHPAD_DIR).join(new))?.is_none() {
+            moves.push((old, new));
+        }
+    }
     if moves.is_empty() {
         return Ok(());
     }
@@ -3824,8 +3850,9 @@ fn migrate_scratchpad(root: &Path) -> Result<(), Error> {
     for (old, new) in moves {
         let (from, to) = (real_derived.join(old), real_dir.join(new));
         if let Err(error) = platform::move_new(&from, &to) {
-            // Taken meanwhile, or already moved: both files stay as they are.
-            if !exists(&to) && plain(&from) {
+            // Taken meanwhile, or already moved: both files stay as they are. Anything else, an
+            // unreadable target included, is reported so the pad never opens empty over the draft.
+            if present(&to)?.is_none() {
                 return Err(error.into());
             }
         }
@@ -6290,12 +6317,9 @@ mod tests {
         }
         assert!(t.0.is_dir());
     }
-    #[test]
-    fn deleting_a_folder_refuses_short_name_aliases() {
+    /// `target`'s 8.3 alias, `None` on a volume without short names.
+    fn short_alias(target: &Path) -> Option<String> {
         use std::os::windows::process::CommandExt;
-        let t = Temp::new();
-        let target = t.0.join("Long folder name for alias");
-        fs::create_dir(&target).unwrap();
         let output = std::process::Command::new("cmd")
             .args(["/D", "/C"])
             .raw_arg(format!(
@@ -6306,10 +6330,23 @@ mod tests {
             .unwrap();
         assert!(output.status.success());
         let alias = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if alias == "Long folder name for alias" {
+        if target
+            .file_name()
+            .is_some_and(|name| name == alias.as_str())
+        {
             eprintln!("8.3 alias unavailable on this volume; verify alias refusal manually");
-            return;
+            return None;
         }
+        Some(alias)
+    }
+    #[test]
+    fn deleting_a_folder_refuses_short_name_aliases() {
+        let t = Temp::new();
+        let target = t.0.join("Long folder name for alias");
+        fs::create_dir(&target).unwrap();
+        let Some(alias) = short_alias(&target) else {
+            return;
+        };
         assert!(
             t.0.join(&alias).is_dir(),
             "expected an existing short alias: {alias}"
@@ -8906,6 +8943,21 @@ otes",
             fs::read_to_string(t.0.join(DERIVED).join("scratchpad.md")).unwrap(),
             "old"
         );
+    }
+    // Catches a note or folder written into `_scratchpad` through its 8.3 alias, where the list never
+    // shows it.
+    #[test]
+    fn the_scratchpad_folder_is_not_reached_through_its_short_name() {
+        let t = Temp::new();
+        let dir = t.0.join(SCRATCHPAD_DIR);
+        fs::create_dir(&dir).unwrap();
+        let Some(alias) = short_alias(&dir) else {
+            return;
+        };
+        assert!(create_folder_in(&t.0, &format!("{alias}/x")).is_err());
+        assert!(recreate_note(&t.0, &format!("{alias}/a.md"), b"a").is_err());
+        assert!(hold_folder(&t.0, Path::new(&alias)).is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     }
     // Catches a migration interrupted after some drafts never finishing.
     #[test]
