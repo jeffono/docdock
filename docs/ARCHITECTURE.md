@@ -250,7 +250,11 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   through `float_save_note` ([0014](decisions/0014-app-windows.md)).
   For "Open in panel", note links and the items of its card menu (`features/notes/NoteMenu.svelte`,
   shared with the panel's card), `float_note_action` asks the dock thread for `Request::Note`.
-  It summons the panel as the shortcut does, except for Pin, Unpin and Copy link, and emits
+  "Show in File Explorer" instead uses `float_reveal`, which binds the calling post-it to its
+  note and folder identity. The panel uses `notes_reveal`; both validate relative paths through
+  `notes`, hold ancestors and dispatch `platform::reveal` off the UI thread. The shell selects the
+  item in its parent through PIDLs (`SHOpenFolderAndSelectItems`), preserving commas and Unicode.
+  Other actions summon the panel as the shortcut does, except for Pin, Unpin and Copy link, and emit
   `panel-note` to `main` with the post-it's epoch. The panel drops the request when
   `floating_edit_current` detects a folder change. Card actions use the card's own handlers,
   which check again that no post-it edits the note. Note link actions carry the destination relative

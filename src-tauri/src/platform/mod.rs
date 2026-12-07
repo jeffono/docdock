@@ -15,6 +15,7 @@ mod memory;
 pub mod permission;
 pub mod power;
 mod recycle;
+mod reveal;
 mod source;
 pub mod spell;
 pub mod taskbar;
@@ -32,6 +33,7 @@ pub use self::files::{
 pub use self::guard::guard;
 pub use self::memory::set_memory_low;
 pub use self::recycle::{recyclable, recycle, shell_addresses};
+pub use self::reveal::reveal;
 pub use self::source::{SourceWindow, clipboard_owner, window as source_window};
 pub use self::windows::{
     Activation, Monitor, OverlayWindow, PanelWindow, Point, Rect, Sizing, SizingEdge, activate,

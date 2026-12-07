@@ -505,6 +505,13 @@ pub fn notes_move_folder(
     let _issued = crate::notes::issued(chosen)?;
     crate::notes::folder_move::move_folder(&app, &from, &to, undo.as_deref())
 }
+/// Selects an item in its parent folder in File Explorer, off the UI thread.
+#[tauri::command(async)]
+pub fn notes_reveal(app: AppHandle, chosen: u64, path: String, folder: bool) -> Result<(), Error> {
+    let _issued = crate::notes::issued(chosen)?;
+    crate::notes::reveal(&app, &path, folder)
+}
+
 /// Deletes a folder and everything in it at once, as `notes_delete` does a note.
 #[tauri::command(async)]
 pub fn notes_delete_folder(
@@ -1127,6 +1134,12 @@ pub fn float_note_action(
 ) -> Result<(), Error> {
     crate::floating::note_action(window.label(), action, href, &requests)
 }
+/// Reveals only the note bound to the calling post-it.
+#[tauri::command(async)]
+pub fn float_reveal(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), Error> {
+    crate::floating::reveal_note(&app, window.label())
+}
+
 /// Whether the post-it's note is pinned, for its card menu.
 #[tauri::command(async)]
 pub fn float_pinned(app: AppHandle, window: tauri::WebviewWindow) -> Result<bool, Error> {
