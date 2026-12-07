@@ -561,15 +561,20 @@ export function pageHost(url: string): string {
   }
 }
 
-/** Only note-bearing folders and completely empty ones get labels. */
+/**
+ * Only note-bearing folders and completely empty ones get labels. An `attachments` folder, at any
+ * depth, holds what notes embed (the cleanup's rule in `docs/ARCHITECTURE.md`): it gets one only for
+ * notes put there, so it never appears and then disappears as its first image is pasted.
+ */
 export function folderLabels(
   notes: { path: string }[],
   folders: { path: string; empty: boolean }[],
 ): string[] {
+  const attachments = (path: string) => path.split("/").at(-1)?.toLowerCase() === "attachments";
   return folders
     .filter(
       (folder) =>
-        folder.empty ||
+        (folder.empty && !attachments(folder.path)) ||
         notes.some((note) =>
           note.path.toLowerCase().startsWith([folder.path.toLowerCase(), ""].join("/")),
         ),

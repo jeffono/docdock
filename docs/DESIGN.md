@@ -252,7 +252,7 @@ notes differ only in section and starting state.
   label's font size. A `--space-3` vertical gap precedes each top-level folder only, so subfolders
   stay visually attached to their parent. Labels appear for folders with
   notes at any depth (pinned included) or completely empty ones, not for folders holding only other
-  files, and never for `_archived` or its folders. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
+  files, never for an empty `attachments` folder, and never for `_archived` or its folders. Arrows select labels too, with a spoken path; selectable labels gain a triangle and a
   `--space-3` inset on hover, focus or selection, accent when selected. A label's menu (right click,
   Shift+F10, Menu key) has "Add dates", "Move folder" (Ctrl+M, see "Moving") and "Delete folder" (see
   "Deleting").

@@ -412,6 +412,19 @@ it("folder rows keep empty folders and folders whose notes are all pinned access
   ).toEqual(["folder:parent", "folder:parent/empty"]);
 });
 
+// Catches an empty attachments folder listed as if the user made it, then gone with its first image.
+it("folder labels exclude empty attachments folders at any depth", () => {
+  expect(
+    folderLabels(
+      [],
+      [
+        { path: "Attachments", empty: true },
+        { path: "sub", empty: false },
+        { path: "sub/attachments", empty: true },
+      ],
+    ),
+  ).toEqual([]);
+});
 it("folder labels exclude attachments but keep note ancestors and empty folders", () => {
   expect(
     folderLabels(
