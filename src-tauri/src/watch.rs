@@ -592,7 +592,11 @@ mod tests {
             }
             Ok(event)
         };
-        for pad in ["_scratchpad/1.md", "_Scratchpad/5.MD", "_scratchpad"] {
+        for pad in [
+            "_scratchpad/scratchpad_01.md",
+            "_Scratchpad/scratchpad_05.MD",
+            "_scratchpad",
+        ] {
             let scratch = make(&[pad]);
             assert!(scratchpad_matters(root, &scratch), "{pad}");
             assert!(!matters(root, &scratch), "{pad}");
@@ -603,7 +607,7 @@ mod tests {
         assert!(scratchpad_matters(root, &legacy));
         assert!(!matters(root, &legacy));
 
-        let temp = make(&["_scratchpad/1.md.1-0.docdock-tmp"]);
+        let temp = make(&["_scratchpad/scratchpad_01.md.1-0.docdock-tmp"]);
         assert!(!scratchpad_matters(root, &temp));
         assert!(!matters(root, &temp));
 
@@ -617,7 +621,7 @@ mod tests {
         let root = Path::new(r"C:\notes");
         let access = Ok(
             notify::Event::new(EventKind::Access(notify::event::AccessKind::Read))
-                .add_path(root.join("_scratchpad/1.md"))
+                .add_path(root.join("_scratchpad/scratchpad_01.md"))
                 .add_path(root.join("note.md")),
         );
         assert!(!matters(root, &access));

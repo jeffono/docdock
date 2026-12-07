@@ -3750,7 +3750,13 @@ fn remap_collapsed_folders(keys: &mut BTreeSet<String>, from: &str, to: Option<&
 
 /// In `SCRATCHPAD_DIR`: five fixed drafts inside the notes folder, kept out of the note listing
 /// while sharing vault encryption, atomic saves and conflict checks (`0009`, `0024`).
-const SCRATCHPAD_FILES: [&str; 5] = ["1.md", "2.md", "3.md", "4.md", "5.md"];
+const SCRATCHPAD_FILES: [&str; 5] = [
+    "scratchpad_01.md",
+    "scratchpad_02.md",
+    "scratchpad_03.md",
+    "scratchpad_04.md",
+    "scratchpad_05.md",
+];
 /// Where versions before decision 0024 kept the same drafts, in `DERIVED`.
 const LEGACY_SCRATCHPAD_FILES: [&str; 5] = [
     "scratchpad.md",
@@ -8713,7 +8719,10 @@ otes",
     #[test]
     fn scratchpad_indices_map_to_only_the_five_fixed_files() {
         for pad in 1..=5 {
-            assert_eq!(scratchpad_file(pad).unwrap(), format!("{pad}.md"));
+            assert_eq!(
+                scratchpad_file(pad).unwrap(),
+                format!("scratchpad_0{pad}.md")
+            );
         }
         for pad in [0, 6, u8::MAX] {
             assert_eq!(scratchpad_file(pad), Err(Error::InvalidPath));
@@ -8775,7 +8784,7 @@ otes",
     fn unreadable_scratchpad_counts_as_content_without_hiding_other_pads() {
         let t = Temp::new();
         scratchpad_save_in(&t.0, 1, "current draft", "").unwrap();
-        fs::write(t.0.join(SCRATCHPAD_DIR).join("2.md"), [0xff]).unwrap();
+        fs::write(t.0.join(SCRATCHPAD_DIR).join("scratchpad_02.md"), [0xff]).unwrap();
         assert_eq!(
             scratchpad_contents_at(&t.0),
             [true, true, false, false, false]
@@ -8807,7 +8816,7 @@ otes",
             panic!("expected initial scratchpad save");
         };
         assert_eq!(
-            fs::read_to_string(t.0.join(SCRATCHPAD_DIR).join("1.md")).unwrap(),
+            fs::read_to_string(t.0.join(SCRATCHPAD_DIR).join("scratchpad_01.md")).unwrap(),
             first
         );
         let opened = scratchpad_open_at(&t.0, 1).unwrap();
@@ -8828,7 +8837,7 @@ otes",
         };
         assert_ne!(v1, v2);
         assert_eq!(
-            fs::read_to_string(t.0.join(SCRATCHPAD_DIR).join("1.md")).unwrap(),
+            fs::read_to_string(t.0.join(SCRATCHPAD_DIR).join("scratchpad_01.md")).unwrap(),
             "updated\r\n"
         );
         // Clearing saves an empty file rather than deleting, keeping a valid non-empty version.
@@ -8847,7 +8856,7 @@ otes",
         let Saved::Saved { version: v1 } = scratchpad_save_in(&t.0, 1, "one", "").unwrap() else {
             panic!("expected initial save");
         };
-        let path = t.0.join(SCRATCHPAD_DIR).join("1.md");
+        let path = t.0.join(SCRATCHPAD_DIR).join("scratchpad_01.md");
         fs::write(&path, "external").unwrap();
         assert_eq!(
             scratchpad_save_in(&t.0, 1, "mine", &v1).unwrap(),
@@ -8863,7 +8872,7 @@ otes",
         let Saved::Saved { version } = scratchpad_save_in(&t.0, 2, "two", "").unwrap() else {
             panic!("expected initial save");
         };
-        let path = t.0.join(SCRATCHPAD_DIR).join("2.md");
+        let path = t.0.join(SCRATCHPAD_DIR).join("scratchpad_02.md");
         fs::write(&path, "external").unwrap();
         assert_eq!(
             scratchpad_save_in(&t.0, 2, "mine", &version).unwrap(),
@@ -8878,7 +8887,7 @@ otes",
         let t = Temp::new();
         let dir = t.0.join(SCRATCHPAD_DIR);
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("1.md");
+        let path = dir.join("scratchpad_01.md");
         fs::write(&path, "created outside").unwrap();
         assert_eq!(
             scratchpad_save_in(&t.0, 1, "mine", "").unwrap(),
@@ -8936,7 +8945,7 @@ otes",
         fs::create_dir(t.0.join(DERIVED)).unwrap();
         fs::create_dir(t.0.join(SCRATCHPAD_DIR)).unwrap();
         fs::write(t.0.join(DERIVED).join("scratchpad.md"), "old").unwrap();
-        fs::write(t.0.join(SCRATCHPAD_DIR).join("1.md"), "new").unwrap();
+        fs::write(t.0.join(SCRATCHPAD_DIR).join("scratchpad_01.md"), "new").unwrap();
         migrate_scratchpad(&t.0).unwrap();
         assert_eq!(scratchpad_open_at(&t.0, 1).unwrap().text, "new");
         assert_eq!(
@@ -8966,7 +8975,7 @@ otes",
         fs::create_dir(t.0.join(DERIVED)).unwrap();
         fs::create_dir(t.0.join(SCRATCHPAD_DIR)).unwrap();
         // Pad 1 already moved; pad 2 not yet.
-        fs::write(t.0.join(SCRATCHPAD_DIR).join("1.md"), "one").unwrap();
+        fs::write(t.0.join(SCRATCHPAD_DIR).join("scratchpad_01.md"), "one").unwrap();
         fs::write(t.0.join(DERIVED).join("scratchpad-2.md"), "two").unwrap();
         migrate_scratchpad(&t.0).unwrap();
         assert_eq!(scratchpad_open_at(&t.0, 1).unwrap().text, "one");
@@ -8979,7 +8988,13 @@ otes",
         let t = Temp::new();
         scratchpad_save_in(&t.0, 1, "draft", "").unwrap();
         fs::create_dir_all(t.0.join("sub").join(SCRATCHPAD_DIR)).unwrap();
-        fs::write(t.0.join("sub").join(SCRATCHPAD_DIR).join("1.md"), "note").unwrap();
+        fs::write(
+            t.0.join("sub")
+                .join(SCRATCHPAD_DIR)
+                .join("scratchpad_01.md"),
+            "note",
+        )
+        .unwrap();
         fs::write(t.0.join("a.md"), "").unwrap();
         let paths: Vec<_> = list(&t.0)
             .unwrap()
@@ -8987,19 +9002,23 @@ otes",
             .into_iter()
             .map(|n| n.path)
             .collect();
-        assert_eq!(paths, ["a.md", "sub/_scratchpad/1.md"]);
+        assert_eq!(paths, ["a.md", "sub/_scratchpad/scratchpad_01.md"]);
         assert_eq!(folders_in(&t.0).unwrap(), ["sub", "sub/_scratchpad"]);
-        for path in ["_scratchpad/1.md", "_Scratchpad/1.md", "_scratchpad/new.md"] {
+        for path in [
+            "_scratchpad/scratchpad_01.md",
+            "_Scratchpad/scratchpad_01.md",
+            "_scratchpad/new.md",
+        ] {
             assert_eq!(checked(path, markdown).err(), Some(Error::InvalidPath));
         }
-        assert!(checked("sub/_scratchpad/1.md", markdown).is_ok());
+        assert!(checked("sub/_scratchpad/scratchpad_01.md", markdown).is_ok());
         assert_eq!(
             create_folder_in(&t.0, "_SCRATCHPAD"),
             Err(Error::InvalidFolderName)
         );
         let shown = |p: &str| shown_change(&t.0, &t.0.join(p));
-        assert!(!shown("_scratchpad") && !shown("_scratchpad/1.md"));
-        assert!(shown("sub/_scratchpad/1.md"));
+        assert!(!shown("_scratchpad") && !shown("_scratchpad/scratchpad_01.md"));
+        assert!(shown("sub/_scratchpad/scratchpad_01.md"));
     }
     // Catches an image only a Scratchpad draft shows being cleaned up as unused.
     #[test]
@@ -9018,7 +9037,7 @@ otes",
 otes",
         );
         let change = |path: &str| scratchpad_change(root, &root.join(path));
-        assert!(change("_scratchpad") && change("_SCRATCHPAD/1.MD"));
+        assert!(change("_scratchpad") && change("_SCRATCHPAD/SCRATCHPAD_01.MD"));
         for file in SCRATCHPAD_FILES {
             assert!(change(&format!("_scratchpad/{file}")), "{file}");
         }
@@ -9027,16 +9046,16 @@ otes",
             assert!(change(&format!(".docdock/{file}")), "{file}");
         }
         for path in [
-            "_scratchpad/0.md",
-            "_scratchpad/6.md",
-            "_scratchpad/2.md.1-0.docdock-tmp",
-            "_scratchpad/sub/1.md",
-            "sub/_scratchpad/1.md",
-            ".docdock/1.md",
+            "_scratchpad/scratchpad_00.md",
+            "_scratchpad/scratchpad_06.md",
+            "_scratchpad/scratchpad_02.md.1-0.docdock-tmp",
+            "_scratchpad/sub/scratchpad_01.md",
+            "sub/_scratchpad/scratchpad_01.md",
+            ".docdock/scratchpad_01.md",
             ".docdock/scratchpad-1.md",
             ".docdock/floating.json",
             ".docdock",
-            "1.md",
+            "scratchpad_01.md",
             "scratchpad.md",
         ] {
             assert!(!change(path), "{path}");
@@ -9127,11 +9146,14 @@ otes",
         let outside = t.0.join("outside");
         fs::create_dir_all(&notes).unwrap();
         fs::create_dir_all(&outside).unwrap();
-        fs::write(outside.join("1.md"), "secret").unwrap();
+        fs::write(outside.join("scratchpad_01.md"), "secret").unwrap();
         assert!(mklink(&["/J"], &notes.join(SCRATCHPAD_DIR), &outside));
         assert!(scratchpad_open_at(&notes, 1).is_err());
         assert!(scratchpad_save_in(&notes, 1, "mine", "").is_err());
-        assert_eq!(fs::read_to_string(outside.join("1.md")).unwrap(), "secret");
+        assert_eq!(
+            fs::read_to_string(outside.join("scratchpad_01.md")).unwrap(),
+            "secret"
+        );
     }
 
     // Catches an unreadable name dropping a space with its vault file, and an unreadable marker id
@@ -9238,8 +9260,8 @@ otes",
         let primary = space_root(&settings, Which::Primary).unwrap();
         assert_eq!(primary.path, a);
         scratchpad_save_in(&primary.real().unwrap(), 1, "draft", "").unwrap();
-        assert!(exists(&a.join(SCRATCHPAD_DIR).join("1.md")));
-        assert!(!exists(&b.join(SCRATCHPAD_DIR).join("1.md")));
+        assert!(exists(&a.join(SCRATCHPAD_DIR).join("scratchpad_01.md")));
+        assert!(!exists(&b.join(SCRATCHPAD_DIR).join("scratchpad_01.md")));
     }
     // Catches a save of the text read from the primary space before a change landing in the new
     // primary's file, which it could create with the old space's text.

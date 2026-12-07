@@ -532,7 +532,8 @@ actions use a fresh dry-run count before confirmation, then display the write re
   for both editors. A floating edit receives the preference in its lease grant, without extending
   its IPC permissions. A blur flush cannot complete a later guarded leave.
 - **Scratchpad** (`features/scratchpad/Scratchpad.svelte`): five fixed pads inside the primary
-  space's folder, `_scratchpad/1.md`…`5.md` ([0024](decisions/0024-scratchpad-folder.md)).
+  space's folder, `_scratchpad/scratchpad_01.md`…`scratchpad_05.md`
+  ([0024](decisions/0024-scratchpad-folder.md)).
   `SCRATCHPAD_DIR` at the root is left out by name wherever hidden folders are: `walk` (listing,
   folders, leftovers, so search and cross-space search), `internal_path` (every note command),
   `create_folder_in` and `shown_change`; the attachment scan (`scan_notes`) reads the pads.
