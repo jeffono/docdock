@@ -44,3 +44,15 @@ pub fn reveal(path: &Path) -> Result<(), Error> {
     .map_err(|_| Error::unexpected("revealing in File Explorer panicked"))?
     .map_err(Error::from)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // Catches "Parameter is incorrect" (0x80070057) for a folder below another: its path is joined
+    // with `/`, which the shell's parser refuses.
+    #[test]
+    fn the_shell_parses_a_path_joined_with_forward_slashes() {
+        let path = Path::new(r"\\?\C:\Windows").join("System32/drivers");
+        assert!(in_apartment(|| parse(&path).map(|_| ())).is_ok());
+    }
+}
