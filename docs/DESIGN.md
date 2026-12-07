@@ -870,6 +870,11 @@ writing history to disk.
   keyboard focus), using the note list's transform and opacity transitions. While collapsed, the
   right-pointing chevron stays visible for expanding the note. Double-clicking the bar background also collapses or expands it. A collapsed post-it
   shows only the bar and resizes horizontally.
+  Expanded reading reserves a bottom status bar on the note's own background, without a separator.
+  Its counters appear while the pointer is anywhere over the post-it: characters, reading time and
+  images, with words and speaking time added while hovering the counters themselves. A section
+  post-it counts that section, including its heading and subsections; if the section is missing,
+  it counts the whole note. Collapsing or editing hides the status bar.
   The opacity button opens a slider below the bar, expanding a collapsed note to make room. The
   slider goes from 15% to 100% in 5% steps. Pressing Esc, pressing outside the slider and its
   button, or moving the pointer off the window dismisses it. The wheel over the controls and
