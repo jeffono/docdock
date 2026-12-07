@@ -3449,6 +3449,8 @@ fn ensure_folders(root: &Path, relative: &Path) -> Result<Vec<fs::File>, Error> 
             Err(error) => return Err(error.into()),
         }
         held.push(platform::hold_directory(&dir).map_err(|_| Error::OutsideFolder)?);
+        // Created meanwhile by another, the name may be an 8.3 alias of `_scratchpad`.
+        refuse_internal(root, &dir)?;
     }
     Ok(held)
 }
@@ -5273,10 +5275,26 @@ fn reveal_path(root: &Path, path: &str) -> PathBuf {
     root.join(path.replace('/', "\\"))
 }
 
+/// `reveal_path` once it reaches, with the validated item held, the very item `reveal_target`
+/// checked: a link on the chosen path swapped before this is refused. One swapped after, while the
+/// shell parses the path, is the gap writes by path accept too ("Folder and its availability"); a
+/// reveal only shows a folder.
+fn reveal_checked(
+    root: &Path,
+    path: &str,
+    folder: bool,
+) -> Result<(PathBuf, Vec<fs::File>), Error> {
+    let (target, held) = reveal_target(root, path, folder)?;
+    let shown = reveal_path(root, path);
+    if shown.canonicalize()? != target.canonicalize()? {
+        return Err(Error::OutsideFolder);
+    }
+    Ok((shown, held))
+}
+
 pub fn reveal(app: &AppHandle, path: &str, folder: bool) -> Result<(), Error> {
-    let root = root(app)?;
-    let _held = reveal_target(&root, path, folder)?;
-    platform::reveal(&reveal_path(&root, path))
+    let (shown, _held) = reveal_checked(&root(app)?, path, folder)?;
+    platform::reveal(&shown)
 }
 
 pub fn floating_reveal(
@@ -5285,8 +5303,8 @@ pub fn floating_reveal(
     path: &str,
 ) -> Result<(), Error> {
     let root = root_matching(&config(app)?, identity)?;
-    let _held = reveal_target(&root, path, false)?;
-    platform::reveal(&reveal_path(&root, path))
+    let (shown, _held) = reveal_checked(&root, path, false)?;
+    platform::reveal(&shown)
 }
 
 /// `path`, relative to the recognized notes folder, is an image `note-asset` would serve. Returns
