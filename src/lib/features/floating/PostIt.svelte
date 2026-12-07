@@ -46,6 +46,7 @@ import Menu from "../../ui/Menu.svelte";
 import Notice from "../../ui/Notice.svelte";
 import { isArchived } from "../notes/archive";
 import { type Autosave, type AutosaveState, createAutosave } from "../notes/autosave";
+import { type Counts, countNote } from "../notes/count";
 import type { EditorLink } from "../notes/editor-links";
 import { focusOn, openTo, reveal, toggle } from "../notes/folds";
 import { DateSession } from "../notes/frontmatter-dates";
@@ -60,6 +61,7 @@ import {
 import type MarkdownEditor from "../notes/MarkdownEditor.svelte";
 import { repairTags, taskMarkerOffset } from "../notes/markdown";
 import NoteMenu, { type NoteMenuAction } from "../notes/NoteMenu.svelte";
+import NoteStats from "../notes/NoteStats.svelte";
 import {
   currentHeading,
   foldClick,
@@ -121,6 +123,7 @@ let accordion = false;
 /** The section the reader is in, and whether the note overflows: the rail shows then. */
 let currentSection = $state<string>();
 let overflows = $state(false);
+let stats = $state<Counts | null>(null);
 /** The editor shows: being edited, saving on the way out, in a conflict or parked (hidden). */
 const editing = $derived(edit.mode !== "read" && edit.mode !== "entering");
 // While editing the window is active: its controls and save state stay in sight.
@@ -559,6 +562,10 @@ async function read() {
   if (current !== reads || showing !== section) return;
   const normalized = normalize(note.text);
   noteSections = sections(normalized);
+  const countedSection = noteSections.find((s) => s.key === showing);
+  stats = countNote(
+    countedSection ? normalized.slice(countedSection.from, countedSection.to) : note.text,
+  );
   if (showing && !noteSections.some((s) => s.key === showing)) {
     // Renamed or deleted: the whole note, with its own folds once Rust forgets the section.
     sectionNotice = t("section.gone");
@@ -1307,6 +1314,13 @@ onMount(() => {
     {#if overflows && !collapsed && !editing && !gone}
       <SectionRail sections={noteSections} current={currentSection} onjump={jump} />
     {/if}
+    {#if !collapsed && !editing}
+      <div class="status-bar">
+        <div class="status-content" class:shown={hovered && !gone}>
+          {#if stats}<NoteStats total={stats} full={false} />{/if}
+        </div>
+      </div>
+    {/if}
     {#if Editor && opened !== null && editing}
       <div class="edit" hidden={collapsed}>
         {#if edit.mode === "parked"}
@@ -1451,11 +1465,13 @@ onMount(() => {
     inset: 0;
   }
 
-  /* The scroller stays inset from both the title bar and the sheet's bottom edge. */
+  /* The scroller leaves room for the title and the always-reserved reading status bar. */
   .sheet {
     position: absolute;
     inset: var(--pad);
     overflow: hidden;
+    display: flex;
+    flex-direction: column;
     --rail-top: calc(var(--title-height) + var(--space-2));
     padding: calc(var(--title-height) + var(--space-2) - 1px) 0 var(--space-2);
     border: 1px solid var(--color-line);
@@ -1477,7 +1493,8 @@ onMount(() => {
   }
 
   .scroller {
-    height: 100%;
+    flex: 1;
+    min-height: 0;
     overflow: auto;
     /* Wider on the left: a heading's fold chevron sits there. */
     padding: 0 var(--space-3) 0 calc(var(--space-4) + var(--space-3));
@@ -1486,6 +1503,19 @@ onMount(() => {
   /* Room for the navigation rail at the right edge. */
   .scroller.railed {
     padding-right: calc(var(--space-4) + var(--space-3));
+  }
+
+  .status-bar {
+    flex: 0 0 var(--size-bar);
+    overflow: auto;
+  }
+
+  .status-content {
+    visibility: hidden;
+  }
+
+  .status-content.shown {
+    visibility: visible;
   }
 
   .scroller[hidden],
