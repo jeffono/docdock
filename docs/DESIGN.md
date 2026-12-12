@@ -887,7 +887,8 @@ writing history to disk.
   edges and corners resize it freely, keeping each side of the sheet at least 96 logical px. A
   double click in the note body, or the pencil, edits the note in place, starting as in the panel
   where it was double-clicked (the pencil starts at the top): the window takes focus and the editor
-  (live formatting, without spelling or note statistics) replaces the rendered note; a note edited
+  (live formatting, without spelling or note statistics, pasting and dropping images as the panel
+  editor does) replaces the rendered note; a note edited
   elsewhere moves here once saved there, and a refusal shows "This note can't be edited right
   now." briefly. While editing, a filled accent pencil and Close stay visible without hover, with a
   quiet "Saving…" / "Saved" before them; the remaining controls appear on title-bar hover and

@@ -866,6 +866,9 @@ export const floatBeginEdit = () => invoke<FloatGranted | null>("float_begin_edi
  */
 export const floatSaveNote = (content: string, base: string, lease: number, recreate = false) =>
   invoke<SaveResult>("float_save_note", { content, base, lease, recreate });
+/** Puts a pasted image beside the note the post-it edits under `lease`; answers its link. */
+export const floatPasteImage = (lease: number, bytes: Uint8Array) =>
+  invoke<string>("float_paste_image", bytes, { headers: { "x-lease": String(lease) } });
 /** A byte offset in the displayed version; Rust changes only its task marker. */
 export const floatSaveTask = (path: string, base: string, offset: number) =>
   invoke<SaveResult>("float_save_task", { path, base, offset });

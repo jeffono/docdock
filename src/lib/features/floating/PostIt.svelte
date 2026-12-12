@@ -30,6 +30,7 @@ import {
   floatNoteImage,
   floatOpenExternal,
   floatOpenPage,
+  floatPasteImage,
   floatPinned,
   floatReady,
   floatReveal,
@@ -397,7 +398,18 @@ function setupAutosave(base: string) {
   });
 }
 
+/** Files dropped outside the editor, which takes its own first, go nowhere: the window takes
+ * drops only for the editor (`main_window::Drops`), and a drop would otherwise navigate. */
+function refuseDrop(event: DragEvent) {
+  // Text dragged within the editor stays CodeMirror's.
+  if (event.defaultPrevented || !event.dataTransfer?.types.includes("Files")) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "none";
+}
+
 async function flush() {
+  // Images being written would land after the save, or move under a reload.
+  await editorCore?.pasting();
   const current = saving;
   const leaving = edit.mode === "leaving";
   if (leaving) editorCore?.setReadOnly(true);
@@ -438,6 +450,7 @@ function unmount() {
  * clean. Only if the editor is still the one asked for, in the same mode.
  */
 async function reload(force: boolean) {
+  await editorCore?.pasting();
   const at = edits;
   const current = saving;
   const mode = force ? "conflict" : "editing";
@@ -1287,6 +1300,7 @@ onMount(() => {
 });
 </script>
 
+<svelte:document ondragover={refuseDrop} ondrop={refuseDrop} />
 <svelte:window onresize={measureRail} onkeydowncapture={zoomKeys} onkeydown={keydown} onpointerup={pointerup} onpointercancel={pointerup} onfocus={focusReadingTask} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
 
 <div
@@ -1368,6 +1382,13 @@ onMount(() => {
               accordion: () => accordion,
             }}
             copy={floatClipboardWrite}
+            images={{
+              attach: (bytes) => floatPasteImage(lease, bytes),
+              ready: () => edit.mode === "editing",
+              onerror: (cause) => {
+                saveError = errorText(cause);
+              },
+            }}
             onlink={openLink}
             onlinkmenu={editorLinkMenu}
             onleave={() => dispatch({ type: "leave", after: "read" })}

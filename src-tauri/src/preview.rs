@@ -610,7 +610,8 @@ fn ensure_window(app: &AppHandle, requests: &Sender<Request>) -> Result<(), Erro
         .visible(false)
         .focused(false)
         .resizable(false);
-    let window = crate::main_window::secondary_window(app, builder)?;
+    let window =
+        crate::main_window::secondary_window(app, builder, crate::main_window::Drops::Refused)?;
     let attached = window.hwnd().map_err(Error::unexpected).and_then(|hwnd| {
         requests
             .send(Request::AttachPreview(hwnd.0 as isize))

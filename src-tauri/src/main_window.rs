@@ -77,15 +77,27 @@ pub fn app_window(
     Ok(window)
 }
 
-/// A secondary app window: hardened as `main`, and taking no dropped files at all. `main` keeps
-/// WebView2's own drops, for images dropped into the editor. Call it off the main thread.
+/// Whether a secondary window takes WebView2's own drops from other apps, as `main` does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Drops {
+    /// Its editor takes dropped images: a post-it.
+    Editor,
+    Refused,
+}
+
+/// A secondary app window: hardened as `main`, and taking no dropped files at all unless its
+/// editor takes images (`Drops::Editor`), as `main` keeps them for its own. Call it off the main
+/// thread.
 pub fn secondary_window(
     app: &AppHandle,
     builder: WebviewWindowBuilder<'_, Wry, AppHandle>,
+    drops: Drops,
 ) -> Result<WebviewWindow, Error> {
     let window = app_window(app, builder)?;
-    let blocked = edge::block_external_drops(&window);
-    destroy_on_error(&window, blocked)?;
+    if drops == Drops::Refused {
+        let blocked = edge::block_external_drops(&window);
+        destroy_on_error(&window, blocked)?;
+    }
     Ok(window)
 }
 

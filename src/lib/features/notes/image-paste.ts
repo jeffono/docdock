@@ -1,3 +1,5 @@
+import { EditorSelection } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { noteParser } from "./markdown";
 
 function imageAtEdge(line: string, side: -1 | 1): boolean {
@@ -20,4 +22,40 @@ export function imageInsertion(before: string, after: string, attachments: reado
   const images = attachments.map((path) => `![](${path})`).join("\n");
   const inserted = prefix + images;
   return { insert: inserted + suffix, cursorOffset: inserted.length };
+}
+
+/** The image a paste carries, or nothing: CodeMirror pastes text, even beside an image. */
+export function pastedImage(data: DataTransfer | null): File | null {
+  if (!data || data.types.includes("text/plain")) return null;
+  return (
+    Array.from(data.items)
+      .find((item) => item.kind === "file")
+      ?.getAsFile() ?? null
+  );
+}
+
+/** The images among dropped files, by type or, without one, by extension. */
+export function droppedImages(files: FileList): File[] {
+  return Array.from(files).filter(
+    (file) =>
+      file.type.startsWith("image/") || (!file.type && /\.(gif|jpe?g|png|webp)$/i.test(file.name)),
+  );
+}
+
+/** Inserts links to `attachments` at `selection`, the one the paste or drop happened at. */
+export function insertAttachments(
+  editor: EditorView,
+  selection: EditorSelection,
+  attachments: readonly string[],
+) {
+  editor.dispatch({ selection });
+  const { state } = editor;
+  editor.dispatch(
+    state.changeByRange(({ from, to }) => {
+      const before = state.sliceDoc(state.doc.lineAt(from).from, from);
+      const after = state.sliceDoc(to, state.doc.lineAt(to).to);
+      const { insert, cursorOffset } = imageInsertion(before, after, attachments);
+      return { changes: { from, to, insert }, range: EditorSelection.cursor(from + cursorOffset) };
+    }),
+  );
 }

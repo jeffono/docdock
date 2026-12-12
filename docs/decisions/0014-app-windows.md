@@ -18,8 +18,9 @@ as `main`'s `notes-changed` with note paths, and `allow-unlisten` removes other 
   (`on_new_window(Deny)`), no Tauri file-drop
   handler, excluded from capture while still hidden, and Edge's keys and menu items filtered
   (`edge::filter`, `Owner::Ui`). Secondary windows (`main_window::secondary_window`) also refuse
-  every external drop through WebView2 (`SetAllowExternalDrop(false)`); `main` keeps WebView2's
-  drops for images dropped into the editor. A window whose setup fails after it was built is
+  every external drop through WebView2 (`SetAllowExternalDrop(false)`), except post-its
+  (`Drops::Editor`): like `main`, they keep WebView2's drops for images dropped into the editor,
+  and their page refuses files dropped anywhere else. Navigation stays limited to the UI origin. A window whose setup fails after it was built is
   destroyed, never reused half-hardened. The theme comes from settings; Rust's theme changes reach
   every window.
 - **Command barrier by label** (`by_window` in `lib.rs`): `main` reaches `main`'s command list. A
@@ -33,10 +34,11 @@ as `main`'s `notes-changed` with note paths, and `allow-unlisten` removes other 
   label, never by an argument, and only while the registry holds it, so the preview reaches none of
   them and a floating window reaches no other.
 - **Post-it commands:** `float_set_collapsed`, `float_begin_edit`, `float_end_edit`,
-  `float_save_note`, `float_finished` and `float_clipboard_write` apply only to the calling
-  post-it. Save requires an active edit; clipboard write, an active edit or a reading post-it the
+  `float_save_note`, `float_paste_image`, `float_finished` and `float_clipboard_write` apply only
+  to the calling post-it. Save and image paste require an active edit; clipboard write, an active edit or a reading post-it the
   user can select text in (shown, expanded and taking clicks), for its Copy and Ctrl+C.
-  `float_save_note` accepts no path.
+  `float_save_note` and `float_paste_image` accept no path: the image goes beside the registered
+  note, checked as a save is.
   Under `SAVING`, Rust checks the opening folder's identity with `root_matching` and looks up the
   label's registered note path again using the granted edit lease generation. It checks the base
   version and uses `ReplaceFileW` as described in

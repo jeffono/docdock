@@ -1478,7 +1478,13 @@ fn build(app: &AppHandle, label: &str, kind: Kind, aspect: f64) -> Result<(), Er
         .focused(false)
         .resizable(true)
         .min_inner_size(side, least_height);
-    let window = crate::main_window::secondary_window(app, builder)?;
+    // The Scratchpad's editor takes no images (it has no note to put them beside).
+    let drops = if kind == Kind::Note {
+        crate::main_window::Drops::Editor
+    } else {
+        crate::main_window::Drops::Refused
+    };
+    let window = crate::main_window::secondary_window(app, builder, drops)?;
     let raw = match window.hwnd() {
         Ok(hwnd) => hwnd.0 as isize,
         Err(error) => {
@@ -2925,6 +2931,20 @@ pub fn save_note(
 ) -> Result<crate::notes::Saved, Error> {
     let (_, folder) = registry().editing(label, lease)?;
     crate::notes::floating_save(app, &folder, content, base, recreate, || {
+        registry().editing(label, lease).map(|(path, _)| path)
+    })
+}
+
+/// Puts a pasted image beside the note the post-it `label` edits while its edit `lease` lasts, as
+/// `save_note` saves it: never a path the page names. Answers the link for the editor to insert.
+pub fn paste_image(
+    app: &AppHandle,
+    label: &str,
+    lease: u64,
+    bytes: &[u8],
+) -> Result<String, Error> {
+    let (_, folder) = registry().editing(label, lease)?;
+    crate::notes::floating_paste_image(app, &folder, bytes, || {
         registry().editing(label, lease).map(|(path, _)| path)
     })
 }

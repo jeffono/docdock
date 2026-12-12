@@ -1,5 +1,4 @@
 <script lang="ts">
-import { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { onMount, untrack } from "svelte";
 import { get } from "svelte/store";
@@ -16,7 +15,6 @@ import type { EditorLink } from "./editor-links";
 import { cachedFolds, loadFolds, saveFolds } from "./fold-store";
 import type { FolderGone } from "./folder-state";
 import { DateSession } from "./frontmatter-dates";
-import { imageInsertion } from "./image-paste";
 import MarkdownEditor from "./MarkdownEditor.svelte";
 import type { LinkChoice } from "./note-completion";
 import { autoCollapseSections, loadNoteOrder, recordFrontmatterDates } from "./order-store";
@@ -73,7 +71,6 @@ export function snapshot() {
 let status = $state<AutosaveState>("saved");
 let error = $state("");
 let resolving = $state(false);
-let pasting: Promise<void> | undefined;
 let disposed = false;
 let deleted = $state(false);
 let updated = $state(false);
@@ -127,7 +124,7 @@ export function unavailable(cause: unknown) {
 }
 /** Text the folder does not hold yet: an edit not saved, or an image being pasted. */
 export function dirty() {
-  return saving.unsaved() !== null || pasting !== undefined;
+  return saving.unsaved() !== null || core?.pasting() !== undefined;
 }
 export function folderLeft(state: FolderGone) {
   folderGone = state;
@@ -157,82 +154,6 @@ function failure(cause: unknown): string {
     return "";
   }
   return errorText(cause);
-}
-
-function paste(event: ClipboardEvent, editor: EditorView): boolean {
-  const data = event.clipboardData;
-  // Let CodeMirror handle text, including clipboard data that also carries an image.
-  if (!data || data.types.includes("text/plain")) return false;
-  const file = Array.from(data.items)
-    .find((item) => item.kind === "file")
-    ?.getAsFile();
-  if (!file) return false;
-  insertImages(editor, [file]);
-  return true;
-}
-
-function dragOver(event: DragEvent) {
-  if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
-}
-
-function drop(event: DragEvent) {
-  const files = event.dataTransfer?.files;
-  if (!files?.length) return;
-  // CodeMirror would read dropped files as text.
-  event.preventDefault();
-  const images = Array.from(files).filter(
-    (file) =>
-      file.type.startsWith("image/") || (!file.type && /\.(gif|jpe?g|png|webp)$/i.test(file.name)),
-  );
-  const view = core?.getView();
-  if (view && images.length) insertImages(view, images);
-}
-
-function insertImages(editor: EditorView, files: File[]) {
-  if (pasting || resolving || holding || editor.state.readOnly) return;
-  const selection = editor.state.selection;
-  revision++;
-  error = "";
-  core?.setReadOnly(true);
-  pasting = (async () => {
-    try {
-      const attachments: string[] = [];
-      for (const file of files) {
-        try {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          if (disposed) return;
-          const attachment = await notesPasteImage(chosen(), path, bytes);
-          if (disposed) return;
-          attachments.push(attachment);
-        } catch (e) {
-          if (disposed) return;
-          error = failure(e);
-          if (folderGone) break;
-        }
-      }
-      if (attachments.length) {
-        editor.dispatch({ selection });
-        const { state } = editor;
-        editor.dispatch(
-          state.changeByRange(({ from, to }) => {
-            const before = state.sliceDoc(state.doc.lineAt(from).from, from);
-            const after = state.sliceDoc(to, state.doc.lineAt(to).to);
-            const { insert, cursorOffset } = imageInsertion(before, after, attachments);
-            return {
-              changes: { from, to, insert },
-              range: EditorSelection.cursor(from + cursorOffset),
-            };
-          }),
-        );
-      }
-    } finally {
-      pasting = undefined;
-      if (!disposed) {
-        revision++;
-        core?.setReadOnly(resolving);
-      }
-    }
-  })();
 }
 
 function autosave(version: string) {
@@ -275,10 +196,10 @@ export async function rename(
     rewrite: (change: (text: string) => string | null) => boolean,
   ) => Promise<void>,
 ): Promise<boolean> {
-  if (resolving || pasting || deleted || holding) return false;
+  if (resolving || core?.pasting() || deleted || holding) return false;
   const next = change(raw);
   if (next !== null && next !== raw) core?.applyEdit(next);
-  if ((await saving.flush()) !== "saved" || holding || pasting) return false;
+  if ((await saving.flush()) !== "saved" || holding || core?.pasting()) return false;
   let release = () => {};
   holding = new Promise((resolve) => {
     release = resolve;
@@ -305,7 +226,7 @@ export async function finish(change?: (text: string) => string): Promise<OpenNot
   // Blur while this Esc press is still being handled, as TextField does.
   core?.blur();
   try {
-    await pasting;
+    await core?.pasting();
     // Read after the await with editing locked: never replace text still being typed or pasted.
     // Only text edited here: a repair alone must not bring back a note deleted outside the app, or
     // overwrite one changed outside it that the watcher has not reloaded yet.
@@ -346,7 +267,7 @@ function replace(next: OpenNote, external = true) {
 
 /** Includes the text in flight. A watcher must never replace pending edits. */
 export function reload(next: OpenNote, started: number | undefined): boolean {
-  if (started !== revision || deleted || resolving || pasting || saving.unsaved() !== null)
+  if (started !== revision || deleted || resolving || core?.pasting() || saving.unsaved() !== null)
     return false;
   const changed = next.text !== raw;
   replace(next, changed);
@@ -355,7 +276,7 @@ export function reload(next: OpenNote, started: number | undefined): boolean {
 }
 
 async function resolve(keep: boolean) {
-  if (resolving || pasting) return;
+  if (resolving || core?.pasting()) return;
   resolving = true;
   try {
     const disk = await notesOpen(path);
@@ -489,9 +410,14 @@ async function editTask(view: EditorView) {
     }}
     {onlink}
     {onlinkmenu}
-    onpaste={paste}
-    ondragover={dragOver}
-    ondropcapture={drop}
+    images={{
+      attach: (bytes) => notesPasteImage(chosen(), path, bytes),
+      // A rename moves the note: its images would land beside the old name.
+      ready: () => !holding && !resolving,
+      onerror: (cause) => {
+        error = failure(cause);
+      },
+    }}
     onspellerror={(e) => {
       error = errorText(e);
     }}

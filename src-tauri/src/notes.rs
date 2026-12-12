@@ -4343,6 +4343,28 @@ fn floating_save_at(
     let path = current_path()?;
     write_note_locked(&root, &path, content, base, recreate)
 }
+/// Puts a pasted image beside the note a post-it edits, as `paste_image` does for the panel, only
+/// in the notes folder `identity` it opened on and beside the note `current_path` names under
+/// `SAVING`, so a rename or the end of the edit in between is seen.
+pub fn floating_paste_image(
+    app: &AppHandle,
+    identity: &FolderIdentity,
+    bytes: &[u8],
+    current_path: impl FnOnce() -> Result<String, Error>,
+) -> Result<String, Error> {
+    floating_paste_image_at(&config(app)?, identity, bytes, current_path)
+}
+fn floating_paste_image_at(
+    config: &Path,
+    identity: &FolderIdentity,
+    bytes: &[u8],
+    current_path: impl FnOnce() -> Result<String, Error>,
+) -> Result<String, Error> {
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    let root = root_matching(config, identity)?;
+    let path = current_path()?;
+    paste_image_in(&root, &path, bytes)
+}
 /// The floating windows saved in the configured notes folder, with its identity, if it is
 /// available and the one chosen; see `load_floating`. Under `SAVING`, as every write.
 pub fn read_floating(
@@ -7312,6 +7334,30 @@ mod tests {
         trust_in(&settings, Which::Active).unwrap();
         assert_eq!(save(), Err(Error::FolderChanged));
         assert_eq!(fs::read(root.join("a.md")).unwrap(), b"before");
+    }
+    #[test]
+    fn a_post_it_pastes_an_image_beside_the_note_it_edits() {
+        let t = Temp::new();
+        let (root, settings, identity) = floating_folder_in(&t);
+        fs::create_dir(root.join("sub")).unwrap();
+        fs::write(root.join("sub/b.md"), "").unwrap();
+        let link =
+            floating_paste_image_at(&settings, &identity, b"GIF89a", || Ok("sub/b.md".into()))
+                .unwrap();
+        assert_eq!(fs::read(root.join("sub").join(&link)).unwrap(), b"GIF89a");
+    }
+    // Catches a post-it's late paste landing in a folder chosen meanwhile.
+    #[test]
+    fn a_post_it_pastes_only_into_the_folder_it_opened_on() {
+        let t = Temp::new();
+        let (_, settings, identity) = floating_folder_in(&t);
+        let other = t.0.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("a.md"), "").unwrap();
+        choose_in(&settings, other.clone()).unwrap();
+        let pasted = floating_paste_image_at(&settings, &identity, b"GIF89a", || Ok("a.md".into()));
+        assert_eq!(pasted, Err(Error::FolderChanged));
+        assert!(!other.join("attachments").exists());
     }
     // Catches a post-it overwriting what another app wrote since it read the note.
     #[test]
