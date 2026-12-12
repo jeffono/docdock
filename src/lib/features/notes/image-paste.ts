@@ -1,5 +1,6 @@
 import { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { checkImageSize } from "./drop";
 import { noteParser } from "./markdown";
 
 function imageAtEdge(line: string, side: -1 | 1): boolean {
@@ -58,4 +59,31 @@ export function insertAttachments(
       return { changes: { from, to, insert }, range: EditorSelection.cursor(from + cursorOffset) };
     }),
   );
+}
+
+/**
+ * Writes each image through `attach`, in order, while `open` holds: once the editor closes nothing
+ * more is written, not even an image whose bytes were being read, since its surface may show
+ * another note by then. An image over the size limit fails before it is read. Null when it closed.
+ */
+export async function writeImages(
+  files: readonly File[],
+  attach: (bytes: Uint8Array) => Promise<string>,
+  open: () => boolean,
+): Promise<{ links: string[]; failures: unknown[] } | null> {
+  const links: string[] = [];
+  const failures: unknown[] = [];
+  for (const file of files) {
+    try {
+      checkImageSize(file);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!open()) return null;
+      links.push(await attach(bytes));
+    } catch (cause) {
+      failures.push(cause);
+    }
+    // What was written stays for the unused images cleanup.
+    if (!open()) return null;
+  }
+  return { links, failures };
 }

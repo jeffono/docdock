@@ -2937,6 +2937,8 @@ pub fn save_note(
 
 /// Puts a pasted image beside the note the post-it `label` edits while its edit `lease` lasts, as
 /// `save_note` saves it: never a path the page names. Answers the link for the editor to insert.
+/// The registry is held through the write, as `with_unedited` holds it, so the edit cannot end, nor
+/// the window close or the note move, between the check and the image landing.
 pub fn paste_image(
     app: &AppHandle,
     label: &str,
@@ -2945,7 +2947,9 @@ pub fn paste_image(
 ) -> Result<String, Error> {
     let (_, folder) = registry().editing(label, lease)?;
     crate::notes::floating_paste_image(app, &folder, bytes, || {
-        registry().editing(label, lease).map(|(path, _)| path)
+        let registry = registry();
+        let (path, _) = registry.editing(label, lease)?;
+        Ok((path, registry))
     })
 }
 

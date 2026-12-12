@@ -70,6 +70,8 @@ export function snapshot() {
 }
 let status = $state<AutosaveState>("saved");
 let error = $state("");
+/** The last paste or drop's failed images, kept past the save of those that landed. */
+let imageError = $state("");
 let resolving = $state(false);
 let disposed = false;
 let deleted = $state(false);
@@ -391,6 +393,9 @@ async function editTask(view: EditorView) {
       {/if}
     </div>
   {/if}
+  {#if imageError}
+    <div class="notice"><p class="error" role="alert">{imageError}</p></div>
+  {/if}
   <MarkdownEditor
     bind:this={core}
     initialText={note.text}
@@ -414,8 +419,8 @@ async function editTask(view: EditorView) {
       attach: (bytes) => notesPasteImage(chosen(), path, bytes),
       // A rename moves the note: its images would land beside the old name.
       ready: () => !holding && !resolving,
-      onerror: (cause) => {
-        error = failure(cause);
+      onfailures: (causes) => {
+        imageError = causes.map(failure).filter(Boolean).at(-1) ?? "";
       },
     }}
     onspellerror={(e) => {

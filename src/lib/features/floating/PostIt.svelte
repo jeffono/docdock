@@ -253,6 +253,8 @@ let recreate = false;
 let saving: Autosave | null = null;
 let status = $state<AutosaveState>("saved");
 let saveError = $state("");
+/** The last paste or drop's failed images, kept past the save of those that landed. */
+let attachError = $state("");
 /** Bumps on each edit, so a read from disk that started before one is dropped. */
 let edits = 0;
 let busy = $state(false);
@@ -264,8 +266,9 @@ const statusText = $derived.by(() => {
   return status === "saving" || status === "pending" ? t("editor.saving") : "";
 });
 
+/** Text the note does not hold yet: an edit not saved, or images still being written. */
 function dirty(): boolean {
-  return (saving?.unsaved() ?? null) !== null;
+  return (saving?.unsaved() ?? null) !== null || editorCore?.pasting() !== undefined;
 }
 
 function dispatch(event: EditEvent) {
@@ -398,11 +401,15 @@ function setupAutosave(base: string) {
   });
 }
 
-/** Files dropped outside the editor, which takes its own first, go nowhere: the window takes
- * drops only for the editor (`main_window::Drops`), and a drop would otherwise navigate. */
+/** Anything dropped outside the editor, files, links or text, goes nowhere: the window takes drops
+ * only for the editor (`main_window::Drops`), and a link dropped elsewhere would navigate. Inside
+ * the editor, CodeMirror and its image handling decide. */
 function refuseDrop(event: DragEvent) {
-  // Text dragged within the editor stays CodeMirror's.
-  if (event.defaultPrevented || !event.dataTransfer?.types.includes("Files")) return;
+  if (event.defaultPrevented || !event.dataTransfer) return;
+  const inEditor = event
+    .composedPath()
+    .some((node) => node instanceof Element && node.classList.contains("cm-editor"));
+  if (inEditor) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = "none";
 }
@@ -441,6 +448,7 @@ function unmount() {
   opened = null;
   status = "saved";
   saveError = "";
+  attachError = "";
   shown = null;
   void read();
 }
@@ -1362,6 +1370,9 @@ onMount(() => {
         {:else if saveError}
           <div class="notices"><Notice icon="alert">{saveError}</Notice></div>
         {/if}
+        {#if attachError && edit.mode !== "parked"}
+          <div class="notices"><Notice icon="alert">{attachError}</Notice></div>
+        {/if}
         <!-- Parked: hidden at once, its text kept until the folder returns or the user discards. -->
         <div class="editor" hidden={edit.mode === "parked"} bind:this={editorBox}>
           <Editor
@@ -1385,8 +1396,8 @@ onMount(() => {
             images={{
               attach: (bytes) => floatPasteImage(lease, bytes),
               ready: () => edit.mode === "editing",
-              onerror: (cause) => {
-                saveError = errorText(cause);
+              onfailures: (causes) => {
+                attachError = causes.length ? errorText(causes.at(-1)) : "";
               },
             }}
             onlink={openLink}
