@@ -44,7 +44,7 @@ Enquanto o cofre está bloqueado, o DocDock mostra a pasta de notas como indispo
 
 **Mover notas existentes para um cofre não remove versões anteriores sem criptografia do histórico de versões ou da lixeira do provedor de nuvem, nem dos backups.** Apague também essas cópias anteriores ou comece com notas novas no cofre.
 
-Use **Ctrl+1…5** para selecionar Notas, Tarefas, Scratchpad, Clipboard ou Navegador, ou **Ctrl+Tab** para alternar abas. No editor, **Ctrl+Alt+1…6** alterna títulos; AltGr+dígitos continua digitando os caracteres habituais. Em painéis estreitos, role as abas pelas setas nas bordas ou arrastando.
+Use **Ctrl+1…5** para selecionar Notas, Tarefas, Scratchpad, Clipboard ou Navegador, ou **Ctrl+Tab** para alternar abas. No editor, **Ctrl+Alt+1…6** alterna títulos, **Ctrl+Alt+0** volta a parágrafo e **Ctrl+Alt+8 / 7 / 9** alternam listas com marcadores, numeradas e de tarefas; AltGr+dígitos continua digitando os caracteres habituais. Em painéis estreitos, role as abas pelas setas nas bordas ou arrastando.
 
 ## Desenvolvimento
 

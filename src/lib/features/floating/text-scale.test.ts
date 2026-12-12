@@ -15,20 +15,20 @@ const key = (key: string, extra: Partial<KeyboardEvent> = {}) =>
 
 describe("zoomKey", () => {
   it("takes + with Shift, as layouts such as ABNT2 type it", () => {
-    expect(zoomKey(key("+", { shiftKey: true }), false)).toBe("in");
+    expect(zoomKey(key("+", { shiftKey: true }))).toBe("in");
   });
 
   it("leaves AltGr alone, which types = and 0 on some layouts", () => {
-    expect(zoomKey(key("=", { altKey: true }), false)).toBeUndefined();
-    expect(zoomKey(key("0", { altKey: true }), false)).toBeUndefined();
+    expect(zoomKey(key("=", { altKey: true }))).toBeUndefined();
+    expect(zoomKey(key("0", { altKey: true }))).toBeUndefined();
   });
 
-  it("leaves Ctrl+0 to the editor, where it makes a paragraph", () => {
-    expect(zoomKey(key("0"), true)).toBeUndefined();
+  it("resets with Ctrl+0", () => {
+    expect(zoomKey(key("0"))).toBe("reset");
   });
 
   it("leaves Ctrl+Insert alone from the keypad without NumLock", () => {
-    expect(zoomKey(key("Insert", { code: "Numpad0" }), false)).toBeUndefined();
+    expect(zoomKey(key("Insert", { code: "Numpad0" }))).toBeUndefined();
   });
 });
 

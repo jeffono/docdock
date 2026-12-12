@@ -210,8 +210,7 @@ const en = {
   "shortcut.scratchpad": "Previous / next Scratchpad (wraps at either end)",
   "shortcut.preferences": "Open / close Preferences",
   "shortcut.panelPin": "Pin / unpin panel",
-  "shortcut.textSize":
-    "Note text larger / smaller / default size (Preferences; Ctrl+0 outside the editor)",
+  "shortcut.textSize": "Note text larger / smaller / default size (Preferences)",
   "shortcut.sheet": "Open / close shortcut sheet",
   "shortcut.arrows": "Select item; scroll expanded content first",
   "shortcut.section": "Previous / next section (list focus only)",
@@ -409,8 +408,7 @@ const en = {
   "float.label": "Floating image",
   "float.opacity": "Opacity",
   "float.zoom": "Zoom (Ctrl+wheel)",
-  "float.textSize":
-    "Text size (Ctrl+wheel, Ctrl+= / Ctrl+−); click for 100%, as Ctrl+0 does outside the editor",
+  "float.textSize": "Text size (Ctrl+wheel, Ctrl+= / Ctrl+−); click or Ctrl+0 for 100%",
   "float.clickThrough": "Let clicks through (hold Alt over the window to reach these controls)",
   "float.close": "Close",
   "postIt.label": "Floating note",
@@ -1013,8 +1011,7 @@ const ptBR: Record<MessageKey, string> = {
   "shortcut.scratchpad": "Scratchpad anterior / seguinte (volta ao início ou ao fim)",
   "shortcut.preferences": "Abrir / fechar Preferências",
   "shortcut.panelPin": "Fixar / desafixar painel",
-  "shortcut.textSize":
-    "Texto das notas maior / menor / tamanho padrão (Preferências; Ctrl+0 fora do editor)",
+  "shortcut.textSize": "Texto das notas maior / menor / tamanho padrão (Preferências)",
   "shortcut.sheet": "Abrir / fechar lista de atalhos",
   "shortcut.arrows": "Selecionar item; rolar conteúdo expandido primeiro",
   "shortcut.section": "Seção anterior / seguinte (com foco na lista)",
@@ -1212,8 +1209,7 @@ const ptBR: Record<MessageKey, string> = {
   "float.label": "Imagem flutuante",
   "float.opacity": "Opacidade",
   "float.zoom": "Zoom (Ctrl+roda)",
-  "float.textSize":
-    "Tamanho do texto (Ctrl+roda, Ctrl+= / Ctrl+−); clique para 100%, como Ctrl+0 fora do editor",
+  "float.textSize": "Tamanho do texto (Ctrl+roda, Ctrl+= / Ctrl+−); clique ou Ctrl+0 para 100%",
   "float.clickThrough":
     "Deixar cliques passarem (segure Alt sobre a janela para alcançar estes controles)",
   "float.close": "Fechar",

@@ -2,9 +2,9 @@ import { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { expect, test } from "vitest";
 import {
+  blockDigit,
   formattingKeymap,
   formattingShortcuts,
-  headingShortcut,
   joinLines,
   toggleInline,
 } from "./formatting";
@@ -21,7 +21,7 @@ const headingKey = {
 
 test.each([1, 2, 3, 4, 5, 6])("AltGr+%s stays text rather than a heading", (level) => {
   expect(
-    headingShortcut({
+    blockDigit({
       ...headingKey,
       code: `Digit${level}`,
       getModifierState: (key) => key === "AltGraph",
@@ -29,14 +29,23 @@ test.each([1, 2, 3, 4, 5, 6])("AltGr+%s stays text rather than a heading", (leve
   ).toBeNull();
 });
 
-test("headings have no CodeMirror binding that could match AltGr directly", () => {
-  expect(formattingKeymap.some(({ key }) => /^Ctrl-(?:Alt-)?[1-6]$/.test(key ?? ""))).toBe(false);
+test("block commands have no CodeMirror binding that could match AltGr directly", () => {
+  expect(formattingKeymap.some(({ key }) => /^Ctrl-(?:Alt-)?\d$/.test(key ?? ""))).toBe(false);
 });
 
-test.each(["Digit", "Numpad"])("real Ctrl+Alt+%s1…6 selects the heading level", (prefix) => {
-  expect(
-    [1, 2, 3, 4, 5, 6].map((n) => headingShortcut({ ...headingKey, code: `${prefix}${n}` })),
-  ).toEqual([1, 2, 3, 4, 5, 6]);
+// Catches block commands drifting back to mixed modifiers, or a digit taken twice.
+test("every block command takes Ctrl+Alt with its own digit", () => {
+  const digits = formattingShortcuts
+    .filter(
+      ({ level, description }) => level !== undefined || /bullet|number|task/.test(description),
+    )
+    .map(({ key }) => key);
+  expect(digits.sort()).toEqual(Array.from({ length: 10 }, (_, d) => `Ctrl-Alt-${d}`));
+});
+
+test.each(["Digit", "Numpad"])("real Ctrl+Alt+%s0…9 reads its digit", (prefix) => {
+  const all = Array.from({ length: 10 }, (_, d) => d);
+  expect(all.map((n) => blockDigit({ ...headingKey, code: `${prefix}${n}` }))).toEqual(all);
 });
 
 test.each(["**", "*", "~~", "`"])(

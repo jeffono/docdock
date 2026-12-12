@@ -89,7 +89,7 @@ import FloatEdges from "./FloatEdges.svelte";
 import { latestSender, stepOpacity } from "./opacity";
 import type { FloatSession } from "./session";
 import TitleBar from "./TitleBar.svelte";
-import { fromEditor, stepTextScale, zoomKey } from "./text-scale";
+import { stepTextScale, zoomKey } from "./text-scale";
 
 let { session }: { session: FloatSession } = $props();
 
@@ -1199,7 +1199,7 @@ const copyKeys = (event: KeyboardEvent) =>
 
 /** Ctrl+= / Ctrl+− / Ctrl+0 size the text, reading or editing, ahead of the editor. */
 function zoomKeys(event: KeyboardEvent) {
-  const zoom = zoomKey(event, fromEditor(event));
+  const zoom = zoomKey(event);
   if (!zoom) return;
   event.preventDefault();
   event.stopPropagation();

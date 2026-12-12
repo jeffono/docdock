@@ -199,7 +199,7 @@ export const formattingShortcuts: (KeyBinding & {
   ...Array.from({ length: 7 }, (_, level) => ({
     description: (level ? "shortcut.heading" : "shortcut.paragraph") as MessageKey,
     level,
-    key: level ? `Ctrl-Alt-${level}` : "Ctrl-0",
+    key: `Ctrl-Alt-${level}`,
     run: block(level),
     slash:
       level >= 1 && level <= 3
@@ -208,19 +208,19 @@ export const formattingShortcuts: (KeyBinding & {
   })),
   {
     description: "shortcut.bullet",
-    key: "Ctrl-Shift-8",
+    key: "Ctrl-Alt-8",
     run: block("bullet"),
     slash: { id: "bullet-list", label: "slash.bullet" },
   },
   {
     description: "shortcut.number",
-    key: "Ctrl-Shift-7",
+    key: "Ctrl-Alt-7",
     run: block("number"),
     slash: { id: "numbered-list", label: "slash.number" },
   },
   {
     description: "shortcut.task",
-    key: "Ctrl-Shift-9",
+    key: "Ctrl-Alt-9",
     run: block("task"),
     slash: { id: "task-list", label: "slash.task" },
   },
@@ -232,11 +232,17 @@ export const formattingShortcuts: (KeyBinding & {
   },
 ];
 
-// CodeMirror can match a Ctrl+Alt binding directly before its Windows AltGr fallback guard.
-// Keep headings out of the keymap: AltGr+digits must remain ordinary text input.
-export const formattingKeymap: KeyBinding[] = formattingShortcuts.filter(({ level }) => !level);
+// Block commands all take Ctrl+Alt with a digit, as headings do in Google Docs, Word and OneNote:
+// Ctrl+Shift+0 is Windows' input language switch on many systems. CodeMirror can match a Ctrl+Alt
+// binding directly before its Windows AltGr fallback guard, so these stay out of the keymap and
+// `blockKeyHandler` runs them: AltGr+digits must remain ordinary text input.
+const digitBinding = /^Ctrl-Alt-(\d)$/;
+export const formattingKeymap: KeyBinding[] = formattingShortcuts.filter(
+  ({ key }) => !digitBinding.test(key ?? ""),
+);
 
-export function headingShortcut(
+/** The digit of a real Ctrl+Alt+digit press, on the top row or the keypad; never AltGr's. */
+export function blockDigit(
   event: Pick<
     KeyboardEvent,
     "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "isComposing" | "getModifierState"
@@ -251,15 +257,19 @@ export function headingShortcut(
     event.getModifierState("AltGraph")
   )
     return null;
-  const match = /^(?:Digit|Numpad)([1-6])$/.exec(event.code);
+  const match = /^(?:Digit|Numpad)(\d)$/.exec(event.code);
   return match ? Number(match[1]) : null;
 }
 
-export const headingKeyHandler = Prec.highest(
+export const blockKeyHandler = Prec.highest(
   EditorView.domEventHandlers({
     keydown(event, view) {
-      const level = headingShortcut(event);
-      return level !== null && (event.repeat || block(level)(view));
+      const digit = blockDigit(event);
+      const shortcut =
+        digit === null
+          ? undefined
+          : formattingShortcuts.find(({ key }) => key === `Ctrl-Alt-${digit}`);
+      return shortcut !== undefined && (event.repeat || shortcut.run(view));
     },
   }),
 );

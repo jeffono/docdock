@@ -43,7 +43,7 @@ While the vault is locked, DocDock shows the notes folder as unavailable and nev
 
 **Moving existing notes into a vault does not remove earlier plaintext versions from your cloud provider's version history or trash, or from backups.** Purge those earlier copies too, or start with new notes in the vault.
 
-Use **Ctrl+1…5** to select Notes, Tasks, Scratchpad, Clipboard or Browser, or **Ctrl+Tab** to cycle tabs. In the editor, **Ctrl+Alt+1…6** toggles headings; AltGr+digits still type their usual characters. Narrow tab bars scroll with the edge arrows or by dragging.
+Use **Ctrl+1…5** to select Notes, Tasks, Scratchpad, Clipboard or Browser, or **Ctrl+Tab** to cycle tabs. In the editor, **Ctrl+Alt+1…6** toggles headings, **Ctrl+Alt+0** makes a paragraph and **Ctrl+Alt+8 / 7 / 9** toggle bullet, numbered and task lists; AltGr+digits still type their usual characters. Narrow tab bars scroll with the edge arrows or by dragging.
 
 ## Development
 
