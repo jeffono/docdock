@@ -519,8 +519,8 @@ notes differ only in section and starting state.
 | Ctrl+B / Ctrl+I / Ctrl+Shift+X / Ctrl+Shift+` | Toggle bold / italic / strikethrough / inline code                                         |
 | Ctrl+J                                        | Join the current and next line, or all selected lines; strip following list/quote prefixes |
 | Ctrl+K                                        | Insert a link; put the cursor in its destination, or its label when empty                  |
-| Ctrl+Alt+1…6 / Ctrl+0                         | Toggle heading level / make paragraph; AltGr+digits still type characters                  |
-| Ctrl+Shift+8 / Ctrl+Shift+7 / Ctrl+Shift+9    | Toggle bullet / numbered / task list                                                       |
+| Ctrl+Alt+1…6 / Ctrl+Alt+0                     | Toggle heading level / make paragraph; AltGr+digits still type characters                  |
+| Ctrl+Alt+8 / Ctrl+Alt+7 / Ctrl+Alt+9          | Toggle bullet / numbered / task list                                                       |
 | Ctrl+Shift+.                                  | Toggle blockquote                                                                          |
 | Enter / Backspace                             | Continue / remove Markdown list or quote markup                                            |
 | Tab / Shift+Tab                               | Indent / outdent list items                                                                |
@@ -907,7 +907,7 @@ writing history to disk.
   size the text in 10% steps from 50% to 300%, kept with the window, over the text size in
   Preferences. Away from 100% the size shows in the title bar (`--font-size-sm`, `--color-muted`,
   tabular figures, tooltip naming these keys) just left of the pencil, where the controls the bar
-  adds never move it; clicking it, Ctrl+0 outside the editor (where it makes a paragraph), or
+  adds never move it; clicking it, Ctrl+0 (also while editing), or
   Ctrl+double-click while reading returns it to 100%. Links work as in the panel (see Rendered
   content): a note link expands its destination in the panel, and a web link opens in the preferred
   browser. Clicking a task or choosing "Focus
@@ -1063,7 +1063,7 @@ tab label.
   listing the default, the suggested families and the installed ones, each in its own font and
   filtered as typed, then "Text size" radio buttons (Small, Default, Large, Larger: 12, 13, 15 and
   17 px of body text, its spacing scaled along; in the panel Ctrl+= and Ctrl+− step through them and
-  Ctrl+0 outside the editor returns to Default) and "Restore default text"; all applied at once, a
+  Ctrl+0 returns to Default, in the editor too) and "Restore default text"; all applied at once, a
   post-it's own zoom on top. "Text colors": a hint with the syntax, "Adjust the other theme
   automatically" (checked; choosing one theme's value sets the other's to the same hue at the mirrored
   CIELAB tone, 120 − L*, as Material pairs text roles 40 ↔ 80), then a borderless table headed Name,

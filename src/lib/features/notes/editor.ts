@@ -25,7 +25,7 @@ import { taskCompletion, taskDetails } from "../tasks/editor-completion";
 import { codeHighlighter, codeLanguage } from "./code-colors";
 import { colorPicker } from "./color-picker";
 import { sectionMoveKeymap } from "./editor-section-move";
-import { formattingKeymap, headingKeyHandler, inList } from "./formatting";
+import { blockKeyHandler, formattingKeymap, inList } from "./formatting";
 import { formattingBar } from "./formatting-bar";
 import { frontmatterEnabled, liveFormatting } from "./live-formatting";
 import { markdownExtensions } from "./markdown";
@@ -108,7 +108,7 @@ export function editorExtensions(
     EditorState.allowMultipleSelections.of(true),
     EditorView.clickAddsSelectionRange.of((event) => event.altKey),
     drawSelection(),
-    headingKeyHandler,
+    blockKeyHandler,
     keymap.of([
       ...formattingKeymap,
       // "Alt-A" is how CodeMirror names Alt+Shift+A; it replaces the default block comment toggle.

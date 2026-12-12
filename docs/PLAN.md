@@ -32,7 +32,7 @@ Reassess later, without a stage:
   versus maximized windows' scroll bars, room for 3–5 tabs, behavior when the panel opens or is
   pinned, multi-monitor, DPI and non-activating focus, and the limit of 8 floating windows. Open
   product questions: tabs always visible or only near the cursor, hover or click, and how a tab is
-  labeled. A cheaper test of the need first: shortcuts (Ctrl+Alt+1…9) opening the first pinned
+  labeled. A cheaper test of the need first: global shortcuts (not Ctrl+Alt+digits, which the editor takes) opening the first pinned
   notes as post-its (standard, S).
 - Task sync with phone reminders (advanced, L–XL; former second half of M27): if native mobile
   reminders are still needed after local tasks, add open-standard bidirectional sync — CalDAV
