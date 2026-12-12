@@ -150,7 +150,14 @@ function block(kind: Block): EditorCommand {
         };
       })
       .filter((c) => state.sliceDoc(c.from, c.to) !== c.insert);
-    edit.dispatch({ changes, annotations: isolateHistory.of("full"), userEvent: "input" });
+    const changeSet = state.changes(changes);
+    edit.dispatch({
+      changes: changeSet,
+      // A cursor where the marker goes, as on an empty line, ends after it, ready to type.
+      selection: state.selection.map(changeSet, 1),
+      annotations: isolateHistory.of("full"),
+      userEvent: "input",
+    });
     return true;
   };
 }

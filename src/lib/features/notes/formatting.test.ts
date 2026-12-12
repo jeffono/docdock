@@ -1,6 +1,13 @@
 import { EditorState } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { expect, test } from "vitest";
-import { formattingKeymap, headingShortcut, joinLines, toggleInline } from "./formatting";
+import {
+  formattingKeymap,
+  formattingShortcuts,
+  headingShortcut,
+  joinLines,
+  toggleInline,
+} from "./formatting";
 
 const headingKey = {
   code: "Digit1",
@@ -103,4 +110,23 @@ test.each([
   ["last", "last"],
 ])("join spacing preserves existing whitespace in %j", (text, insert) => {
   expect(joinLines(text, 0, 0).insert).toBe(insert);
+});
+
+// Catches the cursor staying before a new heading's or list's marker, where typing breaks it.
+test.each([
+  ["", 0, "## "],
+  ["title", 0, "## title"],
+])("a heading on %j with the cursor at %i leaves it after the marker", (doc, at, result) => {
+  let state = EditorState.create({ doc, selection: { anchor: at } });
+  const view = {
+    get state() {
+      return state;
+    },
+    dispatch: (spec: Parameters<EditorState["update"]>[0]) => {
+      state = state.update(spec).state;
+    },
+  } as unknown as EditorView;
+  formattingShortcuts.find((shortcut) => shortcut.level === 2)?.run?.(view);
+  expect(state.doc.toString()).toBe(result);
+  expect(state.selection.main.head).toBe(3);
 });

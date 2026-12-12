@@ -94,9 +94,14 @@ class ImageChipWidget extends WidgetType {
   eq(other: ImageChipWidget) {
     return other.src === this.src && other.alt === this.alt;
   }
-  toDOM() {
+  toDOM(view: EditorView) {
     const chip = document.createElement("span");
     const el = document.createElement("img");
+    // Loading widens the chip and shifts the line's text, which the drawn cursor does not follow
+    // by itself: it stayed where the Markdown was, as inside a just pasted image's link.
+    el.addEventListener("load", () => {
+      if (chip.isConnected) view.dispatch({ selection: view.state.selection });
+    });
     el.src = this.src;
     el.alt = this.alt;
     el.className = "image-chip";
