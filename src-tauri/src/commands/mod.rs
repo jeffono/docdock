@@ -1058,6 +1058,21 @@ pub fn float_save_note(
 ) -> Result<crate::notes::Saved, Error> {
     crate::floating::save_note(&app, window.label(), &content, &base, lease, recreate)
 }
+/// Puts a pasted image beside the note the calling post-it edits, while the edit lease in the
+/// `x-lease` header lasts. Raw IPC as `notes_paste_image`.
+#[tauri::command(async)]
+pub fn float_paste_image(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, Error> {
+    let lease = request
+        .headers()
+        .get("x-lease")
+        .and_then(|h| h.to_str().ok()?.parse().ok())
+        .ok_or_else(|| Error::unexpected("post-it not editing"))?;
+    crate::floating::paste_image(&app, window.label(), lease, &body_bytes(request.body())?)
+}
 /// Toggles one task marker in the calling post-it, against the version it displays.
 #[tauri::command(async)]
 pub fn float_save_task(

@@ -16,6 +16,7 @@ import { applyFolds, docSections, foldedKeys, sectionFolding } from "./editor-fo
 import { type EditorLink, editorLinkAt, editorLinkClick } from "./editor-links";
 import { moveSectionTo } from "./editor-section-move";
 import { openTo, sectionAt } from "./folds";
+import { droppedImages, insertAttachments, pastedImage, writeImages } from "./image-paste";
 import { keepInPlace } from "./keep-in-place";
 import { linkAction, linkMenuKey } from "./link-actions";
 import { notePath } from "./live-formatting";
@@ -50,9 +51,7 @@ let {
   onchange,
   onlink,
   onlinkmenu,
-  onpaste,
-  ondragover,
-  ondropcapture,
+  images,
   onspellerror,
   start,
   folds,
@@ -87,9 +86,17 @@ let {
     from: HTMLElement,
     at?: { x: number; y: number },
   ) => void;
-  onpaste?: (event: ClipboardEvent, view: EditorView) => boolean;
-  ondragover?: (event: DragEvent) => void;
-  ondropcapture?: (event: DragEvent) => void;
+  /**
+   * Where pasted and dropped images go, for every surface alike: `attach` writes one beside the note
+   * and answers its link, `ready` may refuse them for now, and `onfailures` gets, after each paste
+   * or drop, the images that failed (none clears), apart from saving's errors, which clear on the
+   * next save. Without it the editor takes no images; dropped files are never read as text.
+   */
+  images?: {
+    attach: (bytes: Uint8Array) => Promise<string>;
+    ready?: () => boolean;
+    onfailures: (causes: unknown[]) => void;
+  };
   onspellerror?: (error: unknown) => void;
   /** Where a double click on the reading view asked to start. */
   start?: EditStart;
@@ -177,6 +184,47 @@ const editable = new Compartment();
 let isReadOnly = false;
 const location = new Compartment();
 const checker = new Compartment();
+/** Read-only while images are written, so their links land where they were pasted or dropped. */
+const attachLock = new Compartment();
+let attaching: Promise<void> | undefined;
+/** Where the images being written go: the paste's selection, moved along any change meanwhile. */
+let attachAt: EditorSelection | null = null;
+const followAttachAt = EditorView.updateListener.of((update) => {
+  if (attachAt && update.docChanged) attachAt = attachAt.map(update.changes);
+});
+/** Images still being written, which saves, reloads and renames wait for. */
+export function pasting(): Promise<void> | undefined {
+  return attaching;
+}
+function takeImages(editor: EditorView, files: File[]) {
+  const target = images;
+  if (!target || !files.length || attaching || editor.state.readOnly) return;
+  if (target.ready && !target.ready()) return;
+  attachAt = editor.state.selection;
+  editor.dispatch({ effects: attachLock.reconfigure(EditorState.readOnly.of(true)) });
+  attaching = (async () => {
+    try {
+      const written = await writeImages(files, target.attach, () => view === editor);
+      if (!written) return;
+      if (written.links.length && attachAt) insertAttachments(editor, attachAt, written.links);
+      target.onfailures(written.failures);
+    } finally {
+      attaching = undefined;
+      attachAt = null;
+      if (view === editor) editor.dispatch({ effects: attachLock.reconfigure([]) });
+    }
+  })();
+}
+function dragOver(event: DragEvent) {
+  if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+}
+function drop(event: DragEvent) {
+  const files = event.dataTransfer?.files;
+  if (!files?.length) return;
+  // CodeMirror would read dropped files as text.
+  event.preventDefault();
+  if (view) takeImages(view, droppedImages(files));
+}
 const spellingExtension = spelling(spellingCheck, (target) => void suggest(target));
 let spellMenu: Menu;
 /** The misspelled word the suggestions menu is for. */
@@ -278,13 +326,21 @@ function extensions() {
       raw = next;
       onchange?.(raw);
     }),
+    // First: the read-only facet takes its first value, so a lock must come before `editable`.
+    attachLock.of([]),
+    followAttachAt,
     editable.of(EditorState.readOnly.of(isReadOnly)),
     location.of(notePath.of(initialPath)),
     checker.of([]),
     ...(onlink || onlinkmenu ? [linkHandlers] : []),
-    ...(onpaste
-      ? [EditorView.domEventHandlers({ paste: (event, editorView) => onpaste(event, editorView) })]
-      : []),
+    EditorView.domEventHandlers({
+      paste: (event, editorView) => {
+        const file = pastedImage(event.clipboardData);
+        if (!file) return false;
+        takeImages(editorView, [file]);
+        return true;
+      },
+    }),
     privateCut(untrack(() => copy)),
     ...foldExtensions(),
     ...editorExtensions(
@@ -497,8 +553,8 @@ onMount(() => {
     class:fill
     role="presentation"
     bind:this={host}
-    {ondragover}
-    {ondropcapture}
+    ondragover={dragOver}
+    ondropcapture={drop}
   ></div>
   {#if railShown}
     <SectionRail sections={railSections} current={railCurrent} onjump={jump} reorder={{ targets: (index) => (view && !view.state.readOnly ? validTargets(view.state.doc.toString(), docSections(view.state), index) : []), onmove: (index, target) => view && moveSectionTo(view, index, target) }} />

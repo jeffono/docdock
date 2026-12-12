@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { imageInsertion } from "./image-paste";
+import { expect, test, vi } from "vitest";
+import { imageInsertion, writeImages } from "./image-paste";
 
 const attachment = "attachments/new%20photo.png";
 const image = `![](${attachment})`;
@@ -60,4 +60,45 @@ test.each([
 
 test("a reference image before parenthesized text does not count as an inline image", () => {
   expect(imageInsertion("", "![reference][label](text)", [attachment]).insert).toBe(image);
+});
+
+const file = (name: string, size = 3, read?: () => void) =>
+  ({
+    name,
+    size,
+    arrayBuffer: async () => {
+      read?.();
+      return new Uint8Array(size).buffer;
+    },
+  }) as File;
+
+// Catches a discarded editor's image landing beside a note of the folder chosen since.
+test("an editor closed while an image is read writes nothing", async () => {
+  let open = true;
+  const attach = vi.fn(async () => "attachments/a.png");
+  const written = await writeImages([file("a.png", 3, () => (open = false))], attach, () => open);
+  expect(written).toBeNull();
+  expect(attach).not.toHaveBeenCalled();
+});
+
+// Catches an oversized image filling memory before Rust refuses it.
+test("an image over the limit fails without being read", async () => {
+  const read = vi.fn();
+  const written = await writeImages([file("big.png", 11 * 1024 * 1024, read)], vi.fn(), () => true);
+  expect(read).not.toHaveBeenCalled();
+  expect(written?.failures).toEqual([{ code: "imageTooLarge", limitMb: 10 }]);
+});
+
+// Catches one failed image in a drop losing the others, or its failure going unreported.
+test("a failed image keeps the others' links and is reported", async () => {
+  const attach = vi
+    .fn<(bytes: Uint8Array) => Promise<string>>()
+    .mockResolvedValueOnce("attachments/a.png")
+    .mockRejectedValueOnce({ code: "unsupportedImage" })
+    .mockResolvedValueOnce("attachments/c.png");
+  const files = [file("a.png"), file("b.svg"), file("c.png")];
+  expect(await writeImages(files, attach, () => true)).toEqual({
+    links: ["attachments/a.png", "attachments/c.png"],
+    failures: [{ code: "unsupportedImage" }],
+  });
 });

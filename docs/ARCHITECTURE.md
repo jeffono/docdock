@@ -247,7 +247,8 @@ Hidden → Summoned (by shortcut) → Dismissed (cursor still at edge) → Hidde
   it saw there, in their order; a read that a rename or folder change overtook is dropped.
   Inline editing uses the shared `MarkdownEditor` and the `edit-state.ts` state machine.
   The panel and post-its coordinate through the Rust edit lease, and the inline editor saves
-  through `float_save_note` ([0014](decisions/0014-app-windows.md)).
+  through `float_save_note` and pastes or drops images through `float_paste_image`
+  ([0014](decisions/0014-app-windows.md)).
   For "Open in panel", note links and the items of its card menu (`features/notes/NoteMenu.svelte`,
   shared with the panel's card), `float_note_action` asks the dock thread for `Request::Note`.
   "Show in File Explorer" instead uses `float_reveal`, which binds the calling post-it to its
@@ -829,7 +830,10 @@ indexed titles to insert a relative Markdown link with percent-encoded path segm
 its marks whenever CodeMirror redraws a line and checks only WebView2's languages. The UI sends single
 words, never note text, and a word is misspelled only when every language flags it.
 
-**Pasted images** and image files dropped in the editor arrive as a raw IPC body. Rust checks the
+**Pasted images** and image files dropped in the editor are taken by `MarkdownEditor` itself, the
+same on every surface, which only says where they go (`images`: the panel's `notes_paste_image`, a
+post-it's `float_paste_image`; the Scratchpad, with no note beside it, takes none). They arrive as a
+raw IPC body. Rust checks the
 signature and size. Paste and page capture share the attachment writer, which names the image after
 the note's file stem as a short plain slug (lowercase, accents folded, words joined by hyphens, cut at
 one within 30 characters) and takes the first free name for that extension (`my-note.png`,

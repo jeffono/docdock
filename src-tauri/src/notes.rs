@@ -4343,6 +4343,30 @@ fn floating_save_at(
     let path = current_path()?;
     write_note_locked(&root, &path, content, base, recreate)
 }
+/// Puts a pasted image beside the note a post-it edits, as `paste_image` does for the panel, only
+/// in the notes folder `identity` it opened on and beside the note `editing` names under `SAVING`,
+/// so a rename or the end of the edit in between is seen. What `editing` returns with the path,
+/// the floating registry's guard, is held until the image is written, so the edit cannot end
+/// meanwhile. Lock order: `SAVING`, then the floating registry.
+pub fn floating_paste_image<Held>(
+    app: &AppHandle,
+    identity: &FolderIdentity,
+    bytes: &[u8],
+    editing: impl FnOnce() -> Result<(String, Held), Error>,
+) -> Result<String, Error> {
+    floating_paste_image_at(&config(app)?, identity, bytes, editing)
+}
+fn floating_paste_image_at<Held>(
+    config: &Path,
+    identity: &FolderIdentity,
+    bytes: &[u8],
+    editing: impl FnOnce() -> Result<(String, Held), Error>,
+) -> Result<String, Error> {
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    let root = root_matching(config, identity)?;
+    let (path, _held) = editing()?;
+    paste_image_in(&root, &path, bytes)
+}
 /// The floating windows saved in the configured notes folder, with its identity, if it is
 /// available and the one chosen; see `load_floating`. Under `SAVING`, as every write.
 pub fn read_floating(
@@ -7312,6 +7336,59 @@ mod tests {
         trust_in(&settings, Which::Active).unwrap();
         assert_eq!(save(), Err(Error::FolderChanged));
         assert_eq!(fs::read(root.join("a.md")).unwrap(), b"before");
+    }
+    #[test]
+    fn a_post_it_pastes_an_image_beside_the_note_it_edits() {
+        let t = Temp::new();
+        let (root, settings, identity) = floating_folder_in(&t);
+        fs::create_dir(root.join("sub")).unwrap();
+        fs::write(root.join("sub/b.md"), "").unwrap();
+        let link = floating_paste_image_at(&settings, &identity, b"GIF89a", || {
+            Ok(("sub/b.md".into(), ()))
+        })
+        .unwrap();
+        assert_eq!(fs::read(root.join("sub").join(&link)).unwrap(), b"GIF89a");
+    }
+    // Catches the edit's guard being let go before the image lands, which would let the edit end,
+    // the window close or the note move between the check and the write.
+    #[test]
+    fn a_post_it_paste_holds_the_edit_until_the_image_is_written() {
+        struct Held<'a>(PathBuf, &'a std::cell::Cell<bool>);
+        impl Drop for Held<'_> {
+            fn drop(&mut self) {
+                let gifs = fs::read_dir(&self.0).into_iter().flatten().flatten();
+                let written = gifs
+                    .into_iter()
+                    .any(|entry| entry.path().extension().is_some_and(|ext| ext == "gif"));
+                self.1.set(written);
+            }
+        }
+        let t = Temp::new();
+        let (root, settings, identity) = floating_folder_in(&t);
+        fs::write(root.join("a.md"), "").unwrap();
+        let written_while_held = std::cell::Cell::new(false);
+        floating_paste_image_at(&settings, &identity, b"GIF89a", || {
+            Ok((
+                "a.md".into(),
+                Held(root.join("attachments"), &written_while_held),
+            ))
+        })
+        .unwrap();
+        assert!(written_while_held.get());
+    }
+    // Catches a post-it's late paste landing in a folder chosen meanwhile.
+    #[test]
+    fn a_post_it_pastes_only_into_the_folder_it_opened_on() {
+        let t = Temp::new();
+        let (_, settings, identity) = floating_folder_in(&t);
+        let other = t.0.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("a.md"), "").unwrap();
+        choose_in(&settings, other.clone()).unwrap();
+        let pasted =
+            floating_paste_image_at(&settings, &identity, b"GIF89a", || Ok(("a.md".into(), ())));
+        assert_eq!(pasted, Err(Error::FolderChanged));
+        assert!(!other.join("attachments").exists());
     }
     // Catches a post-it overwriting what another app wrote since it read the note.
     #[test]

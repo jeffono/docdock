@@ -30,6 +30,7 @@ import {
   floatNoteImage,
   floatOpenExternal,
   floatOpenPage,
+  floatPasteImage,
   floatPinned,
   floatReady,
   floatReveal,
@@ -252,6 +253,8 @@ let recreate = false;
 let saving: Autosave | null = null;
 let status = $state<AutosaveState>("saved");
 let saveError = $state("");
+/** The last paste or drop's failed images, kept past the save of those that landed. */
+let attachError = $state("");
 /** Bumps on each edit, so a read from disk that started before one is dropped. */
 let edits = 0;
 let busy = $state(false);
@@ -263,8 +266,9 @@ const statusText = $derived.by(() => {
   return status === "saving" || status === "pending" ? t("editor.saving") : "";
 });
 
+/** Text the note does not hold yet: an edit not saved, or images still being written. */
 function dirty(): boolean {
-  return (saving?.unsaved() ?? null) !== null;
+  return (saving?.unsaved() ?? null) !== null || editorCore?.pasting() !== undefined;
 }
 
 function dispatch(event: EditEvent) {
@@ -397,7 +401,22 @@ function setupAutosave(base: string) {
   });
 }
 
+/** Anything dropped outside the editor, files, links or text, goes nowhere: the window takes drops
+ * only for the editor (`main_window::Drops`), and a link dropped elsewhere would navigate. Inside
+ * the editor, CodeMirror and its image handling decide. */
+function refuseDrop(event: DragEvent) {
+  if (event.defaultPrevented || !event.dataTransfer) return;
+  const inEditor = event
+    .composedPath()
+    .some((node) => node instanceof Element && node.classList.contains("cm-editor"));
+  if (inEditor) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "none";
+}
+
 async function flush() {
+  // Images being written would land after the save, or move under a reload.
+  await editorCore?.pasting();
   const current = saving;
   const leaving = edit.mode === "leaving";
   if (leaving) editorCore?.setReadOnly(true);
@@ -429,6 +448,7 @@ function unmount() {
   opened = null;
   status = "saved";
   saveError = "";
+  attachError = "";
   shown = null;
   void read();
 }
@@ -438,6 +458,7 @@ function unmount() {
  * clean. Only if the editor is still the one asked for, in the same mode.
  */
 async function reload(force: boolean) {
+  await editorCore?.pasting();
   const at = edits;
   const current = saving;
   const mode = force ? "conflict" : "editing";
@@ -1287,6 +1308,7 @@ onMount(() => {
 });
 </script>
 
+<svelte:document ondragover={refuseDrop} ondrop={refuseDrop} />
 <svelte:window onresize={measureRail} onkeydowncapture={zoomKeys} onkeydown={keydown} onpointerup={pointerup} onpointercancel={pointerup} onfocus={focusReadingTask} onblur={() => { closeMenu(); dispatch({ type: "blur" }); }} />
 
 <div
@@ -1348,6 +1370,9 @@ onMount(() => {
         {:else if saveError}
           <div class="notices"><Notice icon="alert">{saveError}</Notice></div>
         {/if}
+        {#if attachError && edit.mode !== "parked"}
+          <div class="notices"><Notice icon="alert">{attachError}</Notice></div>
+        {/if}
         <!-- Parked: hidden at once, its text kept until the folder returns or the user discards. -->
         <div class="editor" hidden={edit.mode === "parked"} bind:this={editorBox}>
           <Editor
@@ -1368,6 +1393,13 @@ onMount(() => {
               accordion: () => accordion,
             }}
             copy={floatClipboardWrite}
+            images={{
+              attach: (bytes) => floatPasteImage(lease, bytes),
+              ready: () => edit.mode === "editing",
+              onfailures: (causes) => {
+                attachError = causes.length ? errorText(causes.at(-1)) : "";
+              },
+            }}
             onlink={openLink}
             onlinkmenu={editorLinkMenu}
             onleave={() => dispatch({ type: "leave", after: "read" })}
