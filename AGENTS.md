@@ -16,6 +16,7 @@ because Antigravity does not expand `@` imports. Loaded every session: keep it s
 | `pnpm check:fast` | Lint, types and formatting; use during work |
 | `pnpm check`      | Full verification; use on task completion   |
 | `pnpm test`       | Frontend tests                              |
+| `pnpm check:rust` | Clippy and Rust tests (`src-tauri/`)        |
 | `pnpm clean`      | Delete `.tmp/` and list merged leftovers    |
 | `pnpm icons`      | Rebuild app icons from the original SVGs    |
 
@@ -85,15 +86,17 @@ can recur. Prefer running only the relevant test during work.
 
 Each plan task has a level; use the cheapest model that can resolve it well.
 
-| Level      | Use                                                          |
-| ---------- | ------------------------------------------------------------ |
-| `basic`    | Mechanical changes, renames, text, well-specified tasks      |
-| `standard` | Functionality with an established pattern                    |
-| `advanced` | Architecture, Win32, focus, concurrency, security, hard bugs |
+| Level      | Use                                                          | Preferred model                                             |
+| ---------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| `basic`    | Mechanical changes, renames, text, well-specified tasks      | Codex `gpt-6-luna` or Antigravity `gemini-4-hydrogen`       |
+| `standard` | Functionality with an established pattern                    | Codex `gpt-6.1-sol` (medium) or Antigravity `gemini-4-neon` |
+| `advanced` | Architecture, Win32, focus, concurrency, security, hard bugs | Claude `claude-opus-5-6` (high)                             |
 
-- A subagent starts without context: delegate only a task that can be briefed in a few lines. Then, to
-  spread usage limits, send `basic` and `standard` tasks to OpenAI models (Codex) and `advanced` ones
-  to Claude Opus. Antigravity is also an option, mainly its Neon and Hydrogen models.
+- A subagent starts without context: delegate only a task that can be briefed in a few lines. Use the
+  table to spread usage limits across providers.
+- Reserve Codex `gpt-6.3-astra` for `advanced` work when Claude is near its limits; it costs about four
+  times Sol per token. Avoid `gpt-6.2-*`: it over-reports improbable issues and uses more tokens.
+- Model IDs age: if one is missing, use the newest model of the same family.
 - After two unsuccessful attempts, stop and move up a level instead of persisting.
 
 ## Git and work between agents
@@ -105,7 +108,8 @@ Each plan task has a level; use the cheapest model that can resolve it well.
 - Merge into `main` only when the user asks. Whoever merges removes the branch's worktree and its local
   and remote branch.
 - Review by an agent from another provider, diff only: when closing each stage and before changes to
-  persistence, security or plugins. Prototypes are excluded.
+  persistence, security or plugins. Prototypes are excluded. A Codex reviewer uses `gpt-6.1-sol`
+  (`medium`; `high` for security or persistence).
 - When closing a stage, trigger the CI workflow manually; it does not run on push.
 - Every release gets brief release notes: what changed for users since the previous release, written
   before publishing the draft (see "Tray, startup and updates" in `docs/ARCHITECTURE.md`).
