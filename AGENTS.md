@@ -84,20 +84,8 @@ can recur. Prefer running only the relevant test during work.
 
 ## Models and delegation
 
-Each plan task has a level; use the cheapest model that can resolve it well.
-
-| Level      | Use                                                          | Preferred model                                             |
-| ---------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
-| `basic`    | Mechanical changes, renames, text, well-specified tasks      | Codex `gpt-6-luna` or Antigravity `gemini-4-hydrogen`       |
-| `standard` | Functionality with an established pattern                    | Codex `gpt-6.1-sol` (medium) or Antigravity `gemini-4-neon` |
-| `advanced` | Architecture, Win32, focus, concurrency, security, hard bugs | Claude `claude-opus-5-6` (high)                             |
-
-- A subagent starts without context: delegate only a task that can be briefed in a few lines. Use the
-  table to spread usage limits across providers.
-- Reserve Codex `gpt-6.3-astra` for `advanced` work when Claude is near its limits; it costs about four
-  times Sol per token. Avoid `gpt-6.2-*`: it over-reports improbable issues and uses more tokens.
-- Model IDs age: if one is missing, use the newest model of the same family.
-- After two unsuccessful attempts, stop and move up a level instead of persisting.
+Each plan task has a level (`basic`, `standard`, `advanced`). Follow the global `stage-orchestrator`
+skill for model/provider routing, quota balancing, worktrees, and escalation rules.
 
 ## Git and work between agents
 
@@ -107,9 +95,8 @@ Each plan task has a level; use the cheapest model that can resolve it well.
 - Check `git status` and `git log -10` before starting and do not touch others' changes.
 - Merge into `main` only when the user asks. Whoever merges removes the branch's worktree and its local
   and remote branch.
-- Review by an agent from another provider, diff only: when closing each stage and before changes to
-  persistence, security or plugins. Prototypes are excluded. A Codex reviewer uses `gpt-6.1-sol`
-  (`medium`; `high` for security or persistence).
+- Run the global `cross-review` skill (diff only) when closing each stage and before merging changes
+  to persistence, security, or plugins. Prototypes are excluded.
 - When closing a stage, trigger the CI workflow manually; it does not run on push.
 - Every release gets brief release notes: what changed for users since the previous release, written
   before publishing the draft (see "Tray, startup and updates" in `docs/ARCHITECTURE.md`).
@@ -125,4 +112,4 @@ Each plan task has a level; use the cheapest model that can resolve it well.
 
 The repository is in English (code, comments, commits, PRs, branches and documentation), except the
 pt-BR translations: `README.pt-BR.md` and UI text, which goes through internationalization with English
-as the default. Replies to the user are in Brazilian Portuguese.
+as the default.
